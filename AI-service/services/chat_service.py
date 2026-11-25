@@ -27,25 +27,25 @@ from knowledge_base.loader import KnowledgeBaseLoader, get_kb_loader
 from prompts.chat_prompts import RAG_SYSTEM_PROMPT, TOOL_CALL_SYSTEM_PROMPT
 from prompts.base_rules import BASE_RULES
 from prompts.conversation import format_conversation_history
+from services.chat_request import (
+    CART_SIZE_PROMPT,
+    CART_SIZE_REMINDER,
+    CartLine,
+    cart_command_body,
+    menu_name_key,
+    named_menu_query,
+    normalize_chat_text,
+    normalize_diacritics,
+    parse_cart_lines,
+    promotion_query_tool,
+    split_chat_clauses,
+)
 
 
 # ============================================================================
 # Intent detection helpers (module-level so both ChatService and
 # BusinessToolService can use them)
 # ============================================================================
-
-def normalize_diacritics(text: str) -> str:
-    """
-    Normalize Vietnamese diacritics for matching.
-
-    Converts accented characters to their base form.
-    "chào" → "chao", "bạn" → "ban"
-    """
-    import unicodedata
-    decomposed = unicodedata.normalize("NFD", text.lower())
-    stripped = "".join(ch for ch in decomposed if not unicodedata.combining(ch))
-    return stripped.replace("đ", "d")
-
 
 def tokenize(msg: str) -> list[str]:
     """
@@ -129,12 +129,17 @@ def is_reservation_request(message: str, tokens: list[str]) -> bool:
 
 
 def is_negated_cart_request(message: str) -> bool:
-    normalized = normalize_diacritics(message)
-    if "gio" not in normalized and not re.search(r"\bthem\b", normalized):
-        return False
-    if re.search(r"\b(?:khong|chua|dung)\s+(?:(?:muon|can)\s+)?(?:them|cho|mua|order)\b", normalized):
+    normalized = normalize_chat_text(message)
+    if re.search(
+        r"\b(?:khong|chua|dung)\s+(?:(?:muon|can)\s+)?"
+        r"(?:(?:them|mua|order|goi|cho minh)\s+(?=\d|mon\b)|them\b[^;,.?!]*\bvao gio\b)",
+        normalized,
+    ):
         return True
-    return bool(re.search(r"\b(?:dung|huy|thoi|khong can nua)\b", normalized) and "gio" in normalized)
+    return bool(re.search(r"\b(?:dung (?:thuc hien|lam|xu ly)|huy (?:yeu cau|thao tac|gio)|khong can nua|thoi bo qua)\b", normalized) and (
+        re.search(r"\bgio(?: hang)?\b", normalized)
+        or any(cart_command_body(clause) is not None for clause in split_chat_clauses(normalized))
+    ))
 
 
 def detect_intent(message: str) -> str:
@@ -145,16 +150,18 @@ def detect_intent(message: str) -> str:
     Priority: more specific intents are checked first, greetings last.
     """
     msg_lower = message.lower()
-    tokens = tokenize(msg_lower)
-    normalized = normalize_diacritics(msg_lower)
+    normalized = normalize_chat_text(message)
+    tokens = tokenize(normalized)
     if is_negated_cart_request(message):
         return "unknown"
-    cart_mention = "giỏ" in msg_lower or "gio hang" in normalized
+    cart_mention = "giỏ" in msg_lower or re.search(r"\b(?:gio hang|vao gio|xem gio)\b", normalized)
 
     # Specific actions take precedence over dish names and generic price words.
+    if cart_command_body(normalized) is not None:
+        return "add_to_cart"
     if cart_mention:
-        return "add_to_cart" if matches_whole_word(message, "thêm", tokens) else "get_cart"
-    if "flash sale" in normalized or "flash-sale" in normalized or any(matches_whole_word(message, word, tokens) for word in ("khuyến mãi", "voucher", "giảm giá")):
+        return "add_to_cart" if re.search(r"\b(?:them|cho)\b", normalized) else "get_cart"
+    if re.search(r"\b(?:flash[ -]?sale|khuyen mai|uu dai|voucher|giam gia)\b", normalized):
         return "get_promotion"
     # A question about the process ("đặt bàn như thế nào") is answered in
     # words; a booking request opens the form. Check the question first —
@@ -166,7 +173,7 @@ def detect_intent(message: str) -> str:
 
     # Price queries
     price_keywords = ["giá", "bao nhiêu", "price", "tiền", "nhiều tiền"]
-    if any(matches_whole_word(msg_lower, k, tokens) for k in price_keywords):
+    if any(matches_whole_word(normalized, k, tokens) for k in price_keywords):
         return "get_price"
 
     # Menu queries
@@ -174,6 +181,8 @@ def detect_intent(message: str) -> str:
     if any(matches_whole_word(msg_lower, k, tokens) for k in menu_keywords):
         return "get_menu"
     if re.search(r"\b(?:mua|an|chon)\s+gi\b", normalized):
+        return "get_menu"
+    if re.search(r"\bcon(?: hang)? khong\b", normalized):
         return "get_menu"
 
     # Cart queries
@@ -221,8 +230,7 @@ def detect_intent(message: str) -> str:
 
 def detect_intents(message: str) -> list[str]:
     """Detect distinct intents in clauses without changing the public intent field."""
-    clauses = re.split(r"\b(?:và|va|rồi|roi|sau đó|sau do)\b|[;,]", message, flags=re.IGNORECASE)
-    intents = [detect_intent(clause.strip()) for clause in clauses if clause.strip()]
+    intents = [detect_intent(clause) for clause in split_chat_clauses(message)]
     return list(dict.fromkeys(intent for intent in intents if intent != "unknown"))
 
 
@@ -711,6 +719,15 @@ class BusinessToolService:
             return answer or {"intent": "error", "reply": "Chưa lấy được giỏ hàng. Vui lòng thử lại.", "model": "live-api"}
 
         normalized_message = normalize_diacritics(message)
+        menu_intents = {"get_menu", "get_price"}
+        if (
+            intent in menu_intents
+            and set(intents) <= menu_intents
+            and re.search(r"\b(?:(?:khong|ko|k|hong)\s+(?:an\s+(?:duoc\s+)?)?cay|an cay kem)\b", normalized_message)
+            and re.search(r"\b(?:tu van|goi y|gioi thieu|mon (?:nao|gi|khong cay|ko cay|k cay|hong cay))\b", normalized_message)
+        ):
+            return await self._recommend_non_spicy(normalized_message, user_id, user_token)
+
         if not compound and intent == "get_promotion" and (
             "flash sale" in normalized_message or "flash-sale" in normalized_message
             or "mon nao" in normalized_message or "mon gi" in normalized_message
@@ -751,6 +768,10 @@ class BusinessToolService:
                 "model": "live-api",
             }
 
+        live_answer = await self._answer_menu_requests(message, user_id, user_token)
+        if live_answer is not None:
+            return live_answer
+
         if not self._gemini.is_configured:
             logger.error("Gemini provider not configured")
             return {
@@ -763,6 +784,10 @@ class BusinessToolService:
         # Build prompt with tools
         system_prompt, tool_declarations = self._build_tool_prompt(message)
         system_prompt += "\nKhách hiện tại " + ("đã đăng nhập." if user_token else "chưa đăng nhập.")
+        expanded_message = normalize_chat_text(message)
+        model_message = message
+        if expanded_message != normalized_message:
+            model_message += "\n\n(Bản chuẩn hóa cách viết: " + expanded_message + ")"
         if write_issue in {"missing_item", "missing_quantity"}:
             system_prompt += "\nYêu cầu thêm giỏ còn thiếu món hoặc số lượng. Hãy trả lời phần tra cứu nếu có và hỏi lại thông tin thiếu; không nói rằng đã thêm món."
 
@@ -801,7 +826,7 @@ Với các thông tin chung (địa chỉ, giờ mở cửa), bạn có thể tr
         prior_history = (messages or [])[:-1] if messages else []
 
         result = await asyncio.to_thread(self._gemini.generate_with_functions,
-            prompt=message,
+            prompt=model_message,
             system_instruction=system_prompt,
             tools=tool_declarations,
             temperature=0.6,
@@ -813,7 +838,20 @@ Với các thông tin chung (địa chỉ, giờ mở cửa), bạn có thể tr
 
         if result.error:
             logger.warning(f"Gemini function calling error: {result.error}")
-            fallback = await self._read_only_fallback(message, user_id, user_token)
+            if compound:
+                clauses = [clause for clause in split_chat_clauses(message) if detect_intent(clause) in intents]
+                answers = await asyncio.gather(*(
+                    self._read_only_fallback(clause, user_id, user_token) for clause in clauses
+                ))
+                replies = list(dict.fromkeys(answer["reply"] for answer in answers if answer))
+                fallback = next((answer for answer in answers if answer), None)
+                if fallback:
+                    quick_action = next((answer["quick_action"] for answer in answers if answer and answer.get("quick_action")), None)
+                    if None in answers:
+                        replies.append("Mình chưa xử lý được phần còn lại. Bạn thử gửi riêng phần đó nhé.")
+                    fallback = {**fallback, "reply": "\n\n".join(replies), "quick_action": quick_action}
+            else:
+                fallback = await self._read_only_fallback(message, user_id, user_token)
             if fallback:
                 fallback["fallback_used"] = True
                 return fallback
@@ -837,31 +875,30 @@ Với các thông tin chung (địa chỉ, giờ mở cửa), bạn có thể tr
 
             # Execute this round's tool calls
             function_responses: list[dict[str, Any]] = []
-            for tool_call in tool_calls:
+            async def execute_call(tool_call):
                 tool_name = tool_call.get("name", "")
                 tool_args = tool_call.get("args", {})
 
-                # Execute tool
                 if tool_name not in allowed_tool_names:
-                    exec_result = ToolResult(
+                    return ToolResult(
                         tool=tool_name, success=False,
                         error="Công cụ không có trong yêu cầu hiện tại.",
                         error_code="TOOL_NOT_OFFERED",
                     )
-                elif tool_name == "cart_add_item" and write_issue is not None:
-                    exec_result = ToolResult(
+                if tool_name == "cart_add_item" and write_issue is not None:
+                    return ToolResult(
                         tool=tool_name, success=False,
                         error="Vui lòng nêu rõ món và số lượng trước khi thêm vào giỏ.",
                         error_code="CLARIFICATION_REQUIRED",
                     )
-                else:
-                    exec_result = await self._tool_executor.execute(
-                        tool_name=tool_name,
-                        arguments=tool_args,
-                        user_id=user_id,
-                        user_token=user_token
-                    )
+                return await self._tool_executor.execute(
+                    tool_name=tool_name, arguments=tool_args, user_id=user_id, user_token=user_token,
+                )
 
+            executions = await asyncio.gather(*(execute_call(call) for call in tool_calls))
+            for tool_call, exec_result in zip(tool_calls, executions):
+                tool_name = tool_call.get("name", "")
+                tool_args = tool_call.get("args", {})
                 tool_results.append({
                     "tool": tool_name,
                     "args": tool_args,
@@ -901,7 +938,7 @@ Với các thông tin chung (địa chỉ, giờ mở cửa), bạn có thể tr
                 tools=tool_declarations,
                 temperature=0.6,
                 history=prior_history + [
-                    {"role": "user", "content": message},
+                    {"role": "user", "content": model_message},
                 ],
                 tool_history=tool_history,
             )
@@ -920,27 +957,33 @@ Với các thông tin chung (địa chỉ, giờ mở cửa), bạn có thể tr
             return {"intent": "error", "reply": "Không thể lấy dữ liệu nhà hàng. Vui lòng thử lại.", "model": result.model}
 
         if tool_results and not final_response:
-            # Build results summary
             results_summary = []
+            menu_unresolved = False
+            found_menu_item = False
             for tr in tool_results:
-                # A confirmation-pending tool is not an error — the customer is
-                # about to be shown a confirmation card. Rendering it as
-                # "Lỗi: TOOL_REQUIRES_CONFIRMATION" both leaks an internal token
-                # to the chat and talks over the card itself.
                 if tr.get("error_code") == "CONFIRMATION_REQUIRED":
                     results_summary.append(self._CONFIRMATION_PROMPT)
-                elif tr["error"]:
-                    results_summary.append(f"Lỗi: {tr['error']}")
+                elif tr["tool"] == "menu_lookup":
+                    items = self._unwrap_data(tr["result"])
+                    items = items if isinstance(items, list) else []
+                    if "add_to_cart" in intents:
+                        items = [item for item in items if menu_name_key(item["name"]) in expanded_message]
+                    if items:
+                        found_menu_item = True
+                        results_summary.append(self._format_tool_result("menu_lookup", items))
+                    else:
+                        menu_unresolved = True
                 elif tr["result"]:
-                    # Format result based on tool
                     result_str = self._format_tool_result(tr["tool"], tr["result"])
-                    results_summary.append(result_str)
+                    if result_str:
+                        results_summary.append(result_str)
 
-            if results_summary:
-                final_response = "\n".join(results_summary)
+            if menu_unresolved and not found_menu_item and self._CONFIRMATION_PROMPT not in results_summary:
+                results_summary.insert(0, "Mình chưa tìm thấy món bạn hỏi. Bạn nhắn lại tên món trên thực đơn giúp mình nhé.")
+            final_response = "\n\n".join(dict.fromkeys(results_summary)) or "Mình chưa tra được thông tin này. Bạn thử lại giúp mình nhé."
 
-        # Detect intent
-        intent = detect_intent(message)
+        if "make_reservation" in intents:
+            intent = "make_reservation"
 
         return {
             "intent": intent,
@@ -956,6 +999,228 @@ Với các thông tin chung (địa chỉ, giờ mở cửa), bạn có thể tr
             ),
             "quick_action": self._build_quick_action(intent),
         }
+
+    async def _answer_menu_requests(
+        self, message: str, user_id: Optional[int], user_token: Optional[str],
+    ) -> Optional[dict[str, Any]]:
+        if is_negated_cart_request(message):
+            return None
+
+        cart_lines: list[CartLine] = []
+        menu_queries: list[str] = []
+        promo_tools: dict[str, dict[str, Any]] = {}
+        cart_requested = False
+        needs_order_details = False
+        asks_for_voucher = False
+        for clause in split_chat_clauses(message):
+            if clause in {"shop oi", "quan oi", "chao shop", "cam on", "cam on shop"}:
+                continue
+            order = cart_command_body(clause)
+            promo = promotion_query_tool(clause)
+            name = named_menu_query(clause)
+            if order is not None:
+                cart_requested = True
+                lines = parse_cart_lines(order)
+                needs_order_details |= not lines
+                cart_lines.extend(lines)
+            elif promo:
+                promo_tools[promo] = {"active": True} if promo == "promotion_list" else {}
+                asks_for_voucher |= bool(re.search(r"\b(?:voucher|ma (?:khuyen mai|giam gia|uu dai))\b", clause))
+            elif name:
+                menu_queries.append(name)
+            else:
+                return None
+        if not (cart_requested or menu_queries or promo_tools):
+            return None
+
+        names = dict.fromkeys([line.name for line in cart_lines] + menu_queries)
+        calls = [("menu_lookup", {"search": name, "per_page": 50}) for name in names]
+        calls.extend(promo_tools.items())
+        results = await asyncio.gather(*(
+            self._tool_executor.execute(tool_name=tool, arguments=args, user_id=user_id, user_token=user_token)
+            for tool, args in calls
+        ))
+        matches: dict[str, list[dict]] = {}
+        for name, result in zip(names, results):
+            if not result.success:
+                continue
+            items = self._unwrap_data(result.data)
+            if not isinstance(items, list):
+                continue
+            exact = [item for item in items if menu_name_key(item["name"]) == name]
+            matches[name] = exact or [
+                item for item in items if menu_name_key(item["name"]) in {name + " nho", name + " lon"}
+            ]
+
+        replies = []
+        pending_calls = []
+        if cart_requested:
+            order_items = []
+            order_labels = []
+            size_needed = False
+            if needs_order_details:
+                replies.append("Bạn cho mình tên và số lượng từng món nhé.")
+            for line in cart_lines:
+                items = matches.get(line.name)
+                if items is None:
+                    replies.append("Mình chưa tra được món bạn muốn thêm. Bạn thử lại nhé.")
+                elif not items:
+                    replies.append("Mình chưa tìm thấy món bạn gọi. Bạn nhắn lại tên món trên thực đơn giúp mình nhé.")
+                elif len(items) > 1:
+                    available = [item["name"] for item in items if item["is_available"]]
+                    if available:
+                        size_needed = True
+                        dish_name = available[0].rsplit(" ", 1)[0]
+                        order_labels.append(self._describe_cart_line(line, dish_name))
+                        if len(available) > 1:
+                            if sum(item.name.startswith("mi cay ") for item in cart_lines) > 1:
+                                replies.append(f"{CART_SIZE_PROMPT} cho {dish_name.lower()} ạ?")
+                            else:
+                                replies.append(f"{CART_SIZE_PROMPT} ạ?")
+                        else:
+                            replies.append(f"Hiện món này còn {available[0]}. {CART_SIZE_REMINDER}")
+                    else:
+                        replies.append(f"{items[0]['name'].rsplit(' ', 1)[0]} hiện đã hết cả hai cỡ.")
+                elif not items[0]["is_available"]:
+                    replies.append(f"{items[0]['name']} hiện đã hết.")
+                else:
+                    order_items.append((line, items[0]))
+                    order_labels.append(self._describe_cart_line(line, items[0]["name"]))
+
+            if size_needed:
+                summary = " và ".join(filter(None, (", ".join(order_labels[:-1]), order_labels[-1])))
+                replies[0] = f"Mình hiểu bạn muốn {summary}. {replies[0]}"
+            elif not needs_order_details and len(order_items) == len(cart_lines):
+                if user_token:
+                    pending_calls = await self._prepare_cart(order_items, user_id, user_token)
+                    replies.append(self._CONFIRMATION_PROMPT if pending_calls else "Mình chưa chuẩn bị được giỏ hàng. Bạn thử lại nhé.")
+                else:
+                    replies.append("Bạn đăng nhập để mình chuẩn bị giỏ hàng nhé.")
+
+        for name in dict.fromkeys(menu_queries):
+            if name in matches:
+                replies.append(self._format_tool_result("menu_lookup", matches[name]))
+            else:
+                replies.append(f"Mình chưa tra được “{name}”. Bạn thử lại nhé.")
+
+        combos = self._matching_cart_combos(cart_lines, matches) if promo_tools else []
+        replies.extend(combos)
+        for tool, result in zip(promo_tools, results[len(names):]):
+            if tool == "promotion_list" and combos and not asks_for_voucher:
+                continue
+            if not result.success:
+                replies.append("Mình chưa tra được khuyến mãi hiện tại. Bạn thử lại nhé.")
+            elif tool != "promotion_list" or not combos or self._unwrap_data(result.data):
+                replies.append(self._format_tool_result(tool, result.data))
+
+        intent = "add_to_cart" if cart_requested else "get_price" if menu_queries else "get_promotion"
+        return {"intent": intent, "reply": "\n\n".join(dict.fromkeys(replies)), "model": "live-api",
+                "tool_calls": pending_calls, "confirmation_required": bool(pending_calls)}
+
+    async def _prepare_cart(
+        self, order_items: list[tuple[CartLine, dict]], user_id: Optional[int], user_token: str,
+    ) -> list[dict]:
+        args_list = []
+        for line, item in order_items:
+            args = {"menu_item_id": item["id"], "quantity": line.quantity}
+            if line.spicy_level is not None:
+                args["spicy_level"] = line.spicy_level
+            args_list.append(args)
+        checks = await asyncio.gather(*(
+            self._tool_executor.execute(tool_name="cart_add_item", arguments=args,
+                                        user_id=user_id, user_token=user_token)
+            for args in args_list
+        ))
+        if any(check.error_code != "CONFIRMATION_REQUIRED" for check in checks):
+            return []
+        return [{"tool": "cart_add_item", "args": args, "error_code": check.error_code}
+                for args, check in zip(args_list, checks)]
+
+    @staticmethod
+    def _describe_cart_line(line: CartLine, name: str) -> str:
+        if line.name.startswith("mi cay "):
+            name = "tô " + name.lower()
+        elif line.name == "7-up":
+            name = "lon " + name
+        else:
+            name = "phần " + name
+        spice = f" cấp {line.spicy_level}" if line.spicy_level is not None else ""
+        return f"{line.quantity} {name}{spice}"
+
+    @staticmethod
+    def _matching_cart_combos(lines: list[CartLine], matches: dict[str, list[dict]]) -> list[str]:
+        available = {}
+        for line in lines:
+            for item in matches.get(line.name, []):
+                if item["is_available"]:
+                    previous = available.get(item["id"], (item, 0))[1]
+                    available[item["id"]] = (item, previous + line.quantity)
+
+        replies = []
+        for item, quantity in available.values():
+            for combo in item.get("suggestions", []):
+                side = combo["suggested_item"]
+                if not combo["saving"] or side["id"] not in available:
+                    continue
+                price = f"{combo['combo_price']:,}".replace(",", ".")
+                saving = f"{combo['saving']:,}".replace(",", ".")
+                count = min(quantity, available[side["id"]][1])
+                replies.append(f"Nếu chọn {item['name']}, bạn ghép được {count} combo với {side['name']}, "
+                               f"giá {price}đ mỗi combo (tiết kiệm {saving}đ).")
+        return replies
+
+    async def _recommend_non_spicy(
+        self, message: str, user_id: Optional[int], user_token: Optional[str],
+    ) -> dict[str, Any]:
+        budget = re.search(
+            r"\b(duoi|nho hon|toi da|khong qua)\s+([0-9]+(?:[.,][0-9]+)*)"
+            r"\s*(k|nghin|ngan|dong|d)?\b(?![.,][0-9])",
+            message,
+        )
+        max_price = None
+        preference = "không cay"
+        if budget:
+            comparison, amount, unit = budget.groups()
+            multiplier = 1000 if unit in {"k", "nghin", "ngan"} else 1
+            if multiplier == 1000 and re.fullmatch(r"[0-9]+[.,][0-9]{1,2}", amount):
+                whole, fraction = re.split(r"[.,]", amount)
+                price = int(whole) * multiplier + int(fraction.ljust(3, "0"))
+            else:
+                price = int(re.sub(r"[.,]", "", amount)) * multiplier
+            strict = comparison in {"duoi", "nho hon"}
+            max_price = price - int(strict)
+            formatted = f"{price:,}".replace(",", ".")
+            preference += f" {'dưới' if strict else 'tối đa'} {formatted}đ"
+
+        dishes = []
+        page = 1
+        while True:
+            result = await self._tool_executor.execute(
+                tool_name="menu_lookup",
+                arguments={"spicy_level": 0, "per_page": 50, "page": page},
+                user_id=user_id,
+                user_token=user_token,
+            )
+            if not result.success:
+                return {"intent": "error", "reply": "Chưa lấy được thực đơn. Vui lòng thử lại.", "model": "live-api"}
+
+            # Use the price returned by Laravel, which includes active discounts.
+            # Some legacy dishes are marked level 0 despite having spicy sauce.
+            dishes.extend(
+                item for item in self._unwrap_data(result.data)
+                if item["is_available"] and item["spicy_level"] == 0
+                and item["category_slug"] not in {"mi-cay-han-quoc", "topping-them", "do-uong"}
+                and not re.search(r"\b(?:sot cay|cay cap|tokbokki pho mai)\b", normalize_diacritics(item["name"]))
+                and (max_price is None or item["price"] <= max_price)
+            )
+            if len(dishes) >= 5 or page >= result.data.get("meta", {}).get("last_page", 1):
+                break
+            page += 1
+
+        reply = f"Hiện mình chưa có món {preference} đang bán."
+        if dishes:
+            reply = f"Mình gợi ý bạn các món {preference} này nhé:\n{self._format_tool_result('menu_lookup', dishes)}"
+        return {"intent": "get_menu", "reply": reply, "model": "live-api"}
 
     # ------------------------------------------------------------------
     # Quick actions
@@ -995,7 +1260,11 @@ Với các thông tin chung (địa chỉ, giờ mở cửa), bạn có thể tr
             prefix = "Mình đặt bàn giúp bạn nhé. Bấm nút Đặt bàn bên dưới để điền thông tin liên hệ, ngày giờ và số khách.\n"
         if not tool:
             return None
-        arguments = {"per_page": 50} if tool == "menu_lookup" else {}
+        arguments = {}
+        if tool == "menu_lookup":
+            arguments["per_page"] = 50
+        elif tool == "promotion_list":
+            arguments["active"] = True
         result = await self._tool_executor.execute(tool_name=tool, arguments=arguments, user_id=user_id, user_token=user_token)
         if not result.success:
             return None
@@ -1006,6 +1275,8 @@ Với các thông tin chung (địa chỉ, giờ mở cửa), bạn có thể tr
                 exact = [item for item in items if normalize_diacritics(item.get("name", "")) in normalized]
                 if exact:
                     data = exact
+                elif intent == "get_price":
+                    return {"intent": intent, "reply": "Bạn cho mình tên món muốn xem giá nhé.", "model": "live-api"}
                 elif "mi cay" in normalized:
                     data = [item for item in items if "mi cay" in normalize_diacritics(item.get("name", ""))]
         reply = self._format_tool_result(tool, data)

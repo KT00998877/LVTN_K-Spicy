@@ -237,8 +237,8 @@ class ChatbotController extends Controller
             return $this->messageResponse($previous);
         }
 
-        // Món flash sale cần dữ liệu hiện tại, kể cả khi AI Service còn chạy bản cũ.
-        $flashSaleReply = $this->flashSaleReply($message);
+        // AI Service handles Flash Sale alongside other intents in the tool-enabled flow.
+        $flashSaleReply = $useTools ? null : $this->flashSaleReply($message);
         if ($flashSaleReply !== null) {
             $aiResponse = ['intent' => 'get_promotion', 'reply' => $flashSaleReply];
             $aiContent = $flashSaleReply;

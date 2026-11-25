@@ -1,7 +1,8 @@
 from __future__ import annotations
 
+from core.config import settings
 from core.chat_metrics import ChatMetrics
-from core.gemini_provider import FunctionCallResult
+from core.gemini_provider import FunctionCallResult, GeminiProvider
 from core.laravel_client import ToolExecutor, ToolRegistry, ToolResult
 from core.vector_retriever import VectorRetriever
 from evaluation.review_responses import summarize
@@ -15,6 +16,14 @@ class NoNetworkClient:
     async def call(self, **kwargs):
         self.calls.append(kwargs)
         raise AssertionError("A guarded tool must not call Laravel")
+
+
+def test_model_chain_splits_legacy_fallback_list(monkeypatch):
+    monkeypatch.setattr(settings, "gemini_fallback_model", " fallback-a, fallback-b ")
+    monkeypatch.setattr(settings, "gemini_fallback_models", "fallback-b, fallback-c")
+    provider = GeminiProvider(api_key="", model="primary")
+
+    assert provider.model_chain == ["primary", "fallback-a", "fallback-b", "fallback-c"]
 
 
 def test_vector_encodes_query_directly():
@@ -84,7 +93,7 @@ async def test_model_cannot_execute_tool_not_offered_this_turn():
             raise AssertionError("Unlisted tool must not execute")
 
     service = BusinessToolService(gemini=Gemini(), tool_registry=ToolRegistry(), tool_executor=Executor())
-    result = await service.process_with_tools("Mì cay bò giá bao nhiêu?", max_tool_rounds=1)
+    result = await service.process_with_tools("Mì cay bò giá bao nhiêu? Quán nhận thanh toán thế nào?", max_tool_rounds=1)
     assert result["tool_calls"][0]["error_code"] == "TOOL_NOT_OFFERED"
 
 

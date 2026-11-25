@@ -55,6 +55,9 @@ async def test_laravel_response_mapping_without_network():
     def handler(request: httpx.Request) -> httpx.Response:
         if request.url.path == "/api/cart":
             return httpx.Response(403, json={"message": "Forbidden"})
+        if request.url.path == "/api/vouchers":
+            assert request.url.params["active"] == "true"
+            return httpx.Response(200, json={"data": []})
         return httpx.Response(200, json={"data": [{"name": "Mì cay"}]})
 
     laravel = LaravelClient(base_url="http://laravel.test")
@@ -63,8 +66,10 @@ async def test_laravel_response_mapping_without_network():
     try:
         forbidden = await executor.execute("cart_view", {}, user_token="test")
         menu = await executor.execute("menu_lookup", {"per_page": 5})
+        promotions = await executor.execute("promotion_list", {})
         assert forbidden.error_code == "FORBIDDEN"
         assert menu.success and menu.data["data"][0]["name"] == "Mì cay"
+        assert promotions.success
     finally:
         await laravel.close()
 

@@ -287,8 +287,10 @@ class GeminiProvider:
         would just burn more of the customer's wait).
         """
         chain: list[str] = [self._model]
-        for candidate in (settings.gemini_fallback_model, *settings.gemini_fallback_model_list):
-            if isinstance(candidate, str) and candidate and candidate not in chain:
+        fallbacks = settings.gemini_fallback_model.split(",") + settings.gemini_fallback_model_list
+        for model in fallbacks:
+            candidate = model.strip()
+            if candidate and candidate not in chain:
                 chain.append(candidate)
         return chain
 

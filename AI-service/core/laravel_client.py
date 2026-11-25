@@ -112,6 +112,11 @@ class ToolRegistry:
                         "minimum": 1,
                         "maximum": 50,
                         "default": 20
+                    },
+                    "page": {
+                        "type": "integer",
+                        "description": "Menu page number",
+                        "minimum": 1
                     }
                 },
                 "required": []
@@ -154,10 +159,10 @@ class ToolRegistry:
         
         self.register(ToolSpec(
             name="promotion_list",
-            description="Get current promotions and voucher deals available.",
+            description="Get current promotions and voucher deals. Use active=true to exclude expired vouchers.",
             parameters={
                 "type": "object",
-                "properties": {},
+                "properties": {"active": {"type": "boolean", "description": "Only currently available vouchers"}},
                 "required": []
             },
             requires_auth=False,
@@ -284,9 +289,9 @@ class ToolRegistry:
                     },
                     "spicy_level": {
                         "type": "integer",
-                        "description": "Spicy level (0-5, 0 = no spicy)",
+                        "description": "Spicy level (0-7, 0 = no spicy)",
                         "minimum": 0,
-                        "maximum": 5,
+                        "maximum": 7,
                         "default": 0
                     },
                     "topping_ids": {
@@ -716,6 +721,8 @@ class ToolExecutor:
         
         # Remove path params from arguments
         query_params = {k: v for k, v in arguments.items() if f"{{{k}}}" not in tool_spec.laravel_endpoint}
+        if tool_name == "promotion_list":
+            query_params["active"] = True
         
         # Execute API call
         result = await self.client.call(

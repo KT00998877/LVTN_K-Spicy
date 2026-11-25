@@ -25,6 +25,7 @@ from schemas import (
     StructuredChatResponse,
 )
 from services.chat_service import chat_service, business_tool_service, detect_intents, is_negated_cart_request
+from services.chat_request import named_menu_query, promotion_query_tool, resume_cart_size, split_chat_clauses
 from services.reservation_prefill import extract_reservation_hints
 
 router = APIRouter(prefix="/chat", tags=["Chat"])
@@ -99,7 +100,9 @@ async def chat(
             chat_metrics.record(result, (time.perf_counter() - started) * 1000)
             raise HTTPException(503, detail={"code": "AI_UNAVAILABLE", "message": "Dịch vụ trả lời đang bận. Vui lòng thử lại."})
 
-        chat_metrics.record(result, (time.perf_counter() - started) * 1000)
+        elapsed_ms = (time.perf_counter() - started) * 1000
+        result.setdefault("latency_ms", int(elapsed_ms))
+        chat_metrics.record(result, elapsed_ms)
 
         return ChatResponse(
             request_id=request_id,
@@ -132,14 +135,26 @@ async def chat(
 async def _process_chat(request: ChatRequest) -> dict:
     # Pass conversation history for multi-turn support
     history = [msg.model_dump() for msg in request.messages] if request.messages else None
+    message = request.message
     if request.use_tools and is_negated_cart_request(request.message):
-        return {
+        result = {
             "intent": "unknown",
             "reply": "Mình sẽ không thêm món nào vào giỏ. Bạn có thể xem thực đơn hoặc hỏi giá món nhé.",
             "model": "live-api",
             "latency_ms": 0,
         }
-    intents = detect_intents(request.message)
+        read_requests = [clause for clause in split_chat_clauses(message)
+                         if promotion_query_tool(clause) or named_menu_query(clause)]
+        if read_requests:
+            reads = await business_tool_service.process_with_tools(
+                message=", ".join(read_requests), user_id=request.user_id, user_token=request.user_token,
+            )
+            result = {**reads, "reply": "Mình sẽ không thêm món nào vào giỏ.\n\n" + reads["reply"]}
+        return result
+    if request.use_tools and history:
+        prior = history[:-1] if history[-1]["role"] == "user" and history[-1]["content"] == message else history
+        message = resume_cart_size(message, prior)
+    intents = detect_intents(message)
     route_to_rag = intents == ["get_info"]
 
     if request.use_tools and not intents:
@@ -159,7 +174,7 @@ async def _process_chat(request: ChatRequest) -> dict:
         # Tool-calling path: the model can reach live Laravel data
         # (menu availability, cart, orders, reservations).
         result = await business_tool_service.process_with_tools(
-            message=request.message,
+            message=message,
             user_id=request.user_id,
             user_token=request.user_token,
             session_id=request.session_id,
