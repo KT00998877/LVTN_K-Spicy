@@ -266,7 +266,6 @@ class InventorySeeder extends Seeder
         $baseCommonSmall = [
             'NL001' => 1,
             'NL008' => 0.005,
-            'NL009' => 0.002, // 20gram cho mỗi cấp cay ở phần nhỏ.
             'NL012' => 0.005,
             'NL010' => 0.001,
         ];
@@ -279,6 +278,7 @@ class InventorySeeder extends Seeder
                 if (!$menuItem) {
                     continue;
                 }
+                $chiliGramsPerLevel = $sizeKey === 'LARGE' ? 3 : 2;
                 if ($menuItem->recipe_managed_at !== null || DB::table('menu_item_ingredient')->where('menu_item_id', $menuItem->id)->exists()) {
                     DB::table('menu_item_ingredient')->updateOrInsert([
                         'menu_item_id' => $menuItem->id,
@@ -292,7 +292,7 @@ class InventorySeeder extends Seeder
                     DB::table('menu_item_ingredient')->insertOrIgnore([
                         'menu_item_id' => $menuItem->id,
                         'ingredient_id' => $id('NL009'),
-                        'quantity_required' => $sizeKey === 'LARGE' ? 6 : 5,
+                        'quantity_required' => $chiliGramsPerLevel,
                         'waste_factor' => 1.000,
                         'availability_required' => false,
                         'created_at' => now(),
@@ -314,6 +314,7 @@ class InventorySeeder extends Seeder
                     $ingredients[$code] = $stockQuantity($code, $qty);
                 }
                 $ingredients['NL001'] = $sizeKey === 'LARGE' ? 2 : 1;
+                $ingredients['NL009'] = $chiliGramsPerLevel;
 
                 foreach ($ingredients as $code => $qty) {
                     DB::table('menu_item_ingredient')->insertOrIgnore([

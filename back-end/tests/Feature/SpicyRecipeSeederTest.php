@@ -16,15 +16,18 @@ class SpicyRecipeSeederTest extends TestCase
     {
         $this->seed(DatabaseSeeder::class);
 
-        foreach (['mi-cay-bo-nho' => 2, 'mi-cay-bo-lon' => 3] as $slug => $gramsPerLevel) {
-            $this->assertSame($gramsPerLevel, (int) $this->chiliQuantity($slug));
+        $recipes = ['mi-cay-bo-nho' => 2, 'mi-cay-bo-lon' => 3];
+        foreach ($recipes as $slug => $gramsPerLevel) {
+            $this->assertSame($gramsPerLevel, $this->chiliQuantity($slug));
         }
 
         DB::table('menu_item_ingredient')->where('ingredient_id', DB::table('ingredients')->where('code', 'NL009')->value('id'))
-            ->where('menu_item_id', DB::table('menu_items')->where('slug', 'mi-cay-bo-nho')->value('id'))->delete();
+            ->whereIn('menu_item_id', DB::table('menu_items')->whereIn('slug', array_keys($recipes))->pluck('id'))->delete();
         $this->seed(InventorySeeder::class);
 
-        $this->assertSame(2, (int) $this->chiliQuantity('mi-cay-bo-nho'));
+        foreach ($recipes as $slug => $gramsPerLevel) {
+            $this->assertSame($gramsPerLevel, $this->chiliQuantity($slug));
+        }
     }
 
     public function test_noodle_recipes_gain_noodles_even_when_recipe_already_exists(): void
