@@ -32,6 +32,9 @@ class SecurityContractTest extends TestCase
             $table->text('description')->nullable();
             $table->string('image_url')->nullable();
             $table->decimal('price', 12, 2);
+            $table->unsignedInteger('flash_sale_discount')->nullable();
+            $table->timestamp('flash_sale_starts_at')->nullable();
+            $table->timestamp('flash_sale_ends_at')->nullable();
             $table->unsignedInteger('spicy_level')->default(0);
             $table->string('size')->nullable();
             $table->unsignedInteger('preparation_minutes')->default(15);

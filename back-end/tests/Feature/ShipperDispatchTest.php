@@ -345,10 +345,11 @@ class ShipperDispatchTest extends TestCase
     {
         $shipper = $this->shipper('s1@example.com');
         $order = $this->onlineOrder();
-        $order->forceFill(['status' => 'PREPARING'])->save();
+        $order->forceFill(['status' => 'PENDING'])->save();
 
         Sanctum::actingAs($shipper);
         $this->postJson("/api/staff/deliveries/{$order->id}/accept")->assertStatus(409);
+        $this->assertNull($order->fresh()->shipper_accepted_at);
     }
 
     /* ============================================================ */
@@ -426,6 +427,7 @@ class ShipperDispatchTest extends TestCase
         app(ShipperDispatchService::class)->updateLocation($shipper, 10.0310, 105.7690);
 
         $order = $this->onlineOrder('HD-005');
+        $order->forceFill(['shipper_id' => $shipper->id])->save();
 
         Sanctum::actingAs($shipper);
         $response = $this->getJson('/api/staff/deliveries/nearby-jobs');

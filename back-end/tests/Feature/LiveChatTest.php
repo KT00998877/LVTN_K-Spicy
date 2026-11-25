@@ -187,12 +187,21 @@ class LiveChatTest extends TestCase
         $manager = $this->user('MANAGER');
         $customer = $this->user();
         Sanctum::actingAs($customer);
-        $this->postJson('/api/live-chat/sessions');
+        $sessionId = $this->postJson('/api/live-chat/sessions')->assertCreated()->json('data.id');
+
+        Sanctum::actingAs($manager);
+        $this->getJson('/api/live-chat/manager/queue')->assertOk()->assertJsonCount(0, 'data.waiting');
+
+        Sanctum::actingAs($customer);
+        $this->postJson("/api/live-chat/sessions/{$sessionId}/messages", ['content' => 'Cho mình hỏi về mì cay'])
+            ->assertCreated();
 
         Sanctum::actingAs($manager);
         $response = $this->getJson('/api/live-chat/manager/queue');
 
         $response->assertOk()
+            ->assertJsonCount(1, 'data.waiting')
+            ->assertJsonPath('data.waiting.0.id', $sessionId)
             ->assertJsonPath('data.waiting.0.customer_name', $customer->full_name);
     }
 
