@@ -94,12 +94,14 @@ class ReservationStatusPill extends StatelessWidget {
         children: [
           Icon(v.icon, size: 12, color: v.fg),
           const SizedBox(width: 4),
-          Text(
-            v.label,
-            style: TextStyle(
-              color: v.fg,
-              fontSize: 11,
-              fontWeight: FontWeight.w800,
+          Flexible(
+            child: Text(
+              v.label,
+              style: TextStyle(
+                color: v.fg,
+                fontSize: 11,
+                fontWeight: FontWeight.w800,
+              ),
             ),
           ),
         ],

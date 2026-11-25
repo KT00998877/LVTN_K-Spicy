@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/api/api_exception.dart';
 import '../../../core/api/dio_client.dart';
 import '../domain/menu_models.dart';
+import '../domain/menu_review_models.dart';
 
 /// ============================================================
 /// 🍜 MENU REPOSITORY — giao tiếp /api/menu
@@ -11,6 +12,21 @@ import '../domain/menu_models.dart';
 class MenuRepository {
   MenuRepository(this._dio);
   final Dio _dio;
+
+  /// GET /api/menu/flash-sales
+  Future<List<FlashSaleItem>> listFlashSales() async {
+    final response = await _dio.publicGet<Map<String, dynamic>>('/menu/flash-sales');
+    final rows = response.data?['data'] as List? ?? const [];
+    return rows.map((row) => FlashSaleItem.fromJson(row as Map<String, dynamic>)).toList();
+  }
+
+  Future<MenuReviewsPage> listReviews(int menuItemId, {int page = 1}) async {
+    final response = await _dio.publicGet<Map<String, dynamic>>(
+      '/menu-items/$menuItemId/reviews',
+      query: {'page': page, 'per_page': 10},
+    );
+    return MenuReviewsPage.fromJson(response.data!['data'] as Map<String, dynamic>);
+  }
 
   /// GET /api/menu
   Future<List<MenuItem>> list({

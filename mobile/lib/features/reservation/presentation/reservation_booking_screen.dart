@@ -242,9 +242,12 @@ class _ReservationBookingScreenState
   }
 
   void _showSuccess(ReservationReceipt r) {
-    showModalBottomSheet(
+    FocusScope.of(context).unfocus();
+    showModalBottomSheet<void>(
       context: context,
       backgroundColor: AppColors.cream,
+      isScrollControlled: true,
+      useSafeArea: true,
       isDismissible: false,
       enableDrag: false,
       shape: const RoundedRectangleBorder(
@@ -527,12 +530,14 @@ class _SectionHeader extends StatelessWidget {
         children: [
           Icon(icon, size: 16, color: AppColors.spicyRed),
           const SizedBox(width: 6),
-          Text(
-            title,
-            style: const TextStyle(
-              fontSize: 13,
-              fontWeight: FontWeight.w800,
-              letterSpacing: -0.1,
+          Flexible(
+            child: Text(
+              title,
+              style: const TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w800,
+                letterSpacing: -0.1,
+              ),
             ),
           ),
         ],
@@ -620,13 +625,15 @@ class _PickerField extends StatelessWidget {
                 children: [
                   Icon(icon, size: 14, color: AppColors.textMuted),
                   const SizedBox(width: 4),
-                  Text(
-                    label,
-                    style: const TextStyle(
-                      fontSize: 11,
-                      color: AppColors.textMuted,
-                      fontWeight: FontWeight.w700,
-                      letterSpacing: 0.4,
+                  Flexible(
+                    child: Text(
+                      label,
+                      style: const TextStyle(
+                        fontSize: 11,
+                        color: AppColors.textMuted,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: 0.4,
+                      ),
                     ),
                   ),
                 ],
@@ -718,16 +725,23 @@ class _ReservationSuccessSheet extends StatelessWidget {
     final dateText =
         DateFormat('EEEE, dd/MM/yyyy', 'vi').format(receipt.reservedDate);
     return SafeArea(
-      child: Padding(
+      top: false,
+      child: SingleChildScrollView(
         padding: const EdgeInsets.all(AppSpacing.lg),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Text('🎉', style: TextStyle(fontSize: 72)),
+            const ExcludeSemantics(
+              child: Text('🎉', style: TextStyle(fontSize: 72)),
+            ),
             const SizedBox(height: AppSpacing.sm),
-            const Text(
-              'Đã gửi yêu cầu đặt bàn',
-              style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
+            Semantics(
+              header: true,
+              child: const Text(
+                'Đã gửi yêu cầu đặt bàn',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
+              ),
             ),
             const SizedBox(height: AppSpacing.sm),
             Container(
@@ -800,12 +814,23 @@ class _Row extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(label,
-            style: const TextStyle(color: AppColors.textSecondary)),
-        Text(value,
-            style: const TextStyle(fontWeight: FontWeight.w800)),
+        Expanded(
+          child: Text(
+            label,
+            style: const TextStyle(color: AppColors.textSecondary),
+          ),
+        ),
+        const SizedBox(width: AppSpacing.sm),
+        Expanded(
+          flex: 2,
+          child: Text(
+            value,
+            textAlign: TextAlign.end,
+            style: const TextStyle(fontWeight: FontWeight.w800),
+          ),
+        ),
       ],
     );
   }

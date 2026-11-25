@@ -16,6 +16,8 @@ import '../features/account/presentation/account_screen.dart';
 import '../features/chat/presentation/chat_screen.dart';
 import '../features/live_chat/presentation/live_chat_screen.dart';
 import '../features/menu/presentation/menu_detail_screen.dart';
+import '../features/menu/presentation/menu_screen.dart';
+import '../features/notifications/presentation/customer_notifications_screen.dart';
 import '../features/orders/presentation/orders_list_screen.dart';
 import '../features/orders/presentation/order_detail_screen.dart';
 import '../features/orders/presentation/order_success_screen.dart';
@@ -108,6 +110,7 @@ final routerProvider = Provider<GoRouter>((ref) {
                 loc.startsWith('/checkout') ||
                 loc.startsWith('/orders') ||
                 loc.startsWith('/account') ||
+                loc.startsWith('/notifications') ||
                 loc.startsWith('/reservation')) &&
             user.role != UserRole.customer) {
           return _homePathFor(user.role);
@@ -142,6 +145,10 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(path: '/splash', builder: (_, __) => const _SplashScreen()),
       GoRoute(path: '/login', builder: (_, __) => const LoginScreen()),
       GoRoute(path: '/home', builder: (_, __) => const CustomerHomeScreen()),
+      GoRoute(
+        path: '/notifications',
+        builder: (_, __) => const CustomerNotificationsScreen(),
+      ),
       GoRoute(path: '/chat', builder: (_, __) => const ChatScreen()),
       GoRoute(
         path: '/live-chat',
@@ -160,6 +167,17 @@ final routerProvider = Provider<GoRouter>((ref) {
         },
       ),
 
+      GoRoute(
+        path: '/menu',
+        builder: (_, state) => Scaffold(
+          appBar: AppBar(title: const Text('Thực đơn')),
+          body: MenuScreen(
+            key: ValueKey(state.uri),
+            initialCategorySlug: state.uri.queryParameters['category'],
+            initialSearch: state.uri.queryParameters['search'] ?? '',
+          ),
+        ),
+      ),
       GoRoute(
         path: '/menu/:slug',
         builder: (_, state) {

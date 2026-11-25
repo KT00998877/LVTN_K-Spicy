@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/theme.dart';
+import '../../notifications/presentation/customer_notifications_screen.dart';
 import '../domain/home_models.dart';
 import 'home_controller.dart';
 import 'section_frame.dart';
@@ -36,17 +37,21 @@ class HeroSection extends ConsumerWidget {
         children: [
           const SizedBox(height: 8),
           // Eyebrow
-          Align(
-            alignment: Alignment.centerLeft,
-            child: Text(
-              'K-SPICY · MÌ CAY CHUẨN VỊ HÀN',
-              style: TextStyle(
-                color: AppColors.spicyRed,
-                fontSize: 11,
-                fontWeight: FontWeight.w800,
-                letterSpacing: 1.4,
+          const Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'K-SPICY · MÌ CAY CHUẨN VỊ HÀN',
+                  style: TextStyle(
+                    color: AppColors.spicyRed,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 1.4,
+                  ),
+                ),
               ),
-            ),
+              CustomerNotificationBell(),
+            ],
           ),
           const SizedBox(height: 12),
 

@@ -8,6 +8,8 @@ import 'package:micay_app/features/home/presentation/home_controller.dart';
 import 'package:micay_app/features/menu/data/menu_repository.dart';
 import 'package:micay_app/features/menu/domain/menu_category.dart';
 import 'package:micay_app/features/menu/domain/menu_models.dart';
+import 'package:micay_app/features/menu/presentation/flash_sale_section.dart';
+import 'package:micay_app/features/menu/presentation/menu_reviews_screen.dart';
 import 'package:micay_app/features/menu/presentation/quick_add_sheet.dart';
 import 'package:micay_app/shared/widgets/common_widgets.dart';
 import 'package:micay_app/shared/widgets/food_card.dart';
@@ -27,10 +29,12 @@ class MenuScreen extends ConsumerStatefulWidget {
     super.key,
     this.initialCategorySlug,
     this.initialSpicyLevel,
+    this.initialSearch = '',
   });
 
   final String? initialCategorySlug;
   final int? initialSpicyLevel;
+  final String initialSearch;
 
   @override
   ConsumerState<MenuScreen> createState() => _MenuScreenState();
@@ -55,6 +59,7 @@ class _MenuScreenState extends ConsumerState<MenuScreen> {
     super.initState();
     _categorySlug = widget.initialCategorySlug;
     _spicyLevel = widget.initialSpicyLevel;
+    _searchCtrl.text = widget.initialSearch;
 
     // Lắng nghe thay đổi search ngay khi gõ
     _searchCtrl.addListener(_onSearchChanged);
@@ -238,6 +243,8 @@ class _MenuScreenState extends ConsumerState<MenuScreen> {
   }
 
   Widget _buildList() {
+    final showFlashSales = _categorySlug == null &&
+        _spicyLevel == null && _searchCtrl.text.trim().isEmpty;
     if (_isLoading && _items.isEmpty) {
       return const Center(child: CircularProgressIndicator());
     }
@@ -250,7 +257,7 @@ class _MenuScreenState extends ConsumerState<MenuScreen> {
         onAction: _fetch,
       );
     }
-    if (_items.isEmpty) {
+    if (_items.isEmpty && !showFlashSales) {
       return const EmptyState(
         icon: '🍜',
         title: 'Không tìm thấy món nào',
@@ -308,24 +315,46 @@ class _MenuScreenState extends ConsumerState<MenuScreen> {
       );
     }
     return RefreshIndicator(
-      onRefresh: _fetch,
-      child: GridView.builder(
-        padding: const EdgeInsets.all(AppSpacing.md),
-        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-          crossAxisCount: 2,
-          mainAxisSpacing: AppSpacing.md,
-          crossAxisSpacing: AppSpacing.md,
-          childAspectRatio: 0.68,
-        ),
-        itemCount: _items.length,
-        itemBuilder: (_, i) {
-          final item = _items[i];
-          return FoodCard(
-            item: item,
-            onTap: () => _goToDetail(item),
-            onAddToCart: () => _quickAdd(item),
-          );
-        },
+      onRefresh: () async {
+        if (showFlashSales) ref.invalidate(flashSaleItemsProvider);
+        await _fetch();
+      },
+      child: CustomScrollView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        slivers: [
+          if (showFlashSales) const SliverToBoxAdapter(child: FlashSaleSection()),
+          if (_items.isEmpty)
+            const SliverFillRemaining(
+              hasScrollBody: false,
+              child: EmptyState(
+                icon: '🍜',
+                title: 'Không tìm thấy món nào',
+                subtitle: 'Thử đổi danh mục hoặc từ khoá khác',
+              ),
+            )
+          else
+            SliverPadding(
+              padding: const EdgeInsets.all(AppSpacing.md),
+              sliver: SliverGrid.builder(
+                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: 2,
+                  mainAxisSpacing: AppSpacing.md,
+                  crossAxisSpacing: AppSpacing.md,
+                  childAspectRatio: 0.68,
+                ),
+                itemCount: _items.length,
+                itemBuilder: (_, i) {
+                  final item = _items[i];
+                  return FoodCard(
+                    item: item,
+                    onTap: () => _goToDetail(item),
+                    onAddToCart: () => _quickAdd(item),
+                    onOpenReviews: () => MenuReviewsScreen.open(context, item),
+                  );
+                },
+              ),
+            ),
+        ],
       ),
     );
   }

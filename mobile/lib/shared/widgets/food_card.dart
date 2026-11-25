@@ -20,14 +20,17 @@ class FoodCard extends StatelessWidget {
     required this.item,
     this.onTap,
     this.onAddToCart,
+    this.onOpenReviews,
   });
 
   final MenuItem item;
   final VoidCallback? onTap;
   final VoidCallback? onAddToCart;
+  final VoidCallback? onOpenReviews;
 
   @override
   Widget build(BuildContext context) {
+    final rating = item.ratingSummary;
     return InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(AppRadius.lg),
@@ -39,42 +42,79 @@ class FoodCard extends StatelessWidget {
         ),
         clipBehavior: Clip.antiAlias,
         child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             // ── Ảnh ──────────────────────────────────────
-            AspectRatio(
-              aspectRatio: 4 / 3,
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  BackendImage(
-                    imageUrl: item.imageUrl,
-                    fit: BoxFit.cover,
-                    placeholder: (_, __) => Container(
-                      color: AppColors.creamSoft,
-                      alignment: Alignment.center,
-                      child: const Icon(
-                        Icons.restaurant_rounded,
-                        color: AppColors.textMuted,
-                        size: 40,
+            Flexible(
+              child: AspectRatio(
+                aspectRatio: 4 / 3,
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    BackendImage(
+                      imageUrl: item.imageUrl,
+                      fit: BoxFit.cover,
+                      placeholder: (_, __) => Container(
+                        color: AppColors.creamSoft,
+                        alignment: Alignment.center,
+                        child: const Icon(
+                          Icons.restaurant_rounded,
+                          color: AppColors.textMuted,
+                          size: 40,
+                        ),
+                      ),
+                      errorWidget: (_, __, ___) => Container(
+                        color: AppColors.creamSoft,
+                        alignment: Alignment.center,
+                        child: const Icon(
+                          Icons.broken_image_outlined,
+                          color: AppColors.textMuted,
+                        ),
                       ),
                     ),
-                    errorWidget: (_, __, ___) => Container(
-                      color: AppColors.creamSoft,
-                      alignment: Alignment.center,
-                      child: const Icon(
-                        Icons.broken_image_outlined,
-                        color: AppColors.textMuted,
+                    if (item.spicyLevel > 0)
+                      Positioned(
+                        top: AppSpacing.xs,
+                        left: AppSpacing.xs,
+                        child: _SpicyBadge(level: item.spicyLevel),
                       ),
-                    ),
-                  ),
-                  if (item.spicyLevel > 0)
-                    Positioned(
-                      top: AppSpacing.xs,
-                      left: AppSpacing.xs,
-                      child: _SpicyBadge(level: item.spicyLevel),
-                    ),
-                ],
+                    if (rating != null &&
+                        rating.count > 0 &&
+                        onOpenReviews != null)
+                      Positioned(
+                        left: AppSpacing.xs,
+                        right: AppSpacing.xs,
+                        bottom: AppSpacing.xs,
+                        child: Align(
+                          alignment: AlignmentDirectional.bottomEnd,
+                          child: TextButton.icon(
+                            onPressed: onOpenReviews,
+                            style: TextButton.styleFrom(
+                              backgroundColor: AppColors.cream,
+                              foregroundColor: AppColors.textPrimary,
+                              minimumSize: const Size(48, 48),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: AppSpacing.xs,
+                              ),
+                            ),
+                            icon: const Icon(
+                              Icons.star_rounded,
+                              size: 16,
+                              color: AppColors.warning,
+                            ),
+                            label: Text(
+                              '${rating.displayAverage} (${rating.count})',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              semanticsLabel:
+                                  'Xem ${rating.count} đánh giá · ${rating.displayAverage}/5 sao',
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
               ),
             ),
 

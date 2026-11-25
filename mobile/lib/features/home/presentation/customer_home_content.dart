@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../app/theme.dart';
 import '../../cart/presentation/cart_controller.dart';
+import '../../menu/presentation/flash_sale_section.dart';
 import 'home_controller.dart';
 import 'menu_navigation.dart';
 import 'section_best_sellers.dart';
@@ -73,6 +74,7 @@ class _CustomerHomeContentState
     return RefreshIndicator(
       color: AppColors.spicyRed,
       onRefresh: () async {
+        ref.invalidate(flashSaleItemsProvider);
         await ref.read(homeControllerProvider.notifier).refresh();
         await ref.read(cartControllerProvider.notifier).refresh();
         ref.invalidate(featuredPromotionsProvider);
@@ -86,6 +88,7 @@ class _CustomerHomeContentState
             onReservationTap: _onReservationTap,
             onOpenMenu: _openMenu,
           ),
+          const FlashSaleSection(),
           CategoriesSection(onOpenMenu: _openMenuWithCategory),
           const BestSellersSection(),
           ComboCampaignSection(onOpenMenu: () => _openMenuWithCategory('combo')),

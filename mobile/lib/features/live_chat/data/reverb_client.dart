@@ -27,9 +27,20 @@ final reverbClientProvider = Provider<ReverbClient>(
 /// có API không tương thích với các phiên bản Dart mới, trong khi giao thức ở
 /// đây chỉ vài chục dòng và dễ kiểm soát hơn.
 class ReverbClient {
-  ReverbClient(this._repo);
+  ReverbClient(LiveChatRepository repo)
+    : this.withChannelAuth(repo.authenticateChannel, eventPrefix: 'live-chat');
 
-  final LiveChatRepository _repo;
+  ReverbClient.withChannelAuth(
+    this._authenticateChannel, {
+    required String eventPrefix,
+  }) : _eventPrefix = eventPrefix;
+
+  final Future<Map<String, dynamic>> Function({
+    required String socketId,
+    required String channelName,
+  })
+  _authenticateChannel;
+  final String _eventPrefix;
 
   WebSocketChannel? _channel;
   StreamSubscription<dynamic>? _subscription;
@@ -155,8 +166,7 @@ class ReverbClient {
         break;
 
       default:
-        // Event của ứng dụng: `live-chat.message.sent` (đã bỏ dấu chấm dẫn).
-        if (!event.startsWith('live-chat')) return;
+        if (!event.startsWith('$_eventPrefix.')) return;
         final data = _decodeData(frame['data']);
         if (data != null) {
           _events.add(data);
@@ -184,7 +194,7 @@ class ReverbClient {
 
     for (final channelName in List<String>.from(_pendingChannels)) {
       try {
-        final auth = await _repo.authenticateChannel(
+        final auth = await _authenticateChannel(
           socketId: socketId,
           channelName: 'private-$channelName',
         );

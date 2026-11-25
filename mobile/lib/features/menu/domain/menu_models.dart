@@ -10,6 +10,7 @@
 // ============================================================
 
 import '../../../core/api/json_number.dart';
+import 'menu_review_models.dart';
 
 class MenuItem {
   MenuItem({
@@ -27,6 +28,7 @@ class MenuItem {
     this.categorySlug,
     this.isAvailable = true,
     this.suggestions = const [],
+    this.ratingSummary,
   });
 
   final int id;
@@ -43,6 +45,7 @@ class MenuItem {
   final String? categorySlug;
   final bool isAvailable;
   final List<MenuSuggestion> suggestions;
+  final MenuRatingSummary? ratingSummary;
 
   factory MenuItem.fromJson(Map<String, dynamic> json) {
     return MenuItem(
@@ -63,6 +66,45 @@ class MenuItem {
           .whereType<Map>()
           .map((item) => MenuSuggestion.fromJson(Map<String, dynamic>.from(item)))
           .toList(),
+      ratingSummary: json['rating_summary'] is Map<String, dynamic>
+          ? MenuRatingSummary.fromJson(json['rating_summary'] as Map<String, dynamic>)
+          : null,
+    );
+  }
+}
+
+class FlashSaleItem {
+  const FlashSaleItem({
+    required this.name,
+    required this.slug,
+    required this.imageUrl,
+    required this.originalPrice,
+    required this.price,
+    required this.discount,
+    required this.startsAt,
+    required this.endsAt,
+  });
+
+  final String name;
+  final String slug;
+  final String imageUrl;
+  final double originalPrice;
+  final double price;
+  final double discount;
+  final DateTime startsAt;
+  final DateTime endsAt;
+
+  factory FlashSaleItem.fromJson(Map<String, dynamic> json) {
+    final sale = json['flash_sale'] as Map<String, dynamic>;
+    return FlashSaleItem(
+      name: json['name'] as String,
+      slug: json['slug'] as String,
+      imageUrl: json['image_url'] as String? ?? '',
+      originalPrice: jsonPrice(sale['original_price'], 'flash_sale.original_price'),
+      price: jsonPrice(sale['price'], 'flash_sale.price'),
+      discount: jsonPrice(sale['discount'], 'flash_sale.discount'),
+      startsAt: DateTime.parse(sale['starts_at'] as String),
+      endsAt: DateTime.parse(sale['ends_at'] as String),
     );
   }
 }

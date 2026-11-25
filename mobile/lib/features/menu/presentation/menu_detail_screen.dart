@@ -9,6 +9,7 @@ import '../../../shared/widgets/food_card.dart';
 import '../../cart/presentation/cart_controller.dart';
 import '../data/menu_repository.dart';
 import '../domain/menu_models.dart';
+import 'menu_reviews_screen.dart';
 
 /// ============================================================
 /// 🍜 MENU DETAIL — chi tiết 1 món
@@ -172,6 +173,12 @@ class _MenuDetailScreenState extends ConsumerState<MenuDetailScreen> {
                       ],
                     ),
                   ],
+                  TextButton.icon(
+                    onPressed: () => MenuReviewsScreen.open(context, item),
+                    style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
+                    icon: const Icon(Icons.star_outline_rounded),
+                    label: const Text('Xem đánh giá'),
+                  ),
                   if (item.description != null) ...[
                     const SizedBox(height: AppSpacing.md),
                     Text(
