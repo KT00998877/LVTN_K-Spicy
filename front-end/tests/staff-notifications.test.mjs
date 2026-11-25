@@ -6,7 +6,6 @@ import * as vue from 'vue'
 import * as pinia from 'pinia'
 
 const source = readFileSync(new URL('../src/stores/staffNotifications.ts', import.meta.url), 'utf8')
-    .replaceAll('import.meta.env', '({ VITE_REVERB_APP_KEY: "test-key", VITE_REVERB_PORT: "8080", VITE_REVERB_SCHEME: "http" })')
 const flush = async () => { for (let i = 0; i < 12; i++) await Promise.resolve(); await vue.nextTick() }
 const notification = (id, time = new Date(Date.now() + 1000).toISOString()) => ({
     id, data: { event: 'SHIPPER_ASSIGNED', order_id: 1, order_code: 'ORD-TEST', message: 'New order', url: '/staff/shipper?order_id=1' },
@@ -14,8 +13,9 @@ const notification = (id, time = new Date(Date.now() + 1000).toISOString()) => (
 })
 const snapshot = (items, count = items.length) => ({ data: { data: { data: items, current_page: 1, last_page: 1 }, unread_count: count } })
 
-function harness() {
+function harness({ realtime = true, role = 'SHIPPER' } = {}) {
     const requests = [], channels = new Map(), clients = []
+    let poll = null
     class FakePusher {
         constructor(key, options) { this.options = options; this.connection = { bind() {} }; clients.push(this) }
     }
@@ -37,16 +37,17 @@ function harness() {
     window.location = { hostname: 'localhost', protocol: 'http:' }
     const storage = { getItem(key) { return key === 'staff_token' ? 'staff-test-token' : null }, setItem() {} }
     const modules = { vue, pinia, 'laravel-echo': { __esModule: true, default: FakeEcho }, 'pusher-js': { __esModule: true, default: FakePusher }, '@/api/client': { __esModule: true, default: api } }
-    const code = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
+    const env = realtime ? { VITE_REVERB_APP_KEY: 'test-key', VITE_REVERB_PORT: '8080', VITE_REVERB_SCHEME: 'http' } : {}
+    const code = ts.transpileModule(source.replaceAll('import.meta.env', `(${JSON.stringify(env)})`), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
     const module = { exports: {} }
-    new Function('require', 'module', 'exports', 'window', 'localStorage', 'setInterval', 'clearInterval', code)(
+    new Function('require', 'module', 'exports', 'window', 'localStorage', 'navigator', 'setInterval', 'clearInterval', code)(
         name => { assert.ok(name in modules, `Unexpected import ${name}`); return modules[name] }, module, module.exports,
-        window, storage, () => 1, () => {},
+        window, storage, { onLine: true }, fn => { poll = fn; return 1 }, () => { poll = null },
     )
     pinia.setActivePinia(pinia.createPinia())
     const store = module.exports.useStaffNotificationsStore()
-    store.start({ user_id: 7, roles: ['SHIPPER'], role: 'SHIPPER' })
-    return { store, requests, api, client: clients[0], handlers: channels.get('staff.7').handlers }
+    store.start({ user_id: 7, roles: [role], role })
+    return { store, requests, api, client: clients[0], handlers: channels.get('staff.7')?.handlers, poll: () => poll?.() }
 }
 
 test('push deduplication and an older HTTP response cannot remove a newer notification', async () => {
@@ -102,6 +103,28 @@ test('private channel authorization uses staff bearer token and Laravel field na
     assert.equal(api.authorization.config.headers.Authorization, 'Bearer staff-test-token')
     assert.equal(response.auth, 'signed')
     store.stop()
+})
+
+test('cashier and manager get a booking toast through polling without a Reverb key', async (t) => {
+    const createdAt = '2026-01-01T00:00:00+00:00'
+    t.mock.method(Date, 'now', () => Date.parse(createdAt) + 500)
+    for (const role of ['CASHIER', 'MANAGER']) {
+        const { store, requests, poll } = harness({ realtime: false, role })
+        const old = notification('old', '2020-01-01T00:00:00+00:00')
+        requests[0](snapshot([old]))
+        await flush()
+        assert.equal(store.latest, null)
+
+        poll()
+        assert.equal(requests.length, 2)
+        const item = notification('booking', createdAt)
+        item.data.event = 'RESERVATION_CREATED'
+        requests[1](snapshot([item, old]))
+        await flush()
+        assert.equal(store.unreadCount, 2)
+        assert.equal(store.latest?.id, 'booking')
+        store.stop()
+    }
 })
 
 test('live refresh coalesces push events, waits for an action, and retries failed reads', async () => {

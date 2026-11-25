@@ -2,10 +2,13 @@
 
 namespace Tests\Feature;
 
+use App\Events\StaffNotificationCreated;
+use App\Models\Role;
 use App\Models\User;
 use Database\Seeders\DatabaseSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Str;
 use Tests\TestCase;
 
@@ -13,11 +16,18 @@ class ReservationNotificationsTest extends TestCase
 {
     use RefreshDatabase;
 
-    public function test_cashier_and_customer_receive_reservation_decision_notifications(): void
+    public function test_mobile_booking_notifies_cashiers_and_managers_once_then_customer_sees_decisions(): void
     {
         $this->seed(DatabaseSeeder::class);
+        Event::fake([StaffNotificationCreated::class]);
         $customer = User::where('email', 'customer@micay.local')->firstOrFail();
         $cashier = User::where('email', 'cashier@micay.local')->firstOrFail();
+        $manager = User::where('email', 'manager@micay.local')->firstOrFail();
+        $roles = Role::whereIn('code', ['CASHIER', 'MANAGER'])->pluck('id');
+        $dualRole = User::factory()->create(['is_active' => true]);
+        $dualRole->roles()->attach($roles);
+        $inactive = User::factory()->create(['is_active' => false]);
+        $inactive->roles()->attach($roles);
         $key = (string) Str::uuid();
         $date = now(config('reservations.timezone'))->addDays(2)->toDateString();
 
@@ -26,21 +36,37 @@ class ReservationNotificationsTest extends TestCase
             'guest_count' => 2, 'reserved_date' => $date, 'reserved_time' => '12:00',
             'request_key' => $key,
         ];
-        $this->actingAs($customer)->postJson('/api/reservations', $payload)->assertCreated();
-        $this->postJson('/api/reservations', $payload)->assertOk();
+        $headers = ['Authorization' => 'Bearer '.$customer->createToken('mobile-test')->plainTextToken];
+        $this->postJson('/api/reservations', $payload, $headers)->assertCreated();
+        $this->postJson('/api/reservations', $payload, $headers)->assertOk();
 
         $reservationId = DB::table('reservations')->where('request_key', $key)->value('id');
         $this->assertNotNull($reservationId);
-        $this->assertDatabaseHas('notifications', [
-            'notifiable_id' => $cashier->id,
-            'deduplication_key' => "RESERVATION_CREATED:{$reservationId}:{$cashier->id}",
-        ]);
-        $this->assertSame(1, DB::table('notifications')->where('deduplication_key', "RESERVATION_CREATED:{$reservationId}:{$cashier->id}")->count());
+        $recipients = DB::table('notifications')->where('type', 'staff.reservation')
+            ->where('data->reservation_id', $reservationId)->pluck('notifiable_id')->all();
+        $this->assertEqualsCanonicalizing([$cashier->id, $manager->id, $dualRole->id], $recipients);
+        Event::assertDispatchedTimes(StaffNotificationCreated::class, 3);
         $this->getJson('/api/reservations/status?request_key='.$key)->assertOk()
             ->assertJsonPath('data.status', 'PENDING');
 
+        foreach ([[$cashier, 'cashier'], [$manager, 'manager'], [$dualRole, 'manager']] as [$recipient, $section]) {
+            auth()->forgetGuards();
+            $notification = $this->actingAs($recipient, 'sanctum')->getJson('/api/staff/notifications')
+                ->assertOk()
+                ->assertJsonPath('unread_count', 1)
+                ->assertJsonPath('data.data.0.data.reservation_id', $reservationId)
+                ->assertJsonPath('data.data.0.data.url', "/staff/{$section}/reservations?reservation_id={$reservationId}")
+                ->json('data.data.0');
+            $this->assertMatchesRegularExpression('/T\d{2}:\d{2}:\d{2}\+00:00$/', $notification['created_at']);
+            $this->assertNull($notification['read_at']);
+            Event::assertDispatched(StaffNotificationCreated::class, fn ($event) =>
+                $event->recipientId === $recipient->id
+                && $event->broadcastOn()[0]->name === 'private-staff.'.$recipient->id
+                && $event->notification['id'] === $notification['id']);
+        }
+
         auth()->forgetGuards();
-        $this->actingAs($cashier, 'sanctum')->getJson('/api/staff/notifications')->assertOk();
+        $this->actingAs($cashier, 'sanctum');
         $this->patchJson("/api/staff/reservations/{$reservationId}/status", ['status' => 'CONFIRMED'])->assertOk();
 
         $this->assertDatabaseHas('notifications', [

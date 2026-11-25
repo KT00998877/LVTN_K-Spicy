@@ -127,14 +127,19 @@ export const useStaffNotificationsStore = defineStore('staffNotifications', () =
     function start(session: StaffSession) {
         stop()
         const currentGeneration = generation
-        startedAt = Date.now()
+        startedAt = Math.floor(Date.now() / 1000) * 1000
         window.addEventListener('pointerdown', unlockSound, { once: true })
         void fetchPage()
+        let lastPoll = 0
+        retry = setInterval(() => {
+            if (currentGeneration !== generation || !navigator.onLine) return
+            if (!connected.value || error.value || Date.now() - lastPoll >= 10000) {
+                lastPoll = Date.now()
+                void fetchPage()
+            }
+        }, 3000)
         const key = import.meta.env.VITE_REVERB_APP_KEY
-        if (!key) {
-            error.value = 'Chưa cấu hình kết nối real-time.'
-            return
-        }
+        if (!key) return
         const secure = (import.meta.env.VITE_REVERB_SCHEME ?? window.location.protocol.replace(':', '')) === 'https'
         const port = Number(import.meta.env.VITE_REVERB_PORT ?? (secure ? 443 : 8080))
         const client = new Pusher(key, {
@@ -193,14 +198,6 @@ export const useStaffNotificationsStore = defineStore('staffNotifications', () =
         for (const role of roles) {
             echo.private(`staff-role.${role}`).subscribed(() => ready(role)).listen('.staff.order.updated', signal)
         }
-        let lastPoll = 0
-        retry = setInterval(() => {
-            if (currentGeneration !== generation || !navigator.onLine) return
-            if (!connected.value || error.value || Date.now() - lastPoll >= 10000) {
-                lastPoll = Date.now()
-                void fetchPage()
-            }
-        }, 3000)
     }
 
     return { items, unreadCount, connected, loading, error, latest, page, lastPage, soundEnabled,

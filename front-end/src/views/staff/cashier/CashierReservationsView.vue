@@ -77,7 +77,7 @@
 </template>
 
 <script setup lang="ts">
-import { useRealtimeRefresh } from '@/composables/useRealtimeRefresh'
+import { useStaffLiveRefresh } from '@/composables/useStaffLiveRefresh'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { storeToRefs } from 'pinia'
@@ -147,7 +147,7 @@ async function updateStatus(id: number, status: Reservation['status']): Promise<
         toast.error(err instanceof Error ? err.message : 'Lỗi')
     }
 }
-useRealtimeRefresh(() => reservationsStore.fetchAll(undefined, true), () => !reservationsStore.loading)
+useStaffLiveRefresh(() => reservationsStore.fetchAll(undefined, true), () => !reservationsStore.loading)
 </script>
 
 <style scoped>

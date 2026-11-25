@@ -13,18 +13,21 @@ class ReservationNotificationService
 {
     public function created(Reservation $reservation): void
     {
-        $cashierIds = User::where('is_active', true)
-            ->whereHas('roles', fn ($query) => $query->where('code', 'CASHIER'))
-            ->pluck('id');
-        foreach ($cashierIds as $cashierId) {
+        $recipients = User::where('is_active', true)
+            ->select('id')
+            ->whereHas('roles', fn ($query) => $query->whereIn('code', ['CASHIER', 'MANAGER']))
+            ->withExists(['roles as is_manager' => fn ($query) => $query->where('code', 'MANAGER')])
+            ->get();
+        foreach ($recipients as $recipient) {
+            $section = $recipient->is_manager ? 'manager' : 'cashier';
             $data = [
                 'event' => 'RESERVATION_CREATED',
                 'reservation_id' => $reservation->id,
                 'order_code' => 'Đặt bàn #'.$reservation->id,
                 'message' => "{$reservation->customer_name} đặt bàn {$reservation->guest_count} khách lúc ".substr($reservation->reserved_time, 0, 5).' ngày '.$reservation->reserved_date->format('d/m/Y').'.',
-                'url' => '/staff/cashier/reservations?reservation_id='.$reservation->id,
+                'url' => "/staff/{$section}/reservations?reservation_id=".$reservation->id,
             ];
-            $this->send((int) $cashierId, 'staff.reservation', $data, 'RESERVATION_CREATED:'.$reservation->id.':'.$cashierId, true);
+            $this->send((int) $recipient->id, 'staff.reservation', $data, 'RESERVATION_CREATED:'.$reservation->id.':'.$recipient->id, true);
         }
     }
 

@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\User;
+use Carbon\CarbonImmutable;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
@@ -22,7 +23,8 @@ class StaffNotificationController extends Controller
         if ($request->boolean('unread')) $query->whereNull('read_at');
         $page = $query->orderByDesc('created_at')->orderByDesc('id')->paginate(30);
         $page->through(fn ($row) => ['id' => $row->id, 'data' => json_decode($row->data, true),
-            'read_at' => $row->read_at, 'created_at' => $row->created_at]);
+            'read_at' => $row->read_at ? CarbonImmutable::parse($row->read_at)->toIso8601String() : null,
+            'created_at' => CarbonImmutable::parse($row->created_at)->toIso8601String()]);
         return response()->json(['data' => $page, 'unread_count' => $this->owned($request)->whereNull('read_at')->count()]);
     }
 
