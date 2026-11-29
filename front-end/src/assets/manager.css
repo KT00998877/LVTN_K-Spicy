@@ -87,7 +87,7 @@
 }
 
 .manager-shell .nav-item.active::before {
-    background: var(--color-white);
+    background: var(--color-surface);
 }
 
 .manager-shell .staff-header {
@@ -133,7 +133,7 @@
     border: 1px solid var(--color-gray-200);
     border-radius: var(--radius-md);
     padding: 10px 14px;
-    background: var(--color-white);
+    background: var(--color-surface);
     color: var(--color-charcoal-black);
     cursor: pointer;
     font: 600 13px var(--font-family-base);
@@ -151,7 +151,7 @@
     border: 1px solid var(--color-gray-200);
     border-radius: var(--radius-md);
     font: inherit;
-    background: var(--color-white);
+    background: var(--color-surface);
     transition: border-color var(--dur-fast) var(--ease-out);
 }
 
@@ -164,7 +164,7 @@
     padding: var(--space-5);
     border: 1px solid var(--color-gray-200);
     border-radius: var(--radius-lg);
-    background: var(--color-white);
+    background: var(--color-surface);
     color: var(--color-gray-500);
     font-size: 14px;
     line-height: 1.6;

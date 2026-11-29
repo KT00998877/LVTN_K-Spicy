@@ -147,7 +147,8 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.best { background: #fff8f4; }
+.best { background: var(--color-background); --best-accent: var(--hp-primary); }
+:global(:root[data-theme='dark']) .best { --best-accent: #ff8a82; }
 
 .best-list {
     display: flex;
@@ -156,7 +157,7 @@ onBeforeUnmount(() => {
 }
 
 .best-item {
-    background: #fff;
+    background: var(--color-surface);
     display: grid;
     grid-template-columns: 60px 140px minmax(0, 1fr) auto;
     gap: 20px;
@@ -175,7 +176,7 @@ onBeforeUnmount(() => {
 .best-rank {
     font-size: 28px;
     font-weight: 800;
-    color: var(--hp-primary);
+    color: var(--best-accent);
     text-align: center;
 }
 
@@ -202,7 +203,7 @@ onBeforeUnmount(() => {
 
 .best-cat {
     font-size: 12px;
-    color: var(--hp-primary);
+    color: var(--best-accent);
     text-transform: uppercase;
 }
 
@@ -231,7 +232,7 @@ onBeforeUnmount(() => {
 }
 
 .best-price {
-    color: var(--hp-primary);
+    color: var(--best-accent);
     font-weight: 800;
     font-size: 17px;
 }
@@ -239,7 +240,7 @@ onBeforeUnmount(() => {
 .best-sold { font-size: 13px; color: var(--hp-muted); }
 .best-sold strong { color: var(--hp-dark); }
 .best-order { min-height: 44px; white-space: nowrap; }
-.best-order:disabled { background: #eee6e3; color: #66544f; box-shadow: none; transform: none; cursor: default; }
+.best-order:disabled { background: var(--color-background-deep); color: var(--color-text-muted); box-shadow: none; transform: none; cursor: default; }
 .best-order:focus-visible { outline: 2px solid var(--hp-dark); outline-offset: 3px; }
 
 /* Sold-out badge (góc trên phải ảnh, cùng tone với MenuCard để đồng bộ) */
@@ -266,7 +267,7 @@ onBeforeUnmount(() => {
     padding: 6px 10px;
     font-size: 12px;
     color: var(--hp-dark);
-    background: #fff5f3;
+    background: var(--color-background-alt);
     border-left: 3px solid var(--hp-primary);
     border-radius: 4px;
     overflow: hidden;
@@ -285,6 +286,7 @@ onBeforeUnmount(() => {
     text-align: center;
     margin-top: 28px;
 }
+.best-more .hp-btn-outline { color: var(--best-accent); border-color: var(--best-accent); }
 
 @media (max-width: 700px) {
     .best-item {

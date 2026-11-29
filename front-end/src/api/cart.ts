@@ -65,6 +65,11 @@ export async function addComboToCart(suggestionId: number, main: CartAddPayload)
     await apiClient.post(ENDPOINTS.combo, { suggestion_id: suggestionId, main })
 }
 
+export async function removeComboFromCart(itemIds: number[]): Promise<CartResponse['data']> {
+    const { data } = await apiClient.delete<CartResponse>(ENDPOINTS.combo, { data: { item_ids: itemIds } })
+    return data.data
+}
+
 /**
  * PUT /api/cart/items/{id} — cập nhật số lượng / spicy_level / note / topping.
  */

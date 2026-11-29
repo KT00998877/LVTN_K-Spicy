@@ -470,7 +470,7 @@ useRealtimeRefresh(
     border-radius: var(--radius-xl);
 }
 .contact-info { background: var(--color-brand-dark); color: var(--color-cream); }
-.contact-form { background: var(--color-white); border: 1px solid var(--color-gray-200); box-shadow: var(--shadow-sm); }
+.contact-form { background: var(--color-surface); border: 1px solid var(--color-gray-200); box-shadow: var(--shadow-sm); }
 .contact-form h2 { font-size: 20px; font-weight: 800; margin: 0 0 24px; color: var(--color-charcoal-black); }
 fieldset { border: 0; padding: 0; display: flex; flex-direction: column; gap: 16px; }
 .contact-info h2 { color: var(--color-white); font-size: 22px; font-weight: 800; margin: 0 0 8px; }
@@ -482,7 +482,7 @@ input, select, textarea {
     font: inherit;
     font-size: 14px;
     color: var(--color-charcoal-black);
-    background: var(--color-white);
+    background: var(--color-surface);
     box-sizing: border-box;
     width: 100%;
     transition: border-color var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out);
@@ -505,7 +505,7 @@ input:focus, select:focus, textarea:focus {
     transition: background-color var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out);
 }
 .page-button:hover { background: var(--color-dark-red); box-shadow: var(--shadow-red); }
-.contact-info .page-button { background: var(--color-white); color: var(--color-chili-red); margin-top: 24px; font-weight: 700; }
+.contact-info .page-button { background: var(--color-surface); color: var(--color-chili-red); margin-top: 24px; font-weight: 700; }
 .contact-info .page-button:hover { background: var(--color-cream-dark); color: var(--color-dark-red); }
 
 /* ====================================================================
@@ -543,7 +543,7 @@ input:focus, select:focus, textarea:focus {
 @media (max-width: 500px) { .news-grid { grid-template-columns: 1fr; } }
 
 .news-card {
-    background: var(--color-white);
+    background: var(--color-surface);
     border: 1px solid var(--color-gray-200);
     border-radius: var(--radius-lg);
     overflow: hidden;
@@ -682,7 +682,7 @@ input:focus, select:focus, textarea:focus {
 .pagination { display: flex; justify-content: center; gap: 16px; align-items: center; }
 .pagination button {
     padding: 9px 18px;
-    background: var(--color-white);
+    background: var(--color-surface);
     border: 1px solid var(--color-gray-300);
     border-radius: var(--radius-md);
     cursor: pointer;
@@ -958,7 +958,7 @@ input:focus, select:focus, textarea:focus {
     height: 36px;
     border-radius: 50%;
     border: 1px solid var(--color-gray-300);
-    background: var(--color-white);
+    background: var(--color-surface);
     cursor: pointer;
     display: inline-flex;
     align-items: center;
@@ -1005,7 +1005,7 @@ input:focus, select:focus, textarea:focus {
     height: 40px;
     border-radius: 50%;
     border: 1px solid var(--color-gray-300);
-    background: var(--color-white);
+    background: var(--color-surface);
     cursor: pointer;
     display: inline-flex;
     align-items: center;

@@ -151,6 +151,7 @@ const managerGroups = [
     { id: 'service', label: 'Dịch vụ khách hàng', items: [
         { path: '/staff/manager/live-chat', label: 'Tư vấn trực tiếp' },
         { path: '/staff/manager/delivery-ratings', label: 'Đánh giá giao hàng' },
+        { path: '/staff/manager/food-reviews', label: 'Đánh giá món' },
     ] },
     { id: 'reports', label: 'Báo cáo thống kê', items: [
         { path: '/staff/manager/statistics', label: 'Phân tích kinh doanh' },

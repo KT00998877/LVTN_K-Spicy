@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import { useRouter } from 'vue-router'
 import type { MenuItemCard } from '@/types/home'
 import { imageUrl } from '@/utils/image'
 import RatingBadge from '@/components/review/RatingBadge.vue'
+import type { MenuSuggestion } from '@/types/menuSuggestion'
 
 const props = defineProps<{
     item: MenuItemCard
@@ -10,9 +12,10 @@ const props = defineProps<{
     favoriteLoading?: boolean
     showCombo?: boolean
 }>()
+const router = useRouter()
 
 const emit = defineEmits<{
-    (e: 'addToCart', item: MenuItemCard): void
+    (e: 'addToCart', item: MenuItemCard, combo?: MenuSuggestion): void
     (e: 'toggleFavorite', item: MenuItemCard): void
 }>()
 
@@ -68,7 +71,11 @@ const soldOutState = computed(() => {
 function handleAdd(e?: Event) {
     e?.stopPropagation()
     if (props.item.is_available === false) return
-    emit('addToCart', props.item)
+    if (props.showCombo && combo.value) {
+        router.push({ name: 'menu-item-detail', params: { slug: props.item.slug }, query: { combo: String(combo.value.id) } })
+        return
+    }
+    emit('addToCart', props.item, props.showCombo ? combo.value : undefined)
 }
 
 function handleFavorite(e: Event) {
@@ -140,15 +147,16 @@ function handleFavorite(e: Event) {
             </span>
 
             <!-- Rating badge góc dưới trái -->
-            <RatingBadge :menu-item-id="item.id" :rating-summary="item.rating_summary" variant="badge" class="card-rating" />
-            <RouterLink class="card-image-link" :to="{ name: 'menu-item-detail', params: { slug: item.slug } }"
+            <RatingBadge v-if="!showCombo" :menu-item-id="item.id" :rating-summary="item.rating_summary" variant="badge" class="card-rating" />
+            <button v-if="showCombo && combo" type="button" class="card-image-link" :aria-label="`Xem combo ${combo.title}`" @click="handleAdd" />
+            <RouterLink v-else class="card-image-link" :to="{ name: 'menu-item-detail', params: { slug: item.slug } }"
                 :aria-label="'Xem chi tiết ' + item.name" />
         </div>
 
         <!-- Body -->
         <div class="card-body">
             <span class="card-category">{{ showCombo && combo ? 'Combo món và nước' : item.category_name }}</span>
-            <h3 class="card-title">{{ showCombo && combo ? combo.title : item.name }}</h3>
+            <h3 class="card-title"><button v-if="showCombo && combo" type="button" class="combo-title-button" @click="handleAdd">{{ combo.title }}</button><template v-else>{{ item.name }}</template></h3>
             <p v-if="showCombo && combo" class="card-desc">{{ item.name }} + {{ combo.suggested_item.name }}</p>
             <p v-else-if="item.description" class="card-desc">{{ item.description }}</p>
             <p v-if="combo && !showCombo && item.is_available !== false" class="card-combo">
@@ -188,10 +196,12 @@ function handleFavorite(e: Event) {
 </template>
 
 <style scoped>
+.combo-title-button { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.combo-title-button:hover { text-decoration: underline; }
 .food-card {
     display: flex;
     flex-direction: column;
-    background: var(--color-white);
+    background: var(--color-surface);
     border: 1px solid var(--color-gray-200);
     border-radius: var(--radius-lg);
     overflow: hidden;
@@ -226,7 +236,7 @@ function handleFavorite(e: Event) {
     align-items: center;
     justify-content: center;
     color: var(--color-charcoal-black);
-    background: var(--color-white);
+    background: var(--color-surface);
     border: 0;
     border-radius: var(--radius-full);
     cursor: pointer;
@@ -283,7 +293,7 @@ function handleFavorite(e: Event) {
 
 .card-image-wrap--combo { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
 .card-image-wrap--combo .card-image { min-width: 0; min-height: 0; }
-.card-image-link { position: absolute; inset: 0; z-index: 1; }
+.card-image-link { position: absolute; inset: 0; z-index: 1; background: transparent; border: 0; cursor: pointer; }
 .card-image-link:focus-visible { outline: 3px solid var(--color-white); outline-offset: -5px; }
 .card-drink-placeholder { display: grid; place-items: center; padding: 12px; background: #fff1e7; color: #8f2318; font-weight: 700; text-align: center; }
 .card-combo-plus { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; background: #fff; color: var(--color-chili-red); font-size: 22px; font-weight: 800; box-shadow: var(--shadow-sm); }
@@ -333,7 +343,7 @@ function handleFavorite(e: Event) {
 }
 
 .spicy-bar.active {
-    background: var(--color-white);
+    background: var(--color-surface);
 }
 
 .spicy-bar.active:nth-child(1) { height: 5px; }
@@ -349,7 +359,7 @@ function handleFavorite(e: Event) {
     top: 12px;
     left: 12px;
     padding: 5px 10px;
-    background: var(--color-white);
+    background: var(--color-surface);
     color: var(--color-charcoal-black);
     border-radius: var(--radius-full);
     font-size: 11px;

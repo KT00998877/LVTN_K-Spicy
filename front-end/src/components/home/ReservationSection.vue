@@ -148,7 +148,7 @@ const store = useHomeStore()
     border-radius: var(--radius-md);
     font-size: 14px;
     font-family: inherit;
-    background: var(--color-white);
+    background: var(--color-surface);
     color: var(--color-charcoal-black);
     transition: border-color var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out);
     width: 100%;
@@ -233,7 +233,7 @@ const store = useHomeStore()
     padding: 14px;
     border: 1.5px solid var(--color-gray-200);
     border-radius: var(--radius-md);
-    background: var(--color-white);
+    background: var(--color-surface);
     transition: border-color var(--dur-fast) var(--ease-out), background-color var(--dur-fast) var(--ease-out);
     text-align: center;
 }

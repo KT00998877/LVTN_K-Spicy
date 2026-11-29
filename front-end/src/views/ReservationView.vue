@@ -36,7 +36,7 @@ import ReservationForm from '@/components/ReservationForm.vue'
 
 <style scoped>
 .reservation-page {
-    background-color: var(--color-white);
+    background-color: var(--color-surface);
     min-height: 100vh;
     display: flex;
     flex-direction: column;
@@ -188,7 +188,7 @@ input, select, textarea {
 
 input:focus, select:focus, textarea:focus {
     outline: none;
-    background-color: var(--color-white);
+    background-color: var(--color-surface);
     border-color: var(--color-chili-red);
     box-shadow: 0 0 0 4px rgba(215, 25, 32, 0.1);
 }
@@ -240,7 +240,7 @@ input::placeholder, textarea::placeholder {
 }
 
 .radio-label input:checked + .radio-text {
-    background-color: var(--color-white);
+    background-color: var(--color-surface);
     border-color: var(--color-chili-red);
     color: var(--color-chili-red);
     font-weight: 600;

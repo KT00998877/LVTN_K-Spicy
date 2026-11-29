@@ -133,7 +133,7 @@ async function handleModalSubmit(payload: {
     padding: var(--space-10) var(--space-6);
     text-align: center;
     color: var(--color-charcoal-black);
-    background: var(--color-white);
+    background: var(--color-surface);
     border-radius: var(--radius-xl);
     box-shadow: var(--shadow-sm);
 }

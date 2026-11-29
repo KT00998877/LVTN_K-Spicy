@@ -39,6 +39,7 @@ const STAFF_LIVE_CHAT_URL = '/live-chat/manager/'
 function isStaffUrl(url: string | undefined): boolean {
     if (!url) return false
     return url.includes('/staff/') || url.includes('/broadcasting/auth') || url.includes(STAFF_LIVE_CHAT_URL)
+        || url === '/reviews' || /^\/reviews\/\d+\/(hide|reply|suggest-reply)$/.test(url)
 }
 
 /** Credentials never cross the customer/staff boundary. */

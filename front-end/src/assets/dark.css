@@ -1,0 +1,235 @@
+:root[data-theme='dark'] {
+    color-scheme: dark;
+    --cream: #171214;
+    --cream-alt: #241b1e;
+    --cream-deep: #32252a;
+    --neutral-50: #21191c;
+    --neutral-100: #2c2125;
+    --neutral-200: #3e3035;
+    --neutral-300: #59454a;
+    --neutral-400: #b8a4a5;
+    --neutral-500: #cab8b5;
+    --neutral-600: #e1d5d2;
+    --neutral-700: #eee5e2;
+    --neutral-800: #f5edeb;
+    --neutral-900: #fff9f7;
+    --warm-border: #5a444a;
+    --warm-border-strong: #806168;
+    --color-background: #171214;
+    --color-background-alt: #241b1e;
+    --color-background-deep: #32252a;
+    --color-surface: #282024;
+    --color-text: #f5edeb;
+    --color-text-muted: #cab8b5;
+    --color-text-subtle: #b8a4a5;
+    --color-brand-soft: #32252a;
+    --color-brand-ink: #f5d6d2;
+    --color-brand-primary: #8c222b;
+    --color-brand-action: #b5332d;
+    --color-brand-action-hover: #952720;
+    --color-charcoal-black: #f5edeb;
+    --color-charcoal: #e1d5d2;
+    --color-charcoal-light: #cab8b5;
+    --color-gray-warm: #e1d5d2;
+    --color-border: #5a444a;
+    --color-border-strong: #806168;
+    --color-success-bg: #183b2b;
+    --color-warning-bg: #503513;
+    --color-error-bg: #4b2023;
+    --color-info-bg: #1a3451;
+    --status-success-bg: #183b2b;
+    --status-success-text: #a6e9ba;
+    --status-warning-bg: #503513;
+    --status-warning-text: #ffe0a1;
+    --status-error-bg: #4b2023;
+    --status-error-text: #ffb7b9;
+    --status-info-bg: #1a3451;
+}
+
+:root[data-theme='dark'] .customer-scope :is(input, select, textarea),
+:root[data-theme='dark'] .staff-layout :is(input, select, textarea) {
+    color-scheme: dark;
+}
+
+:root[data-theme='dark'] .staff-layout :is(.manager-card, .review-card, .catalog-table, .table-scroll) {
+    background: var(--color-surface);
+    color: var(--color-text);
+    border-color: var(--color-border);
+}
+
+/* Manager pages still use a few legacy light-only surfaces and text colors. */
+:root[data-theme='dark'] .manager-shell {
+    --mgr-white: var(--color-surface);
+    --mgr-gray-500: var(--color-text-muted);
+}
+
+:root[data-theme='dark'] .manager-shell :is(.manager-search, .manager-notice, .manager-button) {
+    background: var(--color-surface);
+    color: var(--color-text);
+    border-color: var(--color-border);
+}
+:root[data-theme='dark'] .manager-shell .manager-notice.error {
+    background: var(--status-error-bg);
+    color: var(--status-error-text);
+    border-color: var(--status-error-text);
+}
+:root[data-theme='dark'] .manager-shell :is(.eyebrow, .rank-num) {
+    color: #ffaaa2;
+}
+
+/* Inventory and catalog tables. */
+:root[data-theme='dark'] .manager-shell :is(.stock-page .metrics > div, .stock-page .table-wrap,
+    .catalog .catalog-table, .consumption-page .dish-card, .consumption-page .table-wrap,
+    .consumption-page .request-list li, .consumption-page .view-switch) {
+    background: var(--color-surface);
+    color: var(--color-text);
+    border-color: var(--color-border);
+}
+:root[data-theme='dark'] .manager-shell :is(.stock-page, .catalog, .consumption-page) :is(th, td) {
+    border-color: var(--color-border);
+}
+:root[data-theme='dark'] .manager-shell :is(.stock-page, .catalog, .consumption-page) th {
+    background: var(--color-background-alt);
+    color: var(--color-text-muted);
+}
+:root[data-theme='dark'] .manager-shell :is(.stock-page, .catalog, .consumption-page)
+    :is(small, .metrics span, .item-name small, .dish-count, .request__code,
+    .request__main small, .table-wrap td small, .view-switch button:not(.active)) {
+    color: var(--color-text-muted);
+}
+:root[data-theme='dark'] .manager-shell .consumption-page .request__items {
+    color: var(--color-text);
+}
+:root[data-theme='dark'] .manager-shell .catalog :is(.summary, .status, .status.muted) {
+    background: var(--color-background-alt);
+    color: var(--color-text);
+}
+:root[data-theme='dark'] .manager-shell .catalog :is(.summary a, .modal-close, .help),
+:root[data-theme='dark'] .manager-shell .stock-page .help {
+    color: var(--color-text-muted);
+}
+:root[data-theme='dark'] .manager-shell :is(.stock-page, .catalog) dialog {
+    background: var(--color-surface);
+    color: var(--color-text);
+}
+
+/* Delivery rating: the cards use theme tokens, but labels and recent rows did not. */
+:root[data-theme='dark'] .manager-shell .rating-page :is(.kpi-label, .kpi-unit,
+    .breakdown-label, .recent-shipper, .recent-date, .recent-comment) {
+    color: var(--color-text-muted);
+}
+:root[data-theme='dark'] .manager-shell .rating-page :is(.recent li, .breakdown-bar) {
+    background: var(--color-background-alt);
+    border-color: var(--color-border);
+}
+:root[data-theme='dark'] .manager-shell .rating-page :is(th, td) {
+    border-color: var(--color-border);
+}
+:root[data-theme='dark'] .manager-shell .rating-page th {
+    color: var(--color-text-muted);
+}
+:root[data-theme='dark'] .manager-shell .rating-page .avg.good { color: #a6e9ba; }
+:root[data-theme='dark'] .manager-shell .rating-page .avg.mid { color: #ffe0a1; }
+:root[data-theme='dark'] .manager-shell .rating-page .avg.bad { color: #ffb7b9; }
+
+/* Direct consultation has its own fixed light palette. */
+:root[data-theme='dark'] .manager-shell :is(.livechat-list, .livechat-thread,
+    .livechat-thread__suggestions, .livechat-thread__input) {
+    background: var(--color-surface);
+    color: var(--color-text);
+    border-color: var(--color-border);
+}
+:root[data-theme='dark'] .manager-shell :is(.livechat-list__header, .livechat-thread__header,
+    .livechat-thread__messages, .livechat-list__item.is-active) {
+    background: var(--color-background-alt);
+    border-color: var(--color-border);
+}
+:root[data-theme='dark'] .manager-shell :is(.livechat-list__title, .livechat-card__name,
+    .livechat-thread__title) { color: var(--color-text); }
+:root[data-theme='dark'] .manager-shell :is(.livechat-list__subtitle, .livechat-list__empty,
+    .livechat-card__time, .livechat-card__staff, .livechat-thread__subtitle,
+    .livechat-thread__empty, .livechat-thread__placeholder, .livechat-thread__sender,
+    .livechat-thread__suggest-source) { color: var(--color-text-muted); }
+:root[data-theme='dark'] .manager-shell :is(.livechat-card__accept, .livechat-thread__close,
+    .livechat-thread__suggest-toggle, .livechat-thread__suggest,
+    .livechat-thread__input input, .is-customer .livechat-thread__bubble) {
+    background: var(--color-surface);
+    color: var(--color-text);
+    border-color: var(--color-border);
+}
+:root[data-theme='dark'] .manager-shell .is-system .livechat-thread__bubble {
+    background: var(--color-background-deep);
+    color: var(--color-text-muted);
+}
+:root[data-theme='dark'] .manager-shell .livechat-card__status.is-closed {
+    background: var(--color-background-deep);
+    color: var(--color-text-muted);
+}
+
+/* Shared manager surface compatibility: replaces legacy white cards in one place. */
+:root[data-theme='dark'] .manager-shell :is(
+    .roles-grid article, .order-card,
+    .mgr-stat, .mgr-tablecard, .mgr-empty, .mgr-recipe__pickside,
+    .mgr-recipe__editor, .mgr-recipe__table, .mgr-field,
+    .stats-card, .report-card, .sales-card, .staff-card,
+    .campaign-card, .promotion-card, .suggestion-card
+) {
+    background: var(--color-surface);
+    color: var(--color-text);
+    border-color: var(--color-border);
+}
+:root[data-theme='dark'] .manager-shell :is(.stock-page, .stock-imports-page,
+    .stocktake-page, .stock-tx-page, .accounts-page) :is(.metrics > div, .table-wrap) {
+    background: var(--color-surface);
+    color: var(--color-text);
+    border-color: var(--color-border);
+}
+:root[data-theme='dark'] .manager-shell :is(dialog, .modal, .drawer) {
+    background: var(--color-surface);
+    color: var(--color-text);
+}
+:root[data-theme='dark'] .manager-shell :is(input:not([type='checkbox']):not([type='radio']), select, textarea) {
+    background: var(--color-background-alt);
+    color: var(--color-text);
+    border-color: var(--color-border-strong);
+}
+:root[data-theme='dark'] .manager-shell :is(input, textarea)::placeholder {
+    color: var(--color-text-muted);
+    opacity: 1;
+}
+:root[data-theme='dark'] .manager-shell :is(.roles-grid, .stock-page, .stats-page,
+    .catalog, .accounts-page, .consumption-page) :is(th, td) {
+    border-color: var(--color-border);
+}
+:root[data-theme='dark'] .manager-shell :is(.roles-grid, .stock-page, .stats-page,
+    .accounts-page) :is(th, .help, small, .metrics span, .roles-grid p, .roles-grid li) {
+    color: var(--color-text-muted);
+}
+:root[data-theme='dark'] .manager-shell :is(.stock-page, .accounts-page) th {
+    background: var(--color-background-alt);
+}
+:root[data-theme='dark'] .manager-shell :is(.stock-page, .accounts-page) .tag.warn {
+    background: var(--status-warning-bg);
+    color: var(--status-warning-text);
+}
+:root[data-theme='dark'] .manager-shell :is(.mgr-pipewarn--warn, .mgr-card__hint--warn,
+    .mgr-stock--low, .mgr-stat--warn .mgr-stat__value) { color: var(--status-warning-text); }
+:root[data-theme='dark'] .manager-shell :is(.mgr-pipewarn--ok, .mgr-card__hint--ok,
+    .mgr-stat--ok .mgr-stat__value) { color: var(--status-success-text); }
+:root[data-theme='dark'] .manager-shell :is(.mgr-avail__stat--ok .mgr-avail__num,
+    .mgr-people__pill--on) { color: var(--status-success-text); }
+:root[data-theme='dark'] .manager-shell .mgr-avail__stat--off .mgr-avail__num {
+    color: var(--status-error-text);
+}
+
+/* Light-only operational screens. Keep alert and print sheets in their own palettes. */
+:root[data-theme='dark'] .manager-shell .online-orders :is(.order-card, .filter-row button, .modal),
+:root[data-theme='dark'] .manager-shell .manager-menu :is(.modal-dialog, .menu-card),
+:root[data-theme='dark'] .manager-shell .consumption-page :is(.dish-card, .request-list li) {
+    background: var(--color-surface);
+    color: var(--color-text);
+    border-color: var(--color-border);
+}
+:root[data-theme='dark'] .manager-shell .manager-menu :is(.menu-category, .toggle-text, .modal-close) {
+    color: var(--color-text-muted);
+}

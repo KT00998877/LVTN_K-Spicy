@@ -92,7 +92,7 @@ import { imageUrl } from '@/utils/image'
 
 .hero-subtitle {
     font-size: 17px;
-    color: var(--color-gray-300);
+    color: #f2d9d5;
     line-height: 1.6;
     margin-bottom: var(--space-7);
     max-width: 460px;
@@ -120,7 +120,7 @@ import { imageUrl } from '@/utils/image'
     background: rgba(255, 255, 255, 0.06);
     border: 1px solid rgba(255, 255, 255, 0.08);
     border-radius: var(--radius-full);
-    color: var(--color-gray-200);
+    color: #f7e6e2;
     font-size: 14px;
     font-weight: 500;
 }

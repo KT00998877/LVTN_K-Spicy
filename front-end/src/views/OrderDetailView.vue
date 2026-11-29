@@ -20,7 +20,8 @@ import { useOrderStore } from '@/stores/orders'
 import type { OrderItemStatus, OrderStatus } from '@/types/orders'
 import { createVNPay } from '@/api/payments'
 import { useAuthStore } from '@/stores/auth'
-import { getOrderRoute, getShipperLocation, reorderMyOrder, type ReorderResult, type ShipperLocationInfo } from '@/api/orders'
+import { getOrderRoute, reorderMyOrder, type ReorderResult } from '@/api/orders'
+import { useShipperTracking } from '@/composables/useShipperTracking'
 import { useCartStore } from '@/stores/cart'
 import type { DeliveryRoute } from '@/api/staff'
 import ShipperRouteMap from '@/components/ShipperRouteMap.vue'
@@ -258,54 +259,37 @@ const { loadingConfirm } = storeToRefs(orderStore)
 const receiptModalOpen = ref(false)
 const lastReceiptSummary = ref<{ pointsAwarded: number; totalPoints: number } | null>(null)
 
-/** Theo dõi shipper: chỉ bật khi đơn ONLINE đã DELIVERING/COMPLETED */
 const routeData = ref<DeliveryRoute | null>(null)
 const routeLoading = ref(false)
 const routeError = ref('')
 const routeModalOpen = ref(false)
+const routeDialog = ref<HTMLDialogElement | null>(null)
+let routeRequest: AbortController | null = null
 
-/* Phase 2 — Theo dõi vị trí shipper (poll mỗi 10s khi đang giao) */
-const shipperLocation = ref<ShipperLocationInfo | null>(null)
-let shipperPollTimer: number | null = null
+const trackingOrderId = () => {
+    const order = current.value
+    return order && order.order_type === 'ONLINE' && order.status === 'DELIVERING' && String(order.id) === orderId.value
+        ? orderId.value : null
+}
+const { location: shipperLocation, status: trackingStatus, failed: locationFailed, loading: locationLoading, refresh: refreshLocation } =
+    useShipperTracking(trackingOrderId)
 
-/** Đơn đang trên đường → nên poll vị trí shipper. */
-const shouldTrackShipper = computed(() => {
-    const s = current.value?.status
-    return current.value?.order_type === 'ONLINE' && (s === 'DELIVERING' || s === 'DELIVERED')
+const trackingMessage = computed(() => {
+    const status = trackingStatus.value ?? current.value?.status
+    if (status === 'CANCELLED') return 'Đơn đã hủy. Đã dừng chia sẻ vị trí.'
+    if (status === 'DELIVERED' || status === 'COMPLETED') return 'Đơn đã giao. Đã dừng chia sẻ vị trí.'
+    if (status === 'READY_NOTIFY_SHIPPER') return 'Vị trí sẽ hiển thị khi đơn bắt đầu giao.'
+    if (shipperLocation.value) return shipperLocation.value.is_fresh
+        ? 'Đang hiển thị vị trí GPS của tài xế.'
+        : 'Đang hiển thị vị trí ghi nhận gần nhất.'
+    if (locationFailed.value) return 'Chưa thể cập nhật vị trí tài xế.'
+    if (locationLoading.value) return 'Đang lấy vị trí tài xế…'
+    return 'Đang chờ tài xế cập nhật GPS.'
 })
-
-async function pollShipperLocation() {
-    if (!orderId.value) return
-    try {
-        shipperLocation.value = await getShipperLocation(orderId.value)
-    } catch {
-        // Im lặng — lần poll sau sẽ thử lại.
-    }
-}
-
-function stopShipperPolling() {
-    if (shipperPollTimer !== null) {
-        window.clearInterval(shipperPollTimer)
-        shipperPollTimer = null
-    }
-}
-
-function startShipperPolling() {
-    stopShipperPolling()
-    void pollShipperLocation()
-    shipperPollTimer = window.setInterval(() => void pollShipperLocation(), 10_000)
-}
-
-// Bật/tắt polling theo trạng thái đơn.
-watch(shouldTrackShipper, (on) => {
-    if (on) startShipperPolling()
-    else stopShipperPolling()
-}, { immediate: true })
-
-onUnmounted(() => stopShipperPolling())
 
 /** Khoảng cách còn lại tới khách (km) — hiển thị dạng gọn. */
 const remainingDistanceText = computed(() => {
+    if (!shipperLocation.value?.is_fresh) return null
     const km = shipperLocation.value?.remaining_distance_km
     if (km === null || km === undefined) return null
     if (km < 1) return `${Math.round(km * 1000)} m`
@@ -313,21 +297,27 @@ const remainingDistanceText = computed(() => {
 })
 
 async function openRouteModal() {
-    if (!current.value || !isOnlineOrder.value) return
-    routeModalOpen.value = true
-    if (routeData.value) return // đã load rồi
+    const order = current.value
+    const dialog = routeDialog.value
+    if (!order || !dialog || order.order_type !== 'ONLINE' || String(order.id) !== orderId.value) return
+    if (!dialog.open) {
+        dialog.showModal()
+        routeModalOpen.value = true
+        void refreshLocation()
+    }
+    if (routeRequest || (routeData.value && !routeError.value)) return
+    const request = new AbortController()
+    routeRequest = request
     routeLoading.value = true
     routeError.value = ''
     try {
-        console.info('[route] requesting route for order', current.value.id)
-        routeData.value = await getOrderRoute(current.value.id)
-        console.info('[route] success:', routeData.value)
+        const result = await getOrderRoute(order.id, request.signal)
+        if (!request.signal.aborted) routeData.value = result
     } catch (e) {
-        const err = e as { response?: { status?: number; data?: { message?: string } }; message?: string }
-        console.error('[getOrderRoute] failed:', err.response?.status, err.response?.data, err.message)
-        // Bỏ qua lỗi — luôn vẽ modal tối thiểu với restaurant/customer từ current.value
-        // và đường thẳng nối giữa 2 marker.
-        if (current.value?.delivery_latitude != null && current.value?.delivery_longitude != null) {
+        if (request.signal.aborted) return
+        const err = e as { response?: { status?: number; data?: { message?: string } } }
+        const status = err.response?.status ?? 0
+        if (![401, 403, 404].includes(status) && order.delivery_latitude != null && order.delivery_longitude != null) {
             // Hardcode theo config/checkout.php — fallback khi API không trả được.
             routeData.value = {
                 restaurant: {
@@ -336,32 +326,47 @@ async function openRouteModal() {
                     latitude: 10.0308, longitude: 105.7689,
                 },
                 customer: {
-                    name: current.value.recipient_name ?? null,
-                    phone: current.value.recipient_phone ?? null,
-                    address: current.value.delivery_address ?? null,
-                    latitude: Number(current.value.delivery_latitude),
-                    longitude: Number(current.value.delivery_longitude),
-                    note: current.value.note ?? null,
+                    name: order.recipient_name ?? null,
+                    phone: order.recipient_phone ?? null,
+                    address: order.delivery_address ?? null,
+                    latitude: Number(order.delivery_latitude),
+                    longitude: Number(order.delivery_longitude),
+                    note: order.note ?? null,
                 },
                 route: {
                     distance_km: 0, duration_min: 0, polyline: null, steps: [], source: 'haversine_fallback',
                 },
             }
-            routeError.value = 'Không tính được đường đi. Hiển thị đường thẳng nối 2 điểm — bạn có thể bấm "Mở Google Maps" để dẫn đường thực tế.'
+            routeError.value = 'Chưa tính được tuyến đường. Bản đồ hiển thị đường nối ước tính từ quán đến điểm giao.'
             return
         }
         routeError.value = err.response?.data?.message
             ?? (err.response?.status === 401 ? 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.'
             : err.response?.status === 403 ? 'Bạn không có quyền xem đường đi của đơn này.'
             : err.response?.status === 422 ? 'Đơn này không có toạ độ giao hàng.'
-            : 'Không tải được chỉ đường. Bạn vẫn có thể dùng Google Maps.')
+            : 'Chưa tải được tuyến đường.')
     } finally {
-        routeLoading.value = false
+        if (routeRequest === request) {
+            routeRequest = null
+            routeLoading.value = false
+        }
     }
 }
 function closeRouteModal() {
+    routeDialog.value?.close()
     routeModalOpen.value = false
 }
+
+watch(orderId, () => {
+    closeRouteModal()
+    routeRequest?.abort()
+    routeRequest = null
+    routeData.value = null
+    routeLoading.value = false
+    routeError.value = ''
+}, { flush: 'sync' })
+onUnmounted(() => routeRequest?.abort())
+
 function googleMapsUrl(lat: number, lng: number): string {
     return `https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}&travelmode=driving`
 }
@@ -497,7 +502,7 @@ useRealtimeRefresh(() => orderStore.fetchDetail(orderId.value, true), () => !!or
 <template>
     <NavbarHome />
 
-    <main style="min-height: 70vh; background: #fdfdfb; padding: var(--navbar-height) 20px 40px;">
+    <main class="order-detail-page">
         <p v-if="route.query.payment_error === '1' && needsPayment" role="alert">
             Đơn hàng đã được tạo nhưng chưa mở được VNPAY. Bạn có thể thanh toán lại cho đơn này; không cần đặt đơn mới.
         </p>
@@ -628,20 +633,19 @@ useRealtimeRefresh(() => orderStore.fetchDetail(orderId.value, true), () => !!or
                 </section>
 
                 <!-- ====== Tracking card (đơn ONLINE chờ bàn giao hoặc đang giao) ====== -->
-                <section v-if="isOnlineOrder && (current.status === 'DELIVERING' || current.status === 'READY_NOTIFY_SHIPPER')" class="tracking-card" role="region" aria-label="Theo dõi shipper">
+                <section v-if="isOnlineOrder && (current.status === 'DELIVERING' || current.status === 'READY_NOTIFY_SHIPPER')" class="tracking-card" aria-label="Theo dõi tài xế">
                     <div class="tracking-head">
-                        <strong>{{ current.status === 'READY_NOTIFY_SHIPPER' ? 'Món đã sẵn sàng, chờ bàn giao cho shipper' : '🛵 Shipper đang giao đơn của bạn' }}</strong>
+                        <strong>Theo dõi tài xế</strong>
                         <button type="button" class="tracking-btn" @click="openRouteModal">
-                            Xem đường đi
+                            Xem bản đồ
                         </button>
                     </div>
-                    <p class="muted small">Bấm "Xem đường đi" để xem khoảng cách và hướng dẫn đường đi bằng ô tô từ quán đến nhà bạn.</p>
+                    <p class="muted small tracking-note">{{ trackingMessage }}</p>
 
-                    <!-- Phase 2 — Vị trí live của shipper -->
                     <div v-if="shipperLocation" class="shipper-live">
                         <div class="shipper-live-row">
-                            <span class="shipper-live-label">Shipper</span>
-                            <strong>{{ shipperLocation.shipper_name || 'Đang cập nhật' }}</strong>
+                            <span class="shipper-live-label">Tài xế</span>
+                            <strong>{{ shipperLocation.shipper_name || 'Tài xế giao hàng' }}</strong>
                         </div>
                         <div v-if="remainingDistanceText" class="shipper-live-row">
                             <span class="shipper-live-label">Còn cách bạn</span>
@@ -651,13 +655,7 @@ useRealtimeRefresh(() => orderStore.fetchDetail(orderId.value, true), () => !!or
                             <span class="shipper-live-label">Cập nhật lúc</span>
                             <strong>{{ formatDate(shipperLocation.last_seen_at) }}</strong>
                         </div>
-                        <p v-if="!shipperLocation.is_fresh" class="muted small shipper-live-stale">
-                            Vị trí có thể chưa cập nhật mới nhất.
-                        </p>
                     </div>
-                    <p v-else-if="shouldTrackShipper" class="muted small shipper-live-stale">
-                        Shipper chưa chia sẻ vị trí. Vị trí sẽ hiện khi shipper bật định vị.
-                    </p>
                 </section>
 
                 <!-- ====== Receipt confirmation CTA (chỉ DELIVERED) ====== -->
@@ -995,17 +993,43 @@ useRealtimeRefresh(() => orderStore.fetchDetail(orderId.value, true), () => !!or
             </transition>
         </Teleport>
 
-        <!-- ========== Tracking route modal (customer xem shipper) ========== -->
+        <!-- ========== Theo dõi tài xế ========== -->
         <Teleport to="body">
-            <div v-if="routeModalOpen" class="modal-overlay" @click.self="closeRouteModal">
-                <div class="modal route-modal" role="dialog" aria-modal="true" aria-label="Đường đi của shipper">
+            <dialog
+                ref="routeDialog"
+                class="modal route-modal"
+                aria-labelledby="tracking-dialog-title"
+                @close="routeModalOpen = !!routeDialog?.open"
+                @click.self="closeRouteModal"
+            >
+                <div class="route-modal-content">
                     <header class="modal-head">
-                        <h3>🗺️ Đường đi của shipper</h3>
-                        <button class="close-btn" aria-label="Đóng" @click="closeRouteModal">Đóng</button>
+                        <h3 id="tracking-dialog-title">Theo dõi tài xế</h3>
+                        <button type="button" class="close-btn" autofocus @click="closeRouteModal">Đóng</button>
                     </header>
-                    <div v-if="routeLoading" class="state-inline">Đang tính đường đi bằng ô tô…</div>
-                    <p v-else-if="routeError" class="modal-error" role="alert">{{ routeError }}</p>
-                    <template v-else-if="routeData">
+                    <template v-if="routeModalOpen">
+                        <div class="route-live">
+                            <p role="status">{{ trackingMessage }}</p>
+                            <ul v-if="shipperLocation" class="route-live-meta" aria-label="Thông tin tài xế">
+                                <li v-if="shipperLocation.shipper_name">{{ shipperLocation.shipper_name }}</li>
+                                <li v-if="remainingDistanceText">Cách điểm giao khoảng {{ remainingDistanceText }}</li>
+                                <li v-if="shipperLocation.last_seen_at">
+                                    Cập nhật lúc <time :datetime="shipperLocation.last_seen_at">{{ formatDate(shipperLocation.last_seen_at) }}</time>
+                                </li>
+                            </ul>
+                        </div>
+                        <ShipperRouteMap
+                            v-if="routeData || shipperLocation"
+                            :route-data="routeData"
+                            :shipper-location="shipperLocation"
+                        />
+                        <p v-if="routeLoading" class="route-feedback" role="status">Đang tải tuyến đường…</p>
+                        <p v-else-if="routeError" class="route-feedback" role="status">
+                            {{ routeError }}
+                            <button type="button" class="au-btn au-btn-ghost" @click="openRouteModal">Tải lại tuyến đường</button>
+                        </p>
+                    </template>
+                    <template v-if="routeModalOpen && routeData">
                         <section class="route-addresses">
                             <div class="route-row">
                                 <span class="route-pin-icon">🍜</span>
@@ -1025,13 +1049,13 @@ useRealtimeRefresh(() => orderStore.fetchDetail(orderId.value, true), () => !!or
                             </div>
                         </section>
                         <section class="route-summary">
-                            <div class="metric">
+                            <div v-if="routeData.route.distance_km > 0" class="metric">
                                 <span>Khoảng cách đường bộ</span>
                                 <strong>{{ routeData.route.distance_km.toFixed(2) }} km</strong>
                             </div>
-                            <div class="metric">
+                            <div v-if="routeData.route.duration_min > 0" class="metric">
                                 <span>Thời gian ước tính</span>
-                                <strong>{{ routeData.route.duration_min > 0 ? routeData.route.duration_min + ' phút' : '—' }}</strong>
+                                <strong>{{ routeData.route.duration_min }} phút</strong>
                             </div>
                             <a class="au-btn au-btn-primary external"
                                 :href="googleMapsUrl(routeData.customer.latitude, routeData.customer.longitude)"
@@ -1039,7 +1063,6 @@ useRealtimeRefresh(() => orderStore.fetchDetail(orderId.value, true), () => !!or
                                 Mở Google Maps
                             </a>
                         </section>
-                        <ShipperRouteMap :route-data="routeData" :shipper-location="shipperLocation" />
                         <section v-if="routeData.route.steps.length" class="route-steps">
                             <h4>Chỉ dẫn đường đi (ô tô)</h4>
                             <ol>
@@ -1060,7 +1083,7 @@ useRealtimeRefresh(() => orderStore.fetchDetail(orderId.value, true), () => !!or
                         <button type="button" class="au-btn au-btn-ghost" @click="closeRouteModal">Đóng</button>
                     </footer>
                 </div>
-            </div>
+            </dialog>
         </Teleport>
 
         <!-- ========== Review Modal (cho từng item trong đơn COMPLETED) ========== -->
@@ -1086,6 +1109,7 @@ useRealtimeRefresh(() => orderStore.fetchDetail(orderId.value, true), () => !!or
 </template>
 
 <style scoped>
+.order-detail-page { min-height: 70vh; padding: var(--navbar-height) 20px 40px; background: var(--color-background); color: var(--color-text); }
 .back-link {
     display: inline-flex;
     align-items: center;
@@ -1093,10 +1117,10 @@ useRealtimeRefresh(() => orderStore.fetchDetail(orderId.value, true), () => !!or
     min-height: 44px;
     margin-bottom: 18px;
     padding: 10px 16px;
-    border: 1px solid #decfc8;
+    border: 1px solid var(--color-border);
     border-radius: 10px;
-    background: #fff8f4;
-    color: #5f3833;
+    background: var(--color-background);
+    color: var(--color-text);
     box-shadow: 0 4px 12px rgba(94, 32, 28, .08);
     cursor: pointer;
     font: inherit;
@@ -1105,12 +1129,12 @@ useRealtimeRefresh(() => orderStore.fetchDetail(orderId.value, true), () => !!or
     transition: background-color .18s ease, border-color .18s ease, color .18s ease, transform .18s ease, box-shadow .18s ease;
 }
 .back-link svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-.back-link:hover { border-color: #c9988f; background: #fff1eb; color: var(--color-chili-red, #d71920); transform: translateY(-1px); box-shadow: 0 6px 16px rgba(94, 32, 28, .12); }
+.back-link:hover { border-color: #c9988f; background: var(--color-background-alt); color: var(--color-chili-red, #d71920); transform: translateY(-1px); box-shadow: 0 6px 16px rgba(94, 32, 28, .12); }
 .back-link:active { transform: translateY(0); box-shadow: 0 2px 8px rgba(94, 32, 28, .08); }
 .back-link:focus-visible { outline: 3px solid var(--color-chili-red, #d71920); outline-offset: 2px; }
 
 .state-box {
-    background: #fff;
+    background: var(--color-surface);
     border-radius: 14px;
     padding: 60px 20px;
     text-align: center;
@@ -1133,7 +1157,7 @@ useRealtimeRefresh(() => orderStore.fetchDetail(orderId.value, true), () => !!or
     justify-content: space-between;
     align-items: center;
     gap: 16px;
-    background: #fff;
+    background: var(--color-surface);
     border-radius: 14px;
     padding: 18px 22px;
     margin-bottom: 16px;
@@ -1147,7 +1171,7 @@ useRealtimeRefresh(() => orderStore.fetchDetail(orderId.value, true), () => !!or
 
 /* ===== Cards ===== */
 .detail-card {
-    background: #fff;
+    background: var(--color-surface);
     border-radius: 14px;
     padding: 24px;
     margin-bottom: 16px;
@@ -1213,9 +1237,9 @@ useRealtimeRefresh(() => orderStore.fetchDetail(orderId.value, true), () => !!or
 }
 .timeline-step.done .step-dot { background: var(--color-chili-red, #d71920); color: white; }
 .timeline-step.done .step-line { background: var(--color-chili-red, #d71920); }
-.timeline-step.done .step-label { color: var(--color-chili-red, #d71920); font-weight: 600; }
-.timeline-step.active .step-dot { background: white; border: 3px solid var(--color-chili-red, #d71920); color: var(--color-chili-red, #d71920); }
-.timeline-step.active .step-label { color: var(--color-chili-red, #d71920); font-weight: 700; }
+.timeline-step.done .step-label { color: var(--color-brand-ink); font-weight: 600; }
+.timeline-step.active .step-dot { background: var(--color-surface); border: 3px solid var(--color-chili-red, #d71920); color: var(--color-chili-red, #d71920); }
+.timeline-step.active .step-label { color: var(--color-brand-ink); font-weight: 700; }
 
 /* ===== Info grid ===== */
 .info-grid {
@@ -1247,7 +1271,7 @@ useRealtimeRefresh(() => orderStore.fetchDetail(orderId.value, true), () => !!or
     justify-content: space-between;
     gap: 16px;
     padding: 14px;
-    background: #f9fafb;
+    background: var(--color-background-alt);
     border-radius: 10px;
 }
 .item-main { display: flex; flex-direction: column; gap: 6px; flex: 1; }
@@ -1256,7 +1280,7 @@ useRealtimeRefresh(() => orderStore.fetchDetail(orderId.value, true), () => !!or
 .item-meta-row { display: flex; flex-wrap: wrap; gap: 6px; }
 .spicy-chip { background: #fee2e2; color: #991b1b; padding: 2px 10px; border-radius: 999px; font-size: 12px; }
 .topping-chip { background: #dbeafe; color: #1e40af; padding: 2px 10px; border-radius: 999px; font-size: 12px; }
-.item-note { font-size: 13px; color: var(--hp-muted); background: #fffbeb; padding: 4px 10px; border-radius: 6px; }
+.item-note { font-size: 13px; color: var(--color-text); background: var(--color-warning-bg); padding: 4px 10px; border-radius: 6px; }
 .item-note-cancel { background: #fee2e2; color: #991b1b; }
 .item-status-row { display: flex; }
 .item-price { text-align: right; min-width: 120px; }
@@ -1315,17 +1339,17 @@ useRealtimeRefresh(() => orderStore.fetchDetail(orderId.value, true), () => !!or
 /* ===== Receipt modal ===== */
 .receipt-summary {
     list-style: none; padding: 12px; margin: 0 0 16px;
-    background: #f9fafb; border-radius: 10px; border: 1px solid #e5e7eb;
+    background: var(--color-background-alt); border-radius: 10px; border: 1px solid var(--color-border);
     display: flex; flex-direction: column; gap: 6px;
 }
 .receipt-summary li { display: flex; justify-content: space-between; font-size: 14px; }
-.receipt-summary li:first-child { color: var(--hp-muted, #555); }
+.receipt-summary li:first-child { color: var(--color-text-muted); }
 .receipt-summary li:last-child strong { color: #16a34a; font-size: 16px; }
 
 /* ===== Receipt toast ===== */
 .receipt-toast {
     position: fixed; top: 24px; right: 24px;
-    background: var(--color-cream, #fff8ef);
+    background: #f0fdf4;
     border: 1px solid #16a34a;
     border-left: 5px solid #16a34a;
     border-radius: 12px;
@@ -1367,16 +1391,16 @@ useRealtimeRefresh(() => orderStore.fetchDetail(orderId.value, true), () => !!or
 
 /* ===== Events ===== */
 .events { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 10px; }
-.events li { display: flex; gap: 12px; padding: 10px; background: #f9fafb; border-radius: 8px; align-items: center; flex-wrap: wrap; }
+.events li { display: flex; gap: 12px; padding: 10px; background: var(--color-background-alt); border-radius: 8px; align-items: center; flex-wrap: wrap; }
 .event-label { font-weight: 600; color: var(--hp-dark); }
 .event-time { color: var(--hp-muted); font-size: 13px; }
 .event-note { color: var(--hp-muted); font-size: 13px; font-style: italic; }
 
 /* ===== Buttons ===== */
-.au-btn { padding: 10px 18px; border-radius: 8px; font-weight: 600; cursor: pointer; border: 1px solid var(--color-gray-200, #eee); background: white; }
+.au-btn { padding: 10px 18px; border-radius: 8px; font-weight: 600; cursor: pointer; border: 1px solid var(--color-gray-200, #eee); background: var(--color-surface); }
 .au-btn-primary { background: var(--color-chili-red, #d71920); color: white; border-color: var(--color-chili-red, #d71920); }
-.au-btn-ghost { background: white; color: var(--hp-dark); }
-.au-btn-danger { background: white; color: #b91c1c; border-color: #b91c1c; }
+.au-btn-ghost { background: var(--color-surface); color: var(--hp-dark); }
+.au-btn-danger { background: var(--color-surface); color: var(--status-error-text); border-color: var(--status-error-text); }
 .au-btn-danger:hover:not(:disabled) { background: #b91c1c; color: white; }
 .au-btn:focus-visible { outline: 2px solid var(--color-chili-red, #d71920); outline-offset: 3px; }
 .au-btn:disabled { opacity: .6; cursor: not-allowed; }
@@ -1388,12 +1412,12 @@ useRealtimeRefresh(() => orderStore.fetchDetail(orderId.value, true), () => !!or
     gap: 20px;
     margin-bottom: 16px;
     padding: 18px 22px;
-    background: #fff7f7;
+    background: var(--color-background-alt);
     border-radius: 8px;
 }
 .cancel-order-card strong { color: var(--hp-dark); }
 .cancel-order-card p { margin: 4px 0 0; color: var(--hp-muted); font-size: 14px; }
-.cancel-order-card .cancel-order-error { color: #991b1b; }
+.cancel-order-card .cancel-order-error { color: var(--status-error-text); }
 
 .refund-progress { display: grid; grid-template-columns: minmax(0, 1fr) minmax(260px, .8fr); gap: 24px; margin-bottom: 16px; padding: 22px; border-radius: 14px; background: #fff4e5; color: #713f12; box-shadow: 0 8px 24px rgba(113, 63, 18, .08); }
 .refund-progress.is-approved { background: #fff1f2; color: #881337; }
@@ -1416,7 +1440,7 @@ useRealtimeRefresh(() => orderStore.fetchDetail(orderId.value, true), () => !!or
     display: flex; align-items: center; justify-content: center; z-index: 1000;
 }
 .modal {
-    background: white; border-radius: 14px; padding: 24px;
+    background: var(--color-surface); border-radius: 14px; padding: 24px;
     max-width: 520px; width: 92%; max-height: 90vh; overflow-y: auto;
 }
 .modal-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
@@ -1429,8 +1453,8 @@ useRealtimeRefresh(() => orderStore.fetchDetail(orderId.value, true), () => !!or
     padding: 12px 14px; border: 1px solid var(--color-gray-200, #eee);
     border-radius: 10px; cursor: pointer; transition: all .15s;
 }
-.method-card:hover { background: #fef9f9; }
-.method-card.active { border-color: var(--color-chili-red, #d71920); background: #fef9f9; }
+.method-card:hover { background: var(--color-background-alt); }
+.method-card.active { border-color: var(--color-chili-red, #d71920); background: var(--color-background-alt); }
 .method-card input { margin: 0; }
 .method-meta { display: flex; flex-direction: column; gap: 2px; }
 .method-meta strong { color: var(--hp-dark); }
@@ -1454,13 +1478,19 @@ useRealtimeRefresh(() => orderStore.fetchDetail(orderId.value, true), () => !!or
 }
 .tracking-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
 .tracking-head strong { color: #9a3412; font-size: 15px; }
+.tracking-note { color: #7c2d12; }
 .tracking-btn {
-    background: #ea580c; color: white;
+    background: var(--color-brand-ink, #861923); color: white;
+    min-height: 44px;
     border: 0; padding: 8px 14px;
     border-radius: 8px; font-weight: 600; cursor: pointer;
     font-size: 13px;
 }
-.tracking-btn:hover { background: #c2410c; }
+.tracking-btn:hover { background: var(--color-brand-dark, #611119); }
+.tracking-btn:focus-visible, .route-modal button:focus-visible {
+    outline: 2px solid var(--color-brand-ink, #861923); outline-offset: 2px;
+}
+.tracking-note { margin: 0; }
 
 /* Phase 2 — Vị trí live của shipper */
 .shipper-live {
@@ -1475,33 +1505,47 @@ useRealtimeRefresh(() => orderStore.fetchDetail(orderId.value, true), () => !!or
 }
 .shipper-live-row { display: flex; justify-content: space-between; gap: 12px; font-size: 13px; }
 .shipper-live-label { color: #9a3412; }
-.shipper-live-row strong { color: var(--hp-charcoal, #2a2a2a); text-align: right; }
-.shipper-live-stale { margin: 2px 0 0; }
-
-.state-inline { padding: 24px; text-align: center; color: var(--hp-muted, #555); font-size: 14px; }
-.modal.route-modal { max-width: 640px; max-height: 90vh; overflow-y: auto; }
+.shipper-live-row strong { color: #2a2a2a; text-align: right; }
+.modal.route-modal {
+    max-width: 720px; max-height: calc(100dvh - 32px); margin: auto; padding: 0;
+    border: 0; color: var(--color-text, #222); overscroll-behavior: contain;
+}
+:global(html:has(.route-modal[open])) { overflow: hidden; }
+.route-modal::backdrop { background: rgba(33, 18, 18, .54); }
+.route-modal-content { display: grid; gap: 14px; padding: clamp(14px, 3vw, 24px); }
+.route-modal .modal-head { margin: 0; gap: 8px; }
+.route-modal .close-btn { min-height: 44px; color: var(--color-brand-ink, #861923); }
+.route-live { border-radius: 10px; background: var(--color-background-alt); color: var(--color-text); padding: 10px 14px; }
+.route-live p { margin: 0; font-weight: 700; }
+.route-live-meta {
+    display: flex; flex-wrap: wrap; gap: 4px 16px; list-style: none; margin: 4px 0 0;
+    padding: 0; color: var(--color-text, #222); font-size: .875rem;
+}
+.route-live-meta li { overflow-wrap: anywhere; }
+.route-feedback { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 0; }
+.route-feedback button { min-height: 44px; }
 
 /* ===== Route modal shared ===== */
-.route-addresses { background: #fef2f2; border: 1px solid #fecaca; border-radius: 10px; padding: 12px 14px; margin-bottom: 14px; display: grid; gap: 8px; }
+.route-addresses { background: var(--color-background-alt); border: 1px solid var(--color-border); border-radius: 10px; padding: 12px 14px; display: grid; gap: 8px; }
 .route-row { display: flex; gap: 10px; align-items: flex-start; }
 .route-row strong { display: block; font-size: 13px; color: var(--hp-dark, #222); }
 .route-row p { margin: 2px 0; font-size: 13px; color: var(--hp-muted, #555); }
 .route-pin-icon { font-size: 22px; line-height: 1; padding-top: 2px; }
 .route-divider { border-left: 2px dashed #d71920; margin-left: 11px; min-height: 16px; }
-.route-summary { display: grid; grid-template-columns: 1fr 1fr auto; gap: 10px; align-items: center; padding: 12px; background: #f9fafb; border-radius: 10px; margin-bottom: 14px; }
+.route-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr)); gap: 10px; align-items: center; padding: 12px; background: var(--color-background-alt); border-radius: 10px; }
 .metric { display: flex; flex-direction: column; gap: 2px; }
 .metric span { font-size: 12px; color: var(--hp-muted, #555); }
 .metric strong { font-size: 18px; color: #d71920; }
 .au-btn.external { padding: 10px 14px; font-size: 13px; text-decoration: none; text-align: center; }
 
 .route-steps { margin-top: 16px; }
-.route-steps h4 { margin: 0 0 10px; font-size: 14px; color: #333; }
+.route-steps h4 { margin: 0 0 10px; font-size: 14px; color: var(--color-text); }
 .route-steps ol { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; }
-.route-steps li { display: flex; gap: 10px; padding: 10px; background: #f9fafb; border-radius: 8px; border: 1px solid #e5e7eb; }
+.route-steps li { display: flex; gap: 10px; padding: 10px; background: var(--color-background-alt); border-radius: 8px; border: 1px solid var(--color-border); }
 .step-idx { flex-shrink: 0; width: 24px; height: 24px; border-radius: 50%; background: #d71920; color: white; font-weight: 700; font-size: 12px; display: flex; align-items: center; justify-content: center; }
-.step-instruction { margin: 0 0 4px; font-size: 13px; color: #222; font-weight: 500; }
+.step-instruction { margin: 0 0 4px; font-size: 13px; color: var(--color-text); font-weight: 500; }
 .step-meta { margin: 0; font-size: 12px; color: var(--hp-muted, #777); }
-.step-road { color: #333; font-weight: 500; }
+.step-road { color: var(--color-text); font-weight: 500; }
 
 @media (max-width: 640px) {
     .timeline-step { min-width: 70px; }
@@ -1527,23 +1571,23 @@ useRealtimeRefresh(() => orderStore.fetchDetail(orderId.value, true), () => !!or
     font-weight: 700;
     cursor: pointer;
     border: 1px solid var(--color-gray-200, #eee);
-    background: var(--color-white, #fff);
-    color: var(--color-charcoal-black, #111);
+    background: var(--color-surface);
+    color: var(--color-text);
     transition: all 0.15s ease;
 }
 .btn-review:hover {
     border-color: var(--color-chili-red, #d71920);
-    color: var(--color-chili-red, #d71920);
+    color: var(--color-brand-ink);
 }
 .btn-review-create {
     background: rgba(215, 25, 32, 0.06);
     border-color: rgba(215, 25, 32, 0.2);
-    color: var(--color-chili-red, #d71920);
+    color: var(--color-brand-ink);
 }
 .btn-review-edit {
     background: rgba(255, 176, 0, 0.08);
     border-color: rgba(255, 176, 0, 0.3);
-    color: #B45309;
+    color: var(--status-warning-text);
 }
 .btn-review-disabled {
     opacity: 0.6;

@@ -101,7 +101,11 @@
                     <b :class="['status-chip', 'status-' + (selected.status || '').toLowerCase()]">{{ label(selected.status) }}</b>
                 </span>
                 <button :disabled="busy" @click="dialog?.close()">Đóng</button>
-                <button v-if="detailInvoice && selected?.status === 'PAID'" class="manager-button primary" :disabled="busy" @click="printInvoice">Xuất / In / Lưu PDF</button>
+                <template v-if="detailInvoice && selected?.status === 'PAID'">
+                    <button class="manager-button" :disabled="busy" @click="exportInvoice()">In</button>
+                    <button class="manager-button primary" :disabled="busy" @click="exportInvoice('pdf')">Tải PDF</button>
+                    <button class="manager-button" :disabled="busy" @click="exportInvoice('xlsx')">Tải Excel</button>
+                </template>
             </header>
 
             <p v-if="detailError" class="manager-notice error" role="alert">{{ detailError }}</p>
@@ -187,7 +191,8 @@
                     </div>
                 </div>
 
-                <ManagerSalesSheet :data="selected" :invoice="detailInvoice" />
+                <SalesInvoiceSheet v-if="detailInvoice" ref="invoiceSheet" :data="selected" />
+                <ManagerSalesSheet v-else :data="selected" />
 
                 <!-- Lịch sử điều chỉnh (chỉ hóa đơn) -->
                 <section v-if="detailInvoice && selectedAdjustments.length" class="adjustments">
@@ -203,11 +208,6 @@
             </template>
         </dialog>
 
-        <Teleport to="body">
-            <div v-if="printing && selected" class="manager-sales-print">
-                <ManagerSalesSheet :data="selected" :invoice="true" />
-            </div>
-        </Teleport>
     </div>
 </template>
 
@@ -218,10 +218,13 @@ import { useRealtimeRefresh } from '@/composables/useRealtimeRefresh'
 import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 import api from '@/api/client'
+import { downloadInvoice } from '@/api/report'
 import ManagerSalesSheet, { type SalesDetail } from '@/components/staff/ManagerSalesSheet.vue'
+import SalesInvoiceSheet from '@/components/staff/SalesInvoiceSheet.vue'
 import ExportPanel from '@/components/report/ExportPanel.vue'
 import { useStaffStore } from '@/stores/staff'
 import { useToast } from '@/composables/useStaffUtils'
+import type { ReportFormat } from '@/types/report'
 
 interface Row {
     id: number
@@ -292,7 +295,7 @@ const detailError = ref('')
 const selected = ref<SalesDetail | null>(null)
 const detailInvoice = ref(false)
 const dialog = ref<HTMLDialogElement>()
-const printing = ref(false)
+const invoiceSheet = ref<InstanceType<typeof SalesInvoiceSheet>>()
 
 // Forms cho action bar
 const statusForm = reactive({ next: '', reason: '' })
@@ -523,23 +526,28 @@ async function submitDiscount() {
     }
 }
 
-async function printInvoice() {
-    if (!selected.value?.order_id || busy.value) return
+async function exportInvoice(format?: ReportFormat) {
+    const invoice = selected.value
+    if (!invoice?.order_id || busy.value) return
     busy.value = true
     detailError.value = ''
+    let restoreDialog = false
     try {
-        selected.value = (await api.post<{ data: SalesDetail }>('/staff/invoices/export-order/' + selected.value.order_id)).data.data
+        if (format) {
+            await downloadInvoice(invoice.order_id, invoice.code, format)
+            return
+        }
+        selected.value = (await api.post<{ data: SalesDetail }>('/staff/invoices/export-order/' + invoice.order_id)).data.data
+        restoreDialog = !!dialog.value?.open
         dialog.value?.close()
-        printing.value = true
-        await nextTick()
-        window.print()
+        await invoiceSheet.value?.print()
     } catch (e: unknown) {
         const err = e as { response?: { data?: { message?: string } } }
-        detailError.value = err?.response?.data?.message || 'Không xuất được hóa đơn.'
+        detailError.value = err?.response?.data?.message
+            || (format && e instanceof Error ? e.message : 'Không xuất được hóa đơn.')
     } finally {
-        printing.value = false
         await nextTick()
-        dialog.value?.showModal()
+        if (restoreDialog) dialog.value?.showModal()
         busy.value = false
         void load(page.value)
     }
@@ -566,11 +574,11 @@ onUnmounted(() => {
     detailId++
 })
 
-useRealtimeRefresh(() => load(page.value, true), () => !loading.value && !busy.value && !printing.value)
+useRealtimeRefresh(() => load(page.value, true), () => !loading.value && !busy.value)
 
 useRealtimeRefresh(async () => {
     await refreshSelected()
-}, () => !!dialog.value?.open && !!selected.value && !busy.value && !printing.value)
+}, () => !!dialog.value?.open && !!selected.value && !busy.value)
 </script>
 
 <style scoped>
@@ -894,21 +902,6 @@ button:disabled {
     }
     .adj-field {
         grid-row: auto;
-    }
-}
-</style>
-
-<style>
-.manager-sales-print {
-    display: none;
-}
-
-@media print {
-    body:has(> .manager-sales-print) > * {
-        display: none !important;
-    }
-    body > .manager-sales-print {
-        display: block !important;
     }
 }
 </style>

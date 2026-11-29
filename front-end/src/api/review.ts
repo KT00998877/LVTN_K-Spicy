@@ -8,6 +8,28 @@ import type {
     ReviewUpdatePayload,
 } from '@/types/review'
 
+export async function fetchManagerReviews(page = 1, hidden?: boolean, filters: { q?: string; rating?: number; reply?: 'replied' | 'unreplied' } = {}) {
+    const { data } = await apiClient.get<{ data: { items: Review[]; meta: { current_page: number; last_page: number; total: number } } }>(
+        '/reviews', { params: { page, per_page: 20, ...filters, ...(hidden === undefined ? {} : { is_hidden: hidden ? 1 : 0 }) } },
+    )
+    return data.data
+}
+
+export async function setReviewHidden(id: number, isHidden: boolean): Promise<Review> {
+    const { data } = await apiClient.patch<{ data: Review }>(`/reviews/${id}/hide`, { is_hidden: isHidden })
+    return data.data
+}
+
+export async function saveManagerReply(id: number, reply: string): Promise<Review> {
+    const { data } = await apiClient.put<{ data: Review }>(`/reviews/${id}/reply`, { reply })
+    return data.data
+}
+
+export async function suggestManagerReply(id: number): Promise<string[]> {
+    const { data } = await apiClient.post<{ data: { suggestions: string[] } }>(`/reviews/${id}/suggest-reply`)
+    return data.data.suggestions
+}
+
 /**
  * Lấy reviews của 1 món (kèm summary).
  * Endpoint: GET /api/menu-items/{id}/reviews

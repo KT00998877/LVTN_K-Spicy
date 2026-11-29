@@ -228,13 +228,13 @@ const isDisabled = computed(() => props.disabled || props.loading)
 
 /* ===== VARIANT: white (chili/dark bands) ===== */
 .variant-white {
-    background-color: var(--color-surface);
-    color: var(--color-brand-action);
-    border-color: var(--color-surface);
+    background-color: #fff7f5;
+    color: #8c222b;
+    border-color: #fff7f5;
 }
 .variant-white:hover {
-    background-color: var(--cream-deep);
-    color: var(--chili-red-hover);
+    background-color: #ffe1db;
+    color: #751820;
     transform: translateY(-1px);
 }
 .variant-white:active {

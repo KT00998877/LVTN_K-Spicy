@@ -110,6 +110,7 @@ export interface ComboPromotionPayload {
     suggested_image_url: string | null
     suggested_item_name: string
     menu_item_name: string
+    menu_item_slug: string
 }
 
 export interface HomePayload {

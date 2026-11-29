@@ -107,7 +107,7 @@ onMounted(load)
 .promotion-code-block code { padding: 12px 16px; border: 2px dashed var(--color-chili-red); border-radius: var(--radius-md); background: #fff7f7; color: #991b1b; font-size: 16px; font-weight: 800; text-align: center; overflow-wrap: anywhere; }
 .promotion-actions { display: flex; gap: 8px; }
 .promotion-action, .promotion-primary { display: inline-flex; min-height: 42px; align-items: center; justify-content: center; padding: 10px 16px; border-radius: var(--radius-full); font: inherit; font-size: 14px; font-weight: 700; cursor: pointer; }
-.promotion-action { border: 1px solid var(--color-gray-300); background: var(--color-white); color: var(--color-charcoal-black); }
+.promotion-action { border: 1px solid var(--color-gray-300); background: var(--color-surface); color: var(--color-charcoal-black); }
 .promotion-primary { border: 1px solid var(--color-chili-red); background: var(--color-chili-red); color: var(--color-white); text-decoration: none; }
 .promotion-action:hover:not(:disabled) { background: var(--color-gray-50); }
 .promotion-primary:hover { box-shadow: var(--shadow-sm); }

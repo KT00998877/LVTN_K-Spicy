@@ -12,6 +12,7 @@ import { useToast } from '@/composables/useStaffUtils'
 import { parseFiltersFromQuery, serializeFiltersToQuery } from '@/api/menu'
 import apiClient from '@/api/client'
 import type { MenuItemCard } from '@/types/home'
+import type { MenuSuggestion } from '@/types/menuSuggestion'
 import { imageUrl } from '@/utils/image'
 
 import NavbarHome from '@/components/home/NavbarHome.vue'
@@ -128,8 +129,10 @@ watch(queryFilters, async (newQuery) => {
 /**
  * Mở modal khi click "Thêm" trên 1 món.
  */
-function handleAddToCart(item: MenuItemCard) {
+const selectedComboId = ref<number | null>(null)
+function handleAddToCart(item: MenuItemCard, combo?: MenuSuggestion) {
     if (item.is_available === false) return
+    selectedComboId.value = combo?.id ?? null
     cartStore.openAddModal({
         id: item.id,
         name: item.name,
@@ -345,6 +348,7 @@ useRealtimeRefresh(() => Promise.all([menuStore.loadItems(true), menuStore.loadC
         <FoodDetailModal
             v-model:visible="modalVisible"
             :menu-item="modalMenuItem"
+            :combo-suggestion-id="selectedComboId"
             :cart-item="modalItem"
             :loading="loadingItem"
             @submit="handleModalSubmit"
@@ -472,7 +476,7 @@ useRealtimeRefresh(() => Promise.all([menuStore.loadItems(true), menuStore.loadC
     align-items: center;
     gap: 8px;
     padding: 6px 12px;
-    background: var(--color-white);
+    background: var(--color-surface);
     border: 1px solid var(--color-gray-200);
     border-radius: var(--radius-full);
     font-size: 12px;

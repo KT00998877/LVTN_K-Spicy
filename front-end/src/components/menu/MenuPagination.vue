@@ -140,7 +140,7 @@ defineEmits<{
 
 .quick-link {
     padding: 8px 16px;
-    background: var(--color-white);
+    background: var(--color-surface);
     border: 1px solid var(--color-gray-200);
     border-radius: var(--radius-full);
     color: var(--color-charcoal-black);
@@ -164,7 +164,7 @@ defineEmits<{
     justify-content: center;
     gap: 32px;
     padding: 24px;
-    background: var(--color-white);
+    background: var(--color-surface);
     border-radius: var(--radius-xl);
     border: 1px solid var(--color-gray-100);
 }

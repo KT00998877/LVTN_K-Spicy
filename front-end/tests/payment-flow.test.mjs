@@ -174,14 +174,14 @@ test('checkout GPS initialization cannot discard an uncertain order after refres
     assert.equal(cartStore.pendingCheckout, pending)
 })
 
-test('cashier invoice payment uses one modal state and preserves detail items on refresh', () => {
+test('cashier invoice payment uses one modal state and preserves invoice details on refresh', () => {
     const source = readFileSync(new URL('../src/views/staff/cashier/CashierInvoicesView.vue', import.meta.url), 'utf8')
 
     assert.doesNotMatch(source, /showPayment/)
     assert.match(source, /v-if="selected && !payment"/)
     assert.match(source, /v-if="payment"/)
     assert.match(source, /@click="openPaymentModal\(selected\)"/)
-    assert.match(source, /selected\.value = \{ \.\.\.summary, items: selected\.value\.items \}/)
+    assert.match(source, /selected\.value = \{ \.\.\.selected\.value, \.\.\.summary \}/)
     assert.doesNotMatch(source, /selected\.value = invoices\.value\.find/)
 })
 

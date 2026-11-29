@@ -66,7 +66,7 @@
               <td>{{ row.supplier_name }}</td>
               <td>{{ formatDate(row.requested_delivery_date) }}</td>
               <td class="is-number">{{ row.items.length }}</td>
-              <td><span class="purchase-order-status" :class="statusTone(row.status)">{{ statusLabel(row.status) }}</span></td>
+              <td><span class="purchase-order-status" :class="statusTone(row.status)">{{ displayStatus(row) }}</span></td>
               <td>
                 <RouterLink v-if="row.stock_import" class="purchase-order-link" :to="{ name: 'manager-stock-imports', query: { q: row.stock_import.code } }">
                   {{ row.stock_import.code }}
@@ -76,11 +76,12 @@
               <td>
                 <div class="purchase-order-actions">
                   <button class="purchase-order-button purchase-order-button--quiet" type="button" @click="openDetail(row)">Xem</button>
+                  <button v-if="!row.handover_at && !row.stock_import && ['SENT', 'SUPPLIER_ACCEPTED', 'SHIPPED'].includes(row.status)" class="purchase-order-button purchase-order-button--quiet purchase-order-button--primary" type="button" @click="openDetail(row)">Nhận hàng</button>
                   <button v-if="row.status === 'DRAFT'" class="purchase-order-button purchase-order-button--quiet" type="button" :disabled="busyId === row.id" @click="openEdit(row)">Sửa</button>
                   <button v-if="row.status === 'DRAFT'" class="purchase-order-button purchase-order-button--quiet purchase-order-button--primary" type="button" :disabled="busyId === row.id" @click="sendOrder(row)">
                     {{ busyId === row.id ? 'Đang gửi…' : 'Gửi yêu cầu' }}
                   </button>
-                  <button v-if="row.status === 'DRAFT' || row.status === 'SENT'" class="purchase-order-button purchase-order-button--quiet purchase-order-button--danger" type="button" :disabled="busyId === row.id" @click="cancelOrder(row)">Hủy</button>
+                  <button v-if="(row.status === 'DRAFT' || row.status === 'SENT') && !row.handover_at" class="purchase-order-button purchase-order-button--quiet purchase-order-button--danger" type="button" :disabled="busyId === row.id" @click="cancelOrder(row)">Hủy</button>
                 </div>
               </td>
             </tr>
@@ -137,10 +138,10 @@ const meta = reactive({ current_page: 1, per_page: 25, total: 0, last_page: 1 })
 
 const statusOptions: Array<{ value: PurchaseOrderStatus; label: string }> = [
   { value: 'DRAFT', label: 'Bản nháp' },
-  { value: 'SENT', label: 'Đã gửi, chờ kiểm nhận' },
+  { value: 'SENT', label: 'Đã gửi, chờ nhận hàng' },
   { value: 'SUPPLIER_ACCEPTED', label: 'Nhà cung cấp chấp nhận' },
   { value: 'SUPPLIER_REJECTED', label: 'Nhà cung cấp từ chối' },
-  { value: 'SHIPPED', label: 'Đã giao, chờ kiểm nhận' },
+  { value: 'SHIPPED', label: 'Đang giao, chờ nhận hàng' },
   { value: 'RECEIVED', label: 'Đã nhập kho' },
   { value: 'CANCELLED', label: 'Đã hủy' },
 ]
@@ -227,7 +228,7 @@ function openDetail(order: PurchaseOrder) {
 async function sendOrder(order: PurchaseOrder) {
   const confirmed = await appDialog.confirm({
     title: `Gửi yêu cầu ${order.code}?`,
-    message: 'Sau khi gửi, đơn giá được chốt và bạn có thể mở kiểm nhận khi hàng về.',
+    message: 'Sau khi gửi, đơn giá được chốt. Khi hàng về, hãy xác nhận đã nhận hàng trước khi mở kiểm nhận.',
     confirmLabel: 'Gửi yêu cầu',
   })
   if (!confirmed) return
@@ -265,6 +266,13 @@ function handleUpdated(order: PurchaseOrder) {
 
 function statusLabel(status: PurchaseOrderStatus) {
   return statusOptions.find((option) => option.value === status)?.label ?? status
+}
+
+function displayStatus(order: PurchaseOrder) {
+  if (order.status === 'RECEIVED') return 'Đã nhập kho'
+  if (order.stock_import?.status === 'DRAFT') return 'Đang kiểm nhận'
+  if (order.handover_at) return 'Đã nhận hàng, chờ kiểm nhận'
+  return statusLabel(order.status)
 }
 
 function statusTone(status: PurchaseOrderStatus) {

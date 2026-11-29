@@ -297,9 +297,9 @@ useRealtimeRefresh(async () => { items.value = (await fetchMyReservations()).dat
 .reservation-details dd { margin: 0; color: var(--color-charcoal-black); font-size: 15px; }
 .reservation-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 20px; }
 .panel-action, .panel-primary, .panel-danger { min-height: 42px; padding: 10px 18px; border-radius: var(--radius-full); font: inherit; font-size: 14px; font-weight: 700; cursor: pointer; }
-.panel-action { border: 1px solid var(--color-gray-300); background: var(--color-white); color: var(--color-charcoal-black); }
+.panel-action { border: 1px solid var(--color-gray-300); background: var(--color-surface); color: var(--color-charcoal-black); }
 .panel-primary { display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--color-chili-red); background: var(--color-chili-red); color: var(--color-white); text-decoration: none; }
-.panel-danger { border: 1px solid #b91c1c; background: var(--color-white); color: #b91c1c; }
+.panel-danger { border: 1px solid #b91c1c; background: var(--color-surface); color: #b91c1c; }
 .panel-action:hover:not(:disabled) { background: var(--color-gray-50); }
 .panel-primary:hover:not(:disabled) { box-shadow: var(--shadow-sm); }
 .panel-danger:hover:not(:disabled) { background: #b91c1c; color: var(--color-white); }
@@ -318,7 +318,7 @@ button:disabled { cursor: not-allowed; opacity: .6; }
 .edit-grid .edit-field { margin-top: 0; }
 .edit-field label, .location-options legend { color: var(--color-charcoal-black); font-size: 14px; font-weight: 700; }
 .edit-field label span { color: var(--color-gray-500); font-weight: 500; }
-.edit-field input, .edit-field textarea { box-sizing: border-box; width: 100%; padding: 12px 14px; border: 1px solid var(--color-gray-300); border-radius: var(--radius-md); background: var(--color-white); color: var(--color-charcoal-black); font: inherit; }
+.edit-field input, .edit-field textarea { box-sizing: border-box; width: 100%; padding: 12px 14px; border: 1px solid var(--color-gray-300); border-radius: var(--radius-md); background: var(--color-surface); color: var(--color-charcoal-black); font: inherit; }
 .edit-field [aria-invalid="true"] { border-color: #b91c1c; }
 .field-error { margin: 0; color: #991b1b; font-size: 13px; line-height: 1.5; }
 .location-options { display: flex; flex-wrap: wrap; gap: 10px 20px; margin: 18px 0 0; padding: 0; border: 0; }

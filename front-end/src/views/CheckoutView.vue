@@ -47,6 +47,7 @@ const location = ref<{ latitude: number; longitude: number } | null>(null)
 const points = ref(0)
 const checkoutConfig = ref<{ restaurant_address: string; latitude: number; longitude: number } | null>(null)
 const quote = ref<{ shipping_fee: number; distance_km: number; discount: number; total: number; max_points: number; balance: number; combo_discount?: number; voucher?: VoucherPreview | null; voucher_error?: string | null } | null>(null)
+const otherDiscount = computed(() => Math.max(0, (quote.value?.discount ?? 0) - (quote.value?.combo_discount ?? 0)))
 const quoteLoading = ref(false)
 const quoteError = ref('')
 const route = useRoute()
@@ -57,10 +58,15 @@ const voucherCode = computed(() => {
     const raw = route.query.voucher
     return typeof raw === 'string' ? raw.trim().toUpperCase() || null : null
 })
+const checkoutIds = computed(() => {
+    const raw = route.query.items
+    if (typeof raw !== 'string') return cart.value?.items.map(item => item.id) ?? []
+    return raw.split(',').map(Number).filter(Number.isSafeInteger)
+})
 let quoteRevision = 0
 let quoteTimer: ReturnType<typeof setTimeout> | undefined
 const money = (value: number) => `${value.toLocaleString('vi-VN')}đ`
-watch([isCheckoutStep, orderType, location, points, () => cart.value?.version, voucherCode], () => {
+watch([isCheckoutStep, orderType, location, points, () => cart.value?.version, voucherCode, checkoutIds], () => {
     const revision = ++quoteRevision
     clearTimeout(quoteTimer)
     quote.value = null
@@ -74,6 +80,7 @@ watch([isCheckoutStep, orderType, location, points, () => cart.value?.version, v
                 order_type: orderType.value, points_redeemed: points.value,
                 delivery_latitude: location.value?.latitude, delivery_longitude: location.value?.longitude,
                 voucher_code: voucherCode.value,
+                selected_item_ids: checkoutIds.value,
             })
             if (revision === quoteRevision) quote.value = data
         } catch (e) {
@@ -109,10 +116,45 @@ const phoneOk = computed(() => /^(0[0-9]{9}|\+84[0-9]{9})$/.test(recipientPhone.
 const addressOk = computed(() => deliveryAddress.value.trim().length >= 10)
 const recipientOk = computed(() => recipientName.value.trim().length > 0)
 const isEmpty = computed(() => !cart.value || cart.value.items.length === 0)
-const subtotalFormatted = computed(() => cart.value?.subtotal_formatted ?? '0 đ')
+const selectedIds = ref<number[]>([])
+const selectionInitialized = ref(false)
+watch(() => cart.value?.items, items => {
+    if (!items) return
+    const available = items.map(item => item.id)
+    selectedIds.value = selectionInitialized.value
+        ? selectedIds.value.filter(id => available.includes(id))
+        : available
+    selectionInitialized.value = true
+}, { immediate: true })
+const groups = computed(() => {
+    const items = cart.value?.items ?? []
+    const used = new Set<number>()
+    const result: { key: string; items: CartItem[]; combo?: NonNullable<typeof cart.value>['combo_lines'][number] }[] = []
+    for (const combo of cart.value?.combo_lines ?? []) {
+        const pair = items.filter(item => [combo.menu_item_id, combo.suggested_item_id].includes(item.menu_item_id) && !used.has(item.id))
+        if (!pair.some(item => item.menu_item_id === combo.menu_item_id) || !pair.some(item => item.menu_item_id === combo.suggested_item_id)) continue
+        pair.forEach(item => used.add(item.id))
+        result.push({ key: `combo-${combo.suggestion_id}`, items: pair, combo })
+    }
+    for (const item of items) if (!used.has(item.id)) result.push({ key: `item-${item.id}`, items: [item] })
+    return result
+})
+const selectedItems = computed(() => cart.value?.items.filter(item => (isCartStep.value ? selectedIds.value : checkoutIds.value).includes(item.id)) ?? [])
+const selectedSubtotal = computed(() => selectedItems.value.reduce((sum, item) => sum + item.subtotal, 0))
+const subtotalFormatted = computed(() => money(selectedSubtotal.value))
+const selectedQuantity = computed(() => selectedItems.value.reduce((sum, item) => sum + item.quantity, 0))
+function toggleGroup(ids: number[], checked: boolean) {
+    selectedIds.value = checked
+        ? [...new Set([...selectedIds.value, ...ids])]
+        : selectedIds.value.filter(id => !ids.includes(id))
+}
+function goToCheckout() {
+    if (!selectedIds.value.length) return
+    void router.push({ name: 'checkout', query: { ...route.query, items: selectedIds.value.join(',') } })
+}
 
 const canCheckout = computed(() => {
-    if (isEmpty.value) return false
+    if (isEmpty.value || !checkoutIds.value.length) return false
     if (!quote.value || quoteLoading.value || quote.value.voucher_error) return false
     if (orderType.value === 'ONLINE') {
         return recipientOk.value && phoneOk.value && addressOk.value
@@ -222,6 +264,11 @@ async function handleRemoveItem(item: CartItem) {
     await cartStore.removeItem(item.id)
 }
 
+async function handleRemoveCombo(items: CartItem[]) {
+    if (!await appDialog.confirm({ title: 'Xóa combo khỏi giỏ?', message: 'Cả món và nước trong combo sẽ được xóa cùng nhau.', confirmLabel: 'Xóa combo', tone: 'danger' })) return
+    await cartStore.removeCombo(items.map(item => item.id))
+}
+
 async function handleModalSubmit(payload: {
     menu_item_id: number
     quantity: number
@@ -268,6 +315,7 @@ async function handleSubmitOrder() {
         recipient_phone: recipientPhone.value.trim(),
         note: note.value.trim() || undefined,
         voucher_code: voucherCode.value,
+        selected_item_ids: checkoutIds.value,
     }
     if (orderType.value === 'ONLINE') {
         payload.delivery_address = deliveryAddress.value.trim()
@@ -353,7 +401,7 @@ function continueShopping() {
                 <!-- ===== Danh sách món ===== -->
                 <section v-if="isCartStep" class="cart-items">
                     <header class="cart-header">
-                        <h2>Món đã chọn ({{ cart?.total_items ?? 0 }})</h2>
+                        <h2>Giỏ hàng ({{ cart?.total_items ?? 0 }})</h2>
                         <button
                             type="button"
                             class="btn-clear"
@@ -365,11 +413,17 @@ function continueShopping() {
                     </header>
 
                     <div class="items-list">
-                        <article
-                            v-for="item in cart?.items"
-                            :key="item.id"
-                            class="cart-item"
-                        >
+                        <div v-for="group in groups" :key="group.key" class="cart-group">
+                            <label class="cart-group-select">
+                                <input type="checkbox" :checked="group.items.every(item => selectedIds.includes(item.id))"
+                                    :disabled="!!cartStore.pendingCheckout"
+                                    @change="toggleGroup(group.items.map(item => item.id), ($event.target as HTMLInputElement).checked)" />
+                                <span v-if="group.combo"><strong>Combo: {{ group.combo.title }}</strong> · x{{ group.combo.quantity }} · {{ money(group.combo.combo_price * group.combo.quantity) }}</span>
+                                <span v-else>Chọn mua món này</span>
+                            </label>
+                            <p v-if="group.combo" class="combo-hint">Món và nước đi cùng combo; không thể đổi số lượng riêng biệt.</p>
+                            <button v-if="group.combo" type="button" class="btn-clear combo-remove" :disabled="!cartStore.canMutate" @click="handleRemoveCombo(group.items)">Xóa combo</button>
+                        <article v-for="item in group.items" :key="item.id" class="cart-item">
                             <img
                                 :src="imageUrl(itemImageUrl(item))"
                                 :alt="item.menu_item.name"
@@ -413,7 +467,7 @@ function continueShopping() {
                                 </div>
                             </div>
 
-                            <div class="item-actions">
+                            <div v-if="!group.combo" class="item-actions">
                                 <button
                                     type="button"
                                     class="btn-icon"
@@ -436,19 +490,21 @@ function continueShopping() {
                                 </button>
                             </div>
                         </article>
+                        </div>
 
                     </div>
+                    <p class="cart-selection-summary" aria-live="polite">Đã chọn {{ selectedIds.length }} món để đặt. Các món không chọn vẫn ở trong giỏ.</p>
                     <footer class="cart-actions">
                         <button type="button" class="btn-continue" @click="continueShopping">Tiếp tục chọn món</button>
                         <button v-if="!cartStore.pendingCheckout" type="button" class="btn btn-primary"
-                            :disabled="cartStore.isLoading" @click="router.push({ name: 'checkout', query: route.query })">Đặt món</button>
+                            :disabled="cartStore.isLoading || !selectedIds.length" @click="goToCheckout">Đặt {{ selectedIds.length }} món đã chọn</button>
                     </footer>
                 </section>
 
                 <section v-else-if="isVoucherStep" class="cart-summary" aria-label="Mã giảm giá">
                     <VoucherInput
                         :model-value="voucherCode"
-                        :subtotal="cart?.subtotal ?? 0"
+                        :subtotal="selectedSubtotal"
                         :disabled="submitting || !!cartStore.pendingCheckout"
                         @applied="onVoucherApplied"
                         @cleared="onVoucherCleared"
@@ -617,7 +673,7 @@ function continueShopping() {
                         <section class="order-review" aria-labelledby="order-review-heading">
                             <h2 id="order-review-heading">Món trong đơn</h2>
                             <ul>
-                                <li v-for="item in cart?.items" :key="item.id" class="order-review-item">
+                                <li v-for="item in cart?.items.filter(item => checkoutIds.includes(item.id))" :key="item.id" class="order-review-item">
                                     <img v-if="item.menu_item.image_url" :src="imageUrl(item.menu_item.image_url)" alt="" loading="lazy" />
                                     <div>
                                         <strong>{{ item.menu_item.name }}</strong>
@@ -637,17 +693,17 @@ function continueShopping() {
                                 <span>Tiết kiệm combo</span>
                                 <span class="discount-amount">−{{ money(quote.combo_discount) }}</span>
                             </div>
-                            <div v-if="quote && quote.discount > 0" class="total-row voucher-row">
+                            <div v-if="quote && otherDiscount > 0" class="total-row voucher-row">
                                 <span>
                                     <span v-if="quote.voucher">Voucher <strong>{{ quote.voucher.code }}</strong></span>
                                     <span v-else>Giảm giá</span>
                                     <span v-if="quote.voucher && points > 0"> + điểm</span>
                                 </span>
-                                <span class="discount-amount">−{{ quote ? money(quote.discount) : '—' }}</span>
+                                <span class="discount-amount">−{{ money(otherDiscount) }}</span>
                             </div>
                             <div class="total-row"><span>Phí ship<span v-if="quote && orderType === 'ONLINE'"> ({{ quote.distance_km }} km)</span></span><span>{{ quote ? money(quote.shipping_fee) : 'Chờ vị trí' }}</span></div>
                             <div class="total-row">
-                                <span>Tổng cộng ({{ cart?.total_quantity ?? 0 }} món)</span>
+                                <span>Tổng cộng ({{ selectedQuantity }} món)</span>
                                 <span class="total-amount">{{ quote ? money(quote.total) : '—' }}</span>
                             </div>
                         </div>
@@ -683,6 +739,13 @@ function continueShopping() {
 </template>
 
 <style scoped>
+.cart-group { border: 1px solid var(--color-gray-200); border-radius: 18px; padding: 12px; margin-bottom: 16px; }
+.cart-group-select { display: flex; align-items: center; gap: 10px; font-weight: 600; cursor: pointer; padding: 4px 8px 12px; color: var(--color-text); }
+.cart-group-select input { width: 20px; height: 20px; accent-color: var(--color-chili-red); }
+.combo-hint { margin: 0 8px 12px; color: var(--color-gray-500); font-size: 14px; }
+.combo-remove { margin: 0 8px 12px; }
+.cart-group .cart-item { margin-bottom: 8px; }
+.cart-selection-summary { color: var(--color-text); margin: 16px 0 0; }
 .back-to-cart { display: inline-block; margin-top: 8px; color: var(--color-chili-red); font-weight: 700; }
 .checkout-page a.btn { text-decoration: none; }
 .btn-vouchers { border: 1px solid var(--color-chili-red); color: var(--color-chili-red); min-height: 44px; }
@@ -707,7 +770,8 @@ function continueShopping() {
 }
 .checkout-page {
     min-height: 100vh;
-    background: var(--color-gray-50);
+    background: var(--color-background);
+    color: var(--color-text);
     padding: var(--navbar-height) 20px 80px;
 }
 @media (max-width: 768px) {
@@ -741,7 +805,7 @@ function continueShopping() {
 
 /* ===== State boxes ===== */
 .state-box {
-    background: var(--color-white);
+    background: var(--color-surface);
     border-radius: var(--radius-2xl);
     padding: 80px 20px;
     text-align: center;
@@ -788,7 +852,7 @@ function continueShopping() {
 
 /* ===== Cart Items ===== */
 .cart-items {
-    background: var(--color-white);
+    background: var(--color-surface);
     border-radius: var(--radius-2xl);
     padding: 32px;
     box-shadow: var(--shadow-sm);
@@ -843,7 +907,7 @@ function continueShopping() {
     padding: 20px;
     border: 1px solid var(--color-gray-200);
     border-radius: var(--radius-xl);
-    background: var(--color-white);
+    background: var(--color-surface);
     transition: all 0.2s;
 }
 
@@ -936,7 +1000,7 @@ function continueShopping() {
 }
 
 .btn-icon {
-    background: var(--color-white);
+    background: var(--color-surface);
     border: 1px solid var(--color-gray-200);
     border-radius: var(--radius-full);
     width: 36px;
@@ -977,7 +1041,7 @@ function continueShopping() {
 
 /* ===== Summary ===== */
 .cart-summary {
-    background: var(--color-white);
+    background: var(--color-surface);
     border-radius: var(--radius-2xl);
     padding: 32px;
     box-shadow: var(--shadow-sm);
@@ -1016,7 +1080,7 @@ function continueShopping() {
     align-items: flex-start;
     gap: 16px;
     padding: 16px;
-    background: var(--color-white);
+    background: var(--color-surface);
     border: 1px solid var(--color-gray-200);
     border-radius: var(--radius-xl);
     cursor: pointer;
@@ -1049,7 +1113,7 @@ function continueShopping() {
     content: '';
     position: absolute;
     inset: 4px;
-    background: var(--color-white);
+    background: var(--color-surface);
     border-radius: 50%;
     transition: background-color var(--dur-fast) var(--ease-out);
 }
@@ -1091,7 +1155,7 @@ function continueShopping() {
     font-family: inherit;
     resize: vertical;
     min-height: 100px;
-    background: var(--color-white);
+    background: var(--color-surface);
     color: var(--color-charcoal-black);
     transition: all 0.2s;
 }
@@ -1122,7 +1186,7 @@ function continueShopping() {
     cursor: pointer;
     transition: border-color var(--dur-fast) var(--ease-out),
                 background-color var(--dur-fast) var(--ease-out);
-    background: var(--color-white);
+    background: var(--color-surface);
 }
 .payment-option:hover {
     border-color: var(--color-gray-300);
@@ -1160,7 +1224,7 @@ function continueShopping() {
     border-radius: var(--radius-lg);
     font: inherit;
     font-size: 14px;
-    background: var(--color-white);
+    background: var(--color-surface);
     color: var(--color-charcoal-black);
     transition: border-color var(--dur-fast) var(--ease-out),
                 box-shadow var(--dur-fast) var(--ease-out);

@@ -44,7 +44,7 @@ const socialImages = computed(() => [
 <style scoped>
 .social-section {
     padding: 100px 0 0;
-    background-color: var(--color-white);
+    background-color: var(--color-surface);
 }
 
 .section-title {

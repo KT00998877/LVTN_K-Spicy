@@ -217,7 +217,7 @@ function getCategoryIcon(slug: string): string {
 /* ===== MOBILE STICKY HEADER ===== */
 .mobile-sticky-header {
     display: none;
-    background: var(--color-white);
+    background: var(--color-surface);
     border-bottom: 1px solid var(--color-gray-200);
     position: sticky;
     top: var(--navbar-height-mobile);
@@ -370,7 +370,7 @@ function getCategoryIcon(slug: string): string {
 .size-chip {
     flex: 1;
     padding: 9px 12px;
-    background: var(--color-white);
+    background: var(--color-surface);
     border: 1.5px solid var(--color-gray-200);
     border-radius: var(--radius-md);
     font-size: 13px;
@@ -423,7 +423,7 @@ function getCategoryIcon(slug: string): string {
     padding: 0 9px;
     border: 1px solid var(--color-gray-200);
     border-radius: var(--radius-md);
-    background: var(--color-white);
+    background: var(--color-surface);
     color: var(--color-gray-500);
     transition: border-color var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out);
 }
@@ -509,7 +509,7 @@ function getCategoryIcon(slug: string): string {
 
 /* ===== DESKTOP SIDEBAR ===== */
 .menu-sidebar {
-    background: var(--color-white);
+    background: var(--color-surface);
     border: 1px solid var(--color-gray-200);
     border-radius: var(--radius-lg);
     position: sticky;

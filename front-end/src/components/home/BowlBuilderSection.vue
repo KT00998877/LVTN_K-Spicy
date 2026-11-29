@@ -142,7 +142,7 @@ function go(to: string) {
 
 .step {
     position: relative;
-    background: var(--color-white);
+    background: var(--color-surface);
     border: 1px solid var(--color-gray-200);
     border-radius: var(--radius-lg);
     padding: var(--space-7);

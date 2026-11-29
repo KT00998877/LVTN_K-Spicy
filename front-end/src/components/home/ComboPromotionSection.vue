@@ -44,7 +44,9 @@ function onImgError() { imgFailed.value = true }
 // =========================================================
 // CTA — single primary, routes to existing /thuc-don (no fake route)
 // =========================================================
-const ctaHref = computed(() => `/thuc-don?search=${encodeURIComponent(campaign.value?.menu_item_name ?? '')}`)
+const ctaHref = computed(() => campaign.value
+    ? `/thuc-don/${encodeURIComponent(campaign.value.menu_item_slug)}?combo=${campaign.value.id}`
+    : '/thuc-don')
 </script>
 
 <template>

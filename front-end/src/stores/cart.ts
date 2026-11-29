@@ -179,6 +179,9 @@ export const useCartStore = defineStore('cart', {
                 if (current()) this.loadingItem = false
             }
         },
+        async removeCombo(itemIds: number[]): Promise<void> {
+            await this.mutate(() => cartApi.removeComboFromCart(itemIds))
+        },
         async clearCart(): Promise<void> {
             await this.mutate(() => cartApi.clearCart())
         },
@@ -205,6 +208,7 @@ export const useCartStore = defineStore('cart', {
                 this.clearPendingCheckout()
                 this.cart = null
                 useOrderStore().resetList()
+                await this.fetchCart(true)
                 return result
             } catch (err) {
                 if (!current()) return null

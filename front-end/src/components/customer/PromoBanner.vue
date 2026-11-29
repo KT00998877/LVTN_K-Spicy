@@ -20,14 +20,16 @@ const loading = ref(true)
 const activeIndex = ref(0)
 const copyState = ref<Record<number, 'idle' | 'copied' | 'failed'>>({})
 const claimState = ref<Record<number, 'idle' | 'loading' | 'claimed'>>({})
-const claimError = ref('')
+const claimErrors = ref<Record<number, string>>({})
 
 const active = computed<FeaturedPromotion | null>(() => promos.value[activeIndex.value] ?? null)
 
 async function refreshPromos() {
     try {
-        promos.value = await fetchFeaturedPromotions()
-        if (activeIndex.value >= promos.value.length) activeIndex.value = 0
+        const updatedPromos = await fetchFeaturedPromotions()
+        const activeId = active.value?.id
+        promos.value = updatedPromos
+        activeIndex.value = Math.max(0, updatedPromos.findIndex(promo => promo.id === activeId))
     } catch {
         // Giữ banner đang hiển thị khi lần làm mới tạm thời thất bại.
     } finally {
@@ -38,15 +40,20 @@ async function refreshPromos() {
 onMounted(refreshPromos)
 useRealtimeRefresh(refreshPromos, () => !loading.value, 10000)
 
-async function copyCode(code: string, index: number) {
+function changePromo(direction: -1 | 1) {
+    const count = promos.value.length
+    activeIndex.value = (activeIndex.value + direction + count) % count
+}
+
+async function copyCode(code: string, promoId: number) {
     try {
         await navigator.clipboard.writeText(code)
-        copyState.value = { ...copyState.value, [index]: 'copied' }
+        copyState.value = { ...copyState.value, [promoId]: 'copied' }
     } catch {
-        copyState.value = { ...copyState.value, [index]: 'failed' }
+        copyState.value = { ...copyState.value, [promoId]: 'failed' }
     }
     setTimeout(() => {
-        copyState.value = { ...copyState.value, [index]: 'idle' }
+        copyState.value = { ...copyState.value, [promoId]: 'idle' }
     }, 2200)
 }
 
@@ -57,17 +64,18 @@ async function claim(promo: FeaturedPromotion): Promise<void> {
     }
     if (claimState.value[promo.id] === 'loading') return
 
-    claimError.value = ''
+    claimErrors.value = { ...claimErrors.value, [promo.id]: '' }
     claimState.value = { ...claimState.value, [promo.id]: 'loading' }
     try {
         const claimed = await claimPromotion(promo.id)
         claimState.value = { ...claimState.value, [promo.id]: 'claimed' }
-        await copyCode(claimed.voucher_code, activeIndex.value)
+        await copyCode(claimed.voucher_code, promo.id)
     } catch (error) {
         claimState.value = { ...claimState.value, [promo.id]: 'idle' }
-        claimError.value = axios.isAxiosError(error)
+        const message = axios.isAxiosError(error)
             ? error.response?.data?.errors?.promotion?.[0] ?? error.response?.data?.message ?? 'Không thể nhận ưu đãi.'
             : 'Không thể nhận ưu đãi.'
+        claimErrors.value = { ...claimErrors.value, [promo.id]: message }
     }
 }
 </script>
@@ -102,29 +110,32 @@ async function claim(promo: FeaturedPromotion): Promise<void> {
                     class="promo-copy"
                     type="button"
                     :aria-label="`Sao chép mã ${active.voucher_code}`"
-                    @click="copyCode(active.voucher_code, activeIndex)"
+                    @click="copyCode(active.voucher_code, active.id)"
                 >
-                    {{ copyState[activeIndex] === 'copied' ? 'Đã sao chép' : copyState[activeIndex] === 'failed' ? 'Thử lại' : 'Sao chép mã' }}
+                    {{ copyState[active.id] === 'copied' ? 'Đã sao chép' : copyState[active.id] === 'failed' ? 'Thử lại' : 'Sao chép mã' }}
                 </button>
             </div>
 
-            <button class="promo-cta" type="button" :disabled="claimState[active.id] === 'loading'" @click="claim(active)">
-                {{ claimState[active.id] === 'loading' ? 'Đang nhận…' : claimState[active.id] === 'claimed' ? 'Đã nhận mã' : active.cta_text || 'Nhận ưu đãi' }}
-            </button>
-            <p v-if="claimError" class="promo-error" role="alert">{{ claimError }}</p>
-        </div>
-
-        <div v-if="promos.length > 1" class="promo-dots" role="tablist" aria-label="Chuyển ưu đãi">
-            <button
-                v-for="(promo, index) in promos"
-                :key="promo.id"
-                type="button"
-                role="tab"
-                :aria-selected="index === activeIndex"
-                :class="{ active: index === activeIndex }"
-                :aria-label="`Ưu đãi ${index + 1}: ${promo.name}`"
-                @click="activeIndex = index"
-            />
+            <div class="promo-actions">
+                <button class="promo-cta" type="button" :disabled="claimState[active.id] === 'loading'" @click="claim(active)">
+                    {{ claimState[active.id] === 'loading' ? 'Đang nhận…' : claimState[active.id] === 'claimed' ? 'Đã nhận mã' : active.cta_text || 'Nhận ưu đãi' }}
+                </button>
+                <div v-if="promos.length > 1" class="promo-navigation" role="group" aria-label="Chuyển ưu đãi">
+                    <button type="button" aria-label="Ưu đãi trước" @click="changePromo(-1)">
+                        <span class="promo-chevron promo-chevron--previous" aria-hidden="true" />
+                        Trước
+                    </button>
+                    <span class="promo-position" role="status" aria-atomic="true">
+                        <span aria-hidden="true">{{ activeIndex + 1 }}/{{ promos.length }}</span>
+                        <span class="promo-sr-only">Ưu đãi {{ activeIndex + 1 }} trên {{ promos.length }}. {{ active.name }}</span>
+                    </span>
+                    <button type="button" aria-label="Ưu đãi tiếp theo" @click="changePromo(1)">
+                        Tiếp
+                        <span class="promo-chevron" aria-hidden="true" />
+                    </button>
+                </div>
+            </div>
+            <p v-if="claimErrors[active.id]" class="promo-error" role="alert">{{ claimErrors[active.id] }}</p>
         </div>
     </section>
 </template>
@@ -259,10 +270,16 @@ async function claim(promo: FeaturedPromotion): Promise<void> {
 }
 .promo-copy:hover { filter: brightness(0.95); }
 
-.promo-cta {
-    align-self: flex-start;
-    min-height: 42px;
+.promo-actions {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px 12px;
     margin-top: 2px;
+}
+
+.promo-cta {
+    min-height: 42px;
     padding: 10px 20px;
     border: 0;
     border-radius: 10px;
@@ -276,26 +293,64 @@ async function claim(promo: FeaturedPromotion): Promise<void> {
 .promo-cta:disabled { cursor: not-allowed; opacity: .65; }
 .promo-error { margin: 0; color: #fff; font-size: 13px; font-weight: 700; }
 
-.promo-dots {
-    position: absolute;
-    right: 14px;
-    bottom: 12px;
-    display: flex;
-    gap: 6px;
+.promo-navigation {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    margin-inline-start: auto;
+    padding: 2px;
+    border-radius: 12px;
+    background: #fff5ee;
+    color: var(--color-brand-ink, #861923);
 }
-.promo-dots button {
-    width: 8px;
-    height: 8px;
-    padding: 0;
+.promo-navigation button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    min-width: 44px;
+    min-height: 44px;
+    padding: 0 10px;
     border: 0;
-    border-radius: 50%;
-    background: rgba(255, 255, 255, 0.45);
+    border-radius: 10px;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    font-size: 0.875rem;
+    font-weight: 700;
     cursor: pointer;
-    transition: width 0.2s ease, background 0.2s ease;
 }
-.promo-dots button.active { width: 20px; border-radius: 4px; background: #fff; }
+.promo-navigation button:hover { background: #f2ddd8; }
+.promo-position {
+    font-size: 0.875rem;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+.promo-chevron {
+    width: 7px;
+    height: 7px;
+    border: solid currentColor;
+    border-width: 2px 2px 0 0;
+    transform: rotate(45deg);
+}
+.promo-chevron--previous { transform: rotate(-135deg); }
+.promo-sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+}
 
 button:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+.promo-navigation button:focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }
+
+@media (prefers-reduced-motion: reduce) {
+    .promo-banner--skeleton { animation: none; }
+}
 
 @media (max-width: 560px) {
     .promo-banner { grid-template-columns: 1fr; }

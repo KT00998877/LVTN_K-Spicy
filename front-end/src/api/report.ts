@@ -9,14 +9,28 @@ export async function downloadReport(
     params: ReportExportParams,
     filename?: string,
 ): Promise<{ filename: string; size: number }> {
-    let blob: Blob
+    const blob = await readDownload(() => apiClient.get<Blob>('/staff/reports/export', {
+        params,
+        responseType: 'blob',
+        headers: { Accept: params.format === 'pdf' ? 'application/pdf' : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' },
+    }))
+    const finalName = filename ?? makeFilename(params)
+    triggerDownload(blob, finalName)
+    return { filename: finalName, size: blob.size }
+}
+
+export async function downloadInvoice(orderId: number, code: string, format: ReportFormat): Promise<void> {
+    const blob = await readDownload(() => apiClient.post<Blob>(
+        '/staff/invoices/export-order/' + orderId,
+        { format },
+        { responseType: 'blob' },
+    ))
+    triggerDownload(blob, `Hoa-don-${code.replace(/[^A-Za-z0-9_-]+/g, '-')}.${format}`)
+}
+
+async function readDownload(request: () => Promise<{ data: Blob }>): Promise<Blob> {
     try {
-        const response = await apiClient.get<Blob>('/staff/reports/export', {
-            params,
-            responseType: 'blob',
-            headers: { Accept: params.format === 'pdf' ? 'application/pdf' : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' },
-        })
-        blob = response.data
+        return (await request()).data
     } catch (error: any) {
         const data = error?.response?.data
         if (data instanceof Blob && data.type.includes('json')) {
@@ -25,9 +39,6 @@ export async function downloadReport(
         }
         throw error
     }
-    const finalName = filename ?? makeFilename(params)
-    triggerDownload(blob, finalName)
-    return { filename: finalName, size: blob.size }
 }
 
 function triggerDownload(blob: Blob, filename: string) {

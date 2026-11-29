@@ -425,7 +425,7 @@ onBeforeUnmount(() => {
    ========================================================= */
 
 .stage {
-    background: var(--color-charcoal);
+    background: #241516;
     color: var(--color-text-inverse);
     padding-block: var(--space-editorial-xl);
     position: relative;
@@ -650,7 +650,7 @@ onBeforeUnmount(() => {
     font-family: var(--font-ui);
     font-size: clamp(28px, 3vw, 36px);
     font-weight: var(--weight-black);
-    color: var(--color-cream);
+    color: #fff;
     letter-spacing: -0.02em;
     font-variant-numeric: tabular-nums;
 }
@@ -669,12 +669,12 @@ onBeforeUnmount(() => {
     gap: var(--space-3);
     margin-top: var(--space-3);
 }
-.stage-cta-secondary :deep(.ui-btn) {
-    color: var(--color-cream);
+.stage-cta-secondary.ui-btn {
+    color: #fff;
     border-color: rgba(255, 255, 255, 0.4);
 }
-.stage-cta-secondary :deep(.ui-btn:hover) {
-    border-color: var(--color-cream);
+.stage-cta-secondary.ui-btn:hover {
+    border-color: #fff;
     background: rgba(255, 255, 255, 0.06);
 }
 
@@ -695,7 +695,7 @@ onBeforeUnmount(() => {
     letter-spacing: 0.04em;
 }
 .stage-index-sep {
-    color: rgba(255, 255, 255, 0.35);
+    color: rgba(255, 255, 255, 0.7);
     margin: 0 4px;
 }
 
@@ -712,7 +712,7 @@ onBeforeUnmount(() => {
     background: transparent;
     border: 1.5px solid rgba(255, 255, 255, 0.30);
     border-radius: 50%;
-    color: var(--color-cream);
+    color: #fff;
     cursor: pointer;
     transition:
         background-color var(--dur-fast) var(--ease-out),
@@ -720,12 +720,12 @@ onBeforeUnmount(() => {
         color var(--dur-fast) var(--ease-out);
 }
 .stage-arrow:hover:not(:disabled) {
-    background: var(--color-cream);
-    color: var(--color-charcoal);
-    border-color: var(--color-cream);
+    background: #fff;
+    color: #241516;
+    border-color: #fff;
 }
 .stage-arrow:focus-visible {
-    outline: 2px solid var(--color-cream);
+    outline: 2px solid #fff;
     outline-offset: 4px;
 }
 .stage-arrow:disabled {
@@ -753,7 +753,7 @@ onBeforeUnmount(() => {
     background: rgba(255, 255, 255, 0.35);
 }
 .stage-pager-dot.is-active {
-    background: var(--color-cream);
+    background: #fff;
 }
 
 /* ===== Footer CTA ===== */

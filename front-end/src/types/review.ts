@@ -24,6 +24,8 @@ export interface Review {
     rating: number
     comment: string | null
     is_hidden: boolean
+    manager_reply?: string | null
+    manager_replied_at?: string | null
     created_at: string | null
     updated_at: string | null
     photos: ReviewPhoto[]

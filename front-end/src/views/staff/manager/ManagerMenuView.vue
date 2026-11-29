@@ -217,7 +217,8 @@ useRealtimeRefresh(() => dashboardStore.fetchAll(true), () => !dashboardStore.lo
     border: 1px solid #d1d5db;
     border-radius: 8px;
     font-size: 13px;
-    background: #fff;
+    background: var(--color-surface);
+    color: var(--color-text);
     font-family: inherit;
 }
 
@@ -230,7 +231,8 @@ useRealtimeRefresh(() => dashboardStore.fetchAll(true), () => !dashboardStore.lo
 }
 
 .menu-card {
-    background: #fff;
+    background: var(--color-surface);
+    color: var(--color-text);
     border-radius: 12px;
     overflow: hidden;
     box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05);
@@ -351,7 +353,8 @@ useRealtimeRefresh(() => dashboardStore.fetchAll(true), () => !dashboardStore.lo
 }
 
 .modal-dialog {
-    background: #fff;
+    background: var(--color-surface);
+    color: var(--color-text);
     border-radius: 14px;
     width: 100%;
     max-width: 480px;

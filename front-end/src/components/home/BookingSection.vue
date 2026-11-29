@@ -63,7 +63,7 @@ const bgImage = computed(() => imageUrl('/storage/brand/restaurant.jpg'))
 }
 
 .booking-card {
-    background: var(--color-white);
+    background: var(--color-surface);
     padding: 48px;
     border-radius: var(--radius-2xl);
     width: 100%;
@@ -118,7 +118,7 @@ const bgImage = computed(() => imageUrl('/storage/brand/restaurant.jpg'))
     border-radius: var(--radius-lg);
     font-size: 15px;
     color: var(--color-charcoal-black);
-    background-color: var(--color-white);
+    background-color: var(--color-surface);
     font-family: inherit;
     transition: all 0.2s;
 }

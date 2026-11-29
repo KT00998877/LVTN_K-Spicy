@@ -195,7 +195,7 @@ onMounted(load)
 }
 
 .kpi {
-  background: #fff;
+  background: var(--color-surface);
   border: 1px solid var(--color-border);
   border-radius: 12px;
   padding: 18px;
@@ -225,7 +225,7 @@ onMounted(load)
 }
 
 .panel {
-  background: #fff;
+  background: var(--color-surface);
   border: 1px solid var(--color-border);
   border-radius: 12px;
   padding: 20px;

@@ -115,6 +115,10 @@ export interface PurchaseOrder {
   supplier_responded_at: string | null
   shipped_by: number | null
   shipped_at: string | null
+  handover_by: number | null
+  handover_by_name: string | null
+  handover_at: string | null
+  handover_note: string | null
   received_by: number | null
   received_at: string | null
   cancelled_by: number | null
@@ -169,6 +173,8 @@ export const purchaseOrdersApi = {
     api.post<{ data: PurchaseOrder }>(`/staff/manager/purchase-orders/${id}/send`),
   cancel: (id: number) =>
     api.post<{ data: PurchaseOrder }>(`/staff/manager/purchase-orders/${id}/cancel`),
+  confirmHandover: (id: number, note: string) =>
+    api.post<{ data: PurchaseOrder }>(`/staff/manager/purchase-orders/${id}/confirm-handover`, { note }),
   createReceipt: (id: number) =>
     api.post<{ data: PurchaseOrder }>(`/staff/manager/purchase-orders/${id}/receipt`),
   updateReceipt: (id: number, payload: ReceiptPayload) =>

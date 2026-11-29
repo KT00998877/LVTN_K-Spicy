@@ -319,7 +319,7 @@ import { ref } from 'vue'
 .gallery-item {
     position: relative;
     overflow: hidden;
-    background: var(--color-white);
+    background: var(--color-surface);
     border: 1px solid color-mix(in srgb, var(--color-chili-red) 20%, var(--color-white));
     border-radius: var(--radius-md);
     padding: 0;
@@ -410,7 +410,7 @@ import { ref } from 'vue'
     flex: 1;
     width: 100%;
     padding: var(--space-4);
-    background: var(--color-white);
+    background: var(--color-surface);
     display: flex;
     flex-direction: column;
     gap: var(--space-2);

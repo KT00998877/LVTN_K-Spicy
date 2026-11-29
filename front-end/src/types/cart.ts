@@ -83,6 +83,7 @@ export interface ToppingsResponse {
 
 /** ===== Payload gửi BE khi checkout (ONLINE và TAKEAWAY) ===== */
 export interface CheckoutPayload {
+    selected_item_ids?: number[]
     delivery_latitude?: number
     delivery_longitude?: number
     points_redeemed?: number

@@ -31,6 +31,7 @@ import { useRealtimeRefresh } from '@/composables/useRealtimeRefresh'
 import { useNavbarState } from '@/composables/useNavbarState'
 import { useAppDialog } from '@/composables/useAppDialog'
 import CustomerPromoBell from '@/components/customer/CustomerPromoBell.vue'
+import ThemeChoice from '@/components/ThemeChoice.vue'
 
 // --- Stores (logic preserved) ---
 const route = useRoute()
@@ -225,6 +226,7 @@ const showMobileCTA = computed(() => !['menu', 'cart', 'checkout', 'checkout-vou
 
             <!-- RIGHT: actions -->
             <div class="navbar-actions">
+                <ThemeChoice class="nav-theme-choice" />
 
                 <!-- Chuông ưu đãi (Phase 1) — chỉ hiện khi khách đã đăng nhập -->
                 <CustomerPromoBell v-if="isAuthenticated" class="promo-bell-slot" />
@@ -382,6 +384,7 @@ const showMobileCTA = computed(() => !['menu', 'cart', 'checkout', 'checkout-vou
             <div class="mobile-menu-divider" />
 
             <div class="mobile-menu-account">
+                <ThemeChoice class="mobile-theme-choice" />
                 <span class="mobile-menu-account-title">Tài khoản</span>
                 <template v-if="isAuthenticated">
                     <router-link to="/tai-khoan" class="mobile-menu-account-link" @click="closeMobileMenu">
@@ -558,7 +561,7 @@ const showMobileCTA = computed(() => !['menu', 'cart', 'checkout', 'checkout-vou
     color: var(--color-white);
 }
 .navbar--solid .nav-link.is-active { color: var(--color-white); }
-.navbar--solid .nav-link::after { background: var(--color-white); }
+.navbar--solid .nav-link::after { background: var(--color-surface); }
 .navbar--transparent .nav-link:hover,
 .navbar--transparent .nav-link.is-active { color: var(--color-brand-muted-inverse); }
 .navbar--transparent .nav-link::after { background: var(--color-brand-muted-inverse); }
@@ -613,7 +616,7 @@ const showMobileCTA = computed(() => !['menu', 'cart', 'checkout', 'checkout-vou
     background: var(--color-brand-overlay);
 }
 .navbar--solid .cart-badge {
-    background: var(--color-white);
+    background: var(--color-surface);
     color: var(--color-brand-primary);
 }
 .navbar--solid :is(.brand, .nav-link, .icon-btn, .nav-cta):focus-visible {
@@ -930,6 +933,8 @@ const showMobileCTA = computed(() => !['menu', 'cart', 'checkout', 'checkout-vou
 
 /* Tablet/laptop ↔ mobile switch — protect the six primary links from crowding. */
 @media (max-width: 1120px) {
+    .nav-theme-choice { display: none; }
+    .mobile-theme-choice { margin: 0 0 20px; }
     .nav-links {
         display: none;
     }

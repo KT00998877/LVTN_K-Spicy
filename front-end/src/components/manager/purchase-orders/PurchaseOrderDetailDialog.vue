@@ -21,7 +21,7 @@
         <section class="purchase-order-section" aria-labelledby="po-progress-title">
           <div class="purchase-order-section__heading">
             <h3 id="po-progress-title">Tiến trình chứng từ</h3>
-            <span class="purchase-order-status" :class="statusTone(order.status)">{{ statusLabel(order.status) }}</span>
+            <span class="purchase-order-status" :class="statusTone(order.status)">{{ displayStatus }}</span>
           </div>
           <ol class="purchase-order-timeline">
             <li v-for="stage in timeline" :key="stage.status" :class="{ 'is-complete': isStageComplete(stage.status) }">
@@ -32,6 +32,7 @@
           <div v-if="order.status === 'SUPPLIER_REJECTED'" class="purchase-order-error-summary" role="status">
             <strong>Nhà cung cấp đã từ chối:</strong> {{ order.rejection_reason }}
           </div>
+          <p v-if="order.handover_at" class="purchase-order-help">{{ order.handover_by_name || 'Quản lý' }} xác nhận đã nhận hàng lúc {{ formatDateTime(order.handover_at) }}<span v-if="order.handover_note"> · {{ order.handover_note }}</span><span v-if="order.status !== 'RECEIVED'">. Hàng chưa được cộng vào tồn kho.</span></p>
         </section>
 
         <section class="purchase-order-section" aria-labelledby="po-lines-title">
@@ -55,6 +56,16 @@
               </tbody>
             </table>
           </div>
+        </section>
+
+        <section v-if="canConfirmHandover" class="purchase-order-section" aria-labelledby="po-handover-title">
+          <h3 id="po-handover-title">Xác nhận đã nhận hàng</h3>
+          <p class="purchase-order-help">Xác nhận hàng đã đến kho để mở kiểm nhận. Bước này chưa cộng tồn kho.</p>
+          <label class="purchase-order-field" for="po-handover-note">Ghi chú tình trạng giao hàng (nếu có)
+            <textarea id="po-handover-note" v-model.trim="handoverNote" class="purchase-order-input" rows="3" maxlength="1000" :disabled="busy" placeholder="Ví dụ: Thiếu một kiện hoặc bao bì bị hư hỏng"></textarea>
+          </label>
+          <div v-if="handoverError" class="purchase-order-error-summary" role="alert">{{ handoverError }}</div>
+          <button class="purchase-order-button purchase-order-button--primary" type="button" :disabled="busy" @click="confirmHandover">{{ busy ? 'Đang xác nhận…' : 'Xác nhận đã nhận hàng' }}</button>
         </section>
 
         <section v-if="canInspect || order.stock_import" class="purchase-order-section" aria-labelledby="po-receipt-title">
@@ -83,7 +94,7 @@
             <div class="purchase-orders__table-wrap">
               <table class="purchase-orders__table purchase-order-receipt-table">
                 <thead>
-                  <tr><th>Nguyên liệu</th><th class="is-number">Dự kiến</th><th>Thực nhận</th><th>Chấp nhận</th><th>Từ chối / lý do</th><th>Lô / HSD</th><th class="is-number">Thành tiền</th></tr>
+                  <tr><th>Nguyên liệu</th><th class="is-number">Dự kiến</th><th>Thực nhận</th><th>Chấp nhận</th><th>Từ chối / lý do</th><th>Thông tin lô hàng</th><th class="is-number">Thành tiền</th></tr>
                 </thead>
                 <tbody>
                   <tr v-for="line in receiptLines" :key="line.purchase_order_item_id">
@@ -103,10 +114,11 @@
                       <input v-if="rejectedFor(line) > 0" :id="`reason-${line.id}`" v-model.trim="line.rejection_reason" class="purchase-order-input" maxlength="500" :disabled="receiptLocked || busy" />
                     </td>
                     <td>
-                      <label class="purchase-order-muted" :for="`lot-${line.id}`">Mã lô</label>
+                      <label class="purchase-order-muted" :for="`lot-${line.id}`">Mã lô trên bao bì (nếu có)</label>
                       <input :id="`lot-${line.id}`" v-model.trim="line.supplier_lot_code" class="purchase-order-input" maxlength="60" :disabled="receiptLocked || busy" />
-                      <label class="purchase-order-muted" :for="`expiry-${line.id}`">Hạn sử dụng</label>
+                      <label class="purchase-order-muted" :for="`expiry-${line.id}`">HSD trên lô hàng thực nhận</label>
                       <input :id="`expiry-${line.id}`" v-model="line.expiry_date" class="purchase-order-input" type="date" :disabled="receiptLocked || busy" />
+                      <small class="purchase-order-muted">Đối chiếu với nhãn hàng trước khi nhập kho.</small>
                     </td>
                     <td class="is-number">{{ formatMoney(line.accepted_purchase_quantity * line.purchase_unit_price) }}</td>
                   </tr>
@@ -166,10 +178,14 @@ const loadError = ref('')
 const receiptError = ref('')
 const receiptErrorSummary = ref<HTMLElement | null>(null)
 const receiptLines = ref<PurchaseOrderReceiptItem[]>([])
+const handoverNote = ref('')
+const handoverError = ref('')
 
 const timeline = [
   { status: 'DRAFT' as const, label: 'Tạo yêu cầu' },
   { status: 'SENT' as const, label: 'Đã gửi yêu cầu' },
+  { status: 'HANDOVER' as const, label: 'Đã nhận hàng' },
+  { status: 'INSPECTION' as const, label: 'Đang kiểm nhận' },
   { status: 'RECEIVED' as const, label: 'Đã nhập kho' },
 ]
 
@@ -178,11 +194,21 @@ const statusRanks: Partial<Record<PurchaseOrderStatus, number>> = {
   SENT: 1,
   SUPPLIER_ACCEPTED: 2,
   SHIPPED: 3,
-  RECEIVED: 4,
+  RECEIVED: 5,
 }
 
+const canConfirmHandover = computed(() =>
+  order.value && !order.value.handover_at && !order.value.stock_import && ['SENT', 'SUPPLIER_ACCEPTED', 'SHIPPED'].includes(order.value.status),
+)
+const displayStatus = computed(() => {
+  if (!order.value) return ''
+  if (order.value.status === 'RECEIVED') return 'Đã nhập kho'
+  if (order.value.stock_import?.status === 'DRAFT') return 'Đang kiểm nhận'
+  if (order.value.handover_at) return 'Đã nhận hàng, chờ kiểm nhận'
+  return statusLabel(order.value.status)
+})
 const canInspect = computed(() =>
-  order.value?.status === 'SENT' || order.value?.status === 'SUPPLIER_ACCEPTED' || order.value?.status === 'SHIPPED',
+  Boolean(order.value?.handover_at || order.value?.stock_import) && (order.value?.status === 'SENT' || order.value?.status === 'SUPPLIER_ACCEPTED' || order.value?.status === 'SHIPPED'),
 )
 const receiptLocked = computed(() => order.value?.stock_import?.status !== 'DRAFT')
 const receiptTotal = computed(() => receiptLines.value.reduce(
@@ -200,6 +226,8 @@ async function open(selected: PurchaseOrder) {
   syncReceiptLines()
   loadError.value = ''
   receiptError.value = ''
+  handoverError.value = ''
+  handoverNote.value = selected.handover_note ?? ''
   dialog.value?.showModal()
   await reload()
 }
@@ -210,6 +238,7 @@ async function reload() {
   loadError.value = ''
   try {
     order.value = (await purchaseOrdersApi.get(orderId.value)).data.data
+    handoverNote.value = order.value.handover_note ?? ''
     syncReceiptLines()
   } catch (error) {
     loadError.value = purchaseOrderError(error)
@@ -234,6 +263,26 @@ function close() {
 
 function onCancel(event: Event) {
   if (busy.value) event.preventDefault()
+}
+
+async function confirmHandover() {
+  if (!order.value || busy.value) return
+  const confirmed = await appDialog.confirm({
+    title: `Xác nhận đã nhận hàng cho ${order.value.code}?`,
+    message: 'Sau khi xác nhận, bạn có thể mở kiểm nhận. Tồn kho chỉ thay đổi khi xác nhận nhập kho.',
+    confirmLabel: 'Xác nhận đã nhận hàng',
+  })
+  if (!confirmed) return
+  busy.value = true
+  handoverError.value = ''
+  try {
+    order.value = (await purchaseOrdersApi.confirmHandover(order.value.id, handoverNote.value)).data.data
+    emit('updated', order.value)
+  } catch (error) {
+    handoverError.value = purchaseOrderError(error)
+  } finally {
+    busy.value = false
+  }
 }
 
 async function createReceipt() {
@@ -347,24 +396,28 @@ function expectedFor(purchaseOrderItemId: number) {
   return item?.shipped_purchase_quantity ?? item?.supplier_accepted_quantity ?? item?.requested_purchase_quantity ?? 0
 }
 
-function isStageComplete(status: PurchaseOrderStatus) {
+function isStageComplete(status: PurchaseOrderStatus | 'HANDOVER' | 'INSPECTION') {
+  if (status === 'HANDOVER') return Boolean(order.value?.handover_at || order.value?.stock_import)
+  if (status === 'INSPECTION') return Boolean(order.value?.stock_import)
   const currentRank = statusRanks[order.value?.status ?? 'DRAFT']
   const stageRank = statusRanks[status]
   return currentRank !== undefined && stageRank !== undefined && currentRank >= stageRank
 }
 
-function timelineTime(status: PurchaseOrderStatus) {
+function timelineTime(status: PurchaseOrderStatus | 'HANDOVER' | 'INSPECTION') {
   if (!order.value) return 'Chưa thực hiện'
+  if (status === 'INSPECTION') return order.value.stock_import ? `Phiếu ${order.value.stock_import.code}` : 'Chưa thực hiện'
   const value = status === 'DRAFT' ? order.value.created_at
     : status === 'SENT' ? order.value.sent_at
+      : status === 'HANDOVER' ? order.value.handover_at ?? order.value.received_at
       : order.value.received_at
   return value ? formatDateTime(value) : 'Chưa thực hiện'
 }
 
 function statusLabel(status: PurchaseOrderStatus) {
   return ({
-    DRAFT: 'Bản nháp', SENT: 'Đã gửi, chờ kiểm nhận', SUPPLIER_ACCEPTED: 'Đã chấp nhận',
-    SUPPLIER_REJECTED: 'Đã từ chối', SHIPPED: 'Đã giao, chờ kiểm nhận', RECEIVED: 'Đã nhập kho', CANCELLED: 'Đã hủy',
+    DRAFT: 'Bản nháp', SENT: 'Đã gửi, chờ nhận hàng', SUPPLIER_ACCEPTED: 'Đã chấp nhận',
+    SUPPLIER_REJECTED: 'Đã từ chối', SHIPPED: 'Đang giao, chờ nhận hàng', RECEIVED: 'Đã nhập kho', CANCELLED: 'Đã hủy',
   } as Record<PurchaseOrderStatus, string>)[status]
 }
 

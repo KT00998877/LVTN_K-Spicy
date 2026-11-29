@@ -152,7 +152,7 @@ function onSortChange(e: Event) {
     border: 2px solid transparent;
     border-radius: var(--radius-xl);
     font-size: 16px;
-    background: var(--color-white);
+    background: var(--color-surface);
     transition: all 0.25s ease;
     font-family: inherit;
     color: var(--color-charcoal-black);
@@ -162,7 +162,7 @@ function onSortChange(e: Event) {
 .search-input:focus {
     outline: none;
     border-color: var(--color-chili-red);
-    background: var(--color-white);
+    background: var(--color-surface);
     box-shadow: 0 4px 16px rgba(215, 25, 32, 0.12);
 }
 
@@ -226,7 +226,7 @@ function onSortChange(e: Event) {
     font-size: 15px;
     font-weight: 500;
     color: var(--color-charcoal-black);
-    background: var(--color-white);
+    background: var(--color-surface);
     cursor: pointer;
     transition: all 0.25s ease;
     font-family: inherit;

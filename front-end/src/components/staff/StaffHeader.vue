@@ -245,7 +245,7 @@ const vClickOutside = {
     position: absolute;
     top: calc(100% + 8px);
     right: 0;
-    background: var(--color-white);
+    background: var(--color-surface);
     border: 1px solid var(--color-gray-200);
     border-radius: var(--radius-md);
     box-shadow: var(--shadow-lg);

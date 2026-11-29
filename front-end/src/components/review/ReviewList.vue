@@ -156,6 +156,10 @@ function loadPage(p: number) {
                 </div>
 
                 <p v-if="r.comment" class="review-comment">{{ r.comment }}</p>
+                <div v-if="r.manager_reply && !r.is_hidden" class="manager-reply">
+                    <strong>Phản hồi từ nhà hàng</strong>
+                    <p>{{ r.manager_reply }}</p>
+                </div>
 
                 <div v-if="r.photos && r.photos.length > 0" class="review-photos">
                     <a v-for="p in r.photos" :key="p.id" :href="p.url" target="_blank" rel="noopener" class="photo">
@@ -186,6 +190,8 @@ function loadPage(p: number) {
 
 <style scoped>
 .review-list { display: flex; flex-direction: column; gap: 20px; container-type: inline-size; }
+.manager-reply { margin: 12px 0; padding: 12px 16px; border-left: 3px solid var(--color-spicy-red, #c52b1b); background: var(--color-background-alt); color: var(--color-text); border-radius: 6px; }
+.manager-reply p { margin: 6px 0 0; white-space: pre-wrap; }
 
 /* Summary */
 .review-summary {
@@ -269,8 +275,9 @@ function loadPage(p: number) {
 
 .review-item {
     padding: 16px;
-    background: var(--color-white, #fff);
-    border: 1px solid var(--color-gray-100, #f1f1f1);
+    background: var(--color-surface);
+    color: var(--color-text);
+    border: 1px solid var(--color-border);
     border-radius: var(--radius-lg, 12px);
 }
 
@@ -302,7 +309,7 @@ function loadPage(p: number) {
 
 .name {
     font-weight: 700;
-    color: var(--color-charcoal-black, #111);
+    color: var(--color-text);
     font-size: 14px;
 }
 
@@ -311,18 +318,18 @@ function loadPage(p: number) {
     align-items: center;
     gap: 6px;
     font-size: 12px;
-    color: var(--color-gray-500, #6b7280);
+    color: var(--color-text-muted);
     margin-top: 4px;
     flex-wrap: wrap;
 }
 
 .dot { opacity: 0.5; }
-.dish-name { font-weight: 600; color: var(--color-charcoal-black, #111); }
+.dish-name { font-weight: 600; color: var(--color-text); }
 
 .review-comment {
     font-size: 14px;
     line-height: 1.5;
-    color: var(--color-charcoal-black, #111);
+    color: var(--color-text);
     margin: 8px 0;
     white-space: pre-line;
     word-break: break-word;

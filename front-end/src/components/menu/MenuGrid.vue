@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { MenuItemCard } from '@/types/home'
 import MenuCard from './MenuCard.vue'
+import type { MenuSuggestion } from '@/types/menuSuggestion'
 
 defineProps<{
     items: MenuItemCard[]
@@ -12,7 +13,7 @@ defineProps<{
 
 const emit = defineEmits<{
     reset: []
-    addToCart: [item: MenuItemCard]
+    addToCart: [item: MenuItemCard, combo?: MenuSuggestion]
     toggleFavorite: [item: MenuItemCard]
 }>()
 
@@ -69,7 +70,7 @@ function handleReset() {
                 :is-favorite="favoriteIds?.includes(item.id)"
                 :favorite-loading="favoriteLoadingIds?.includes(item.id)"
                 :show-combo="showCombo"
-                @add-to-cart="emit('addToCart', item)"
+                @add-to-cart="(_item, combo) => emit('addToCart', item, combo)"
                 @toggle-favorite="emit('toggleFavorite', item)"
             />
         </div>
@@ -90,7 +91,7 @@ function handleReset() {
 
 /* ===== SKELETON LOADING ===== */
 .skeleton-card {
-    background: var(--color-white);
+    background: var(--color-surface);
     border-radius: var(--radius-xl);
     overflow: hidden;
     border: 1px solid var(--color-gray-100);
@@ -194,7 +195,7 @@ function handleReset() {
     display: flex;
     align-items: center;
     justify-content: center;
-    background: var(--color-white);
+    background: var(--color-surface);
     border-radius: 50%;
     color: var(--color-gray-300);
 }

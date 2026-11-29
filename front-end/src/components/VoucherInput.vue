@@ -212,7 +212,7 @@ function fmtMoney(n: number): string {
     font-size: 14px;
     text-transform: uppercase;
     letter-spacing: 0.5px;
-    background: var(--color-white);
+    background: var(--color-surface);
     color: var(--color-charcoal-black);
     transition: border-color 0.2s, box-shadow 0.2s;
 }
@@ -321,7 +321,7 @@ function fmtMoney(n: number): string {
     align-items: flex-start;
     gap: 4px;
     padding: 10px 14px;
-    background: var(--color-white);
+    background: var(--color-surface);
     border: 1px dashed var(--color-gray-300);
     border-radius: var(--radius-lg);
     cursor: pointer;

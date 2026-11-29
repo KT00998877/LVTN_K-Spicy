@@ -13,7 +13,7 @@
     --hp-text: var(--color-charcoal-black);
     --hp-muted: var(--color-gray-500);
     --hp-bg: var(--color-cream);
-    --hp-card-bg: var(--color-white);
+    --hp-card-bg: var(--color-surface);
     --hp-border: var(--color-gray-200);
     --hp-shadow: var(--shadow-sm);
     --hp-shadow-hover: var(--shadow-md);

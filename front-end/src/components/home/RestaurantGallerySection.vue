@@ -46,7 +46,7 @@ const images = computed(() => [
 <style scoped>
 .gallery-section {
     padding: 120px 0;
-    background-color: var(--color-white);
+    background-color: var(--color-surface);
 }
 
 .gallery-layout {

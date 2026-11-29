@@ -5,6 +5,7 @@ import type {
     OrderDetailResponse,
     OrderListQuery,
     OrderListResponse,
+    OrderStatus,
     OrderSummary,
     SimulatedPaymentMethod,
 } from '@/types/orders'
@@ -109,9 +110,10 @@ export function unwrapOrderList(payload: OrderListResponse): {
 /**
  * GET /api/orders/me/{id}/route — khách xem hướng dẫn đường đi của shipper đến nhà mình (ONLINE).
  */
-export async function getOrderRoute(id: number | string): Promise<DeliveryRoute> {
+export async function getOrderRoute(id: number | string, signal?: AbortSignal): Promise<DeliveryRoute> {
     const { data } = await apiClient.get<{ success: boolean; data: DeliveryRoute }>(
         ENDPOINTS.myRoute(id),
+        { signal },
     )
     return data.data
 }
@@ -129,7 +131,7 @@ export interface ShipperLocationInfo {
     is_fresh: boolean
     last_seen_at: string | null
     remaining_distance_km: number | null
-    status: string
+    status: OrderStatus
 }
 
 /**
@@ -137,9 +139,15 @@ export interface ShipperLocationInfo {
  */
 export async function getShipperLocation(
     id: number | string,
-): Promise<ShipperLocationInfo | null> {
-    const { data } = await apiClient.get<{ success: boolean; data: ShipperLocationInfo | null }>(
+    signal?: AbortSignal,
+): Promise<{ status: OrderStatus | null; location: ShipperLocationInfo | null }> {
+    const { data } = await apiClient.get<{ status?: OrderStatus; data: ShipperLocationInfo | null }>(
         ENDPOINTS.myShipperLocation(id),
+        { signal },
     )
-    return data.data
+    const status = data.status ?? data.data?.status ?? null
+    const point = data.data
+    const valid = point && Number.isFinite(point.latitude) && Math.abs(point.latitude) <= 90
+        && Number.isFinite(point.longitude) && Math.abs(point.longitude) <= 180
+    return { status, location: status === 'DELIVERING' && valid ? point : null }
 }

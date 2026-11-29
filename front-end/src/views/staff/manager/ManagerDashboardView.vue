@@ -13,6 +13,9 @@
                 </p>
             </div>
             <div class="mgr-header__actions">
+                <router-link to="/staff/manager/food-reviews" class="mgr-btn mgr-btn--ghost">
+                    Đánh giá món
+                </router-link>
                 <button class="mgr-btn mgr-btn--ghost" :disabled="refreshing" @click="refresh()">
                     <svg
                         :class="['mgr-btn__icon', { 'mgr-btn__icon--spin': refreshing }]"

@@ -1,9 +1,14 @@
 .feature-menu-page {
     --feature-menu-container: 1180px;
     --feature-menu-lead-height: clamp(29rem, 38vw, 34rem);
+    --feature-menu-text-accent: var(--color-brand-action);
     min-height: 100vh;
     background: var(--color-background);
     color: var(--color-text);
+}
+
+:root[data-theme='dark'] .feature-menu-page {
+    --feature-menu-text-accent: #ff786f;
 }
 
 .feature-menu-main {
@@ -33,7 +38,7 @@
 .feature-menu-lead-heading > p,
 .feature-menu-row-copy > p:first-child {
     margin: 0;
-    color: var(--color-brand-action);
+    color: var(--feature-menu-text-accent);
     font-family: var(--font-ui);
     font-size: var(--text-caption);
     font-weight: var(--weight-extrabold);
@@ -61,7 +66,7 @@
 }
 
 .feature-menu-masthead h1 span:last-child {
-    color: var(--color-brand-primary);
+    color: var(--feature-menu-text-accent);
 }
 
 .feature-menu-intro {
@@ -159,7 +164,7 @@
 
 .feature-menu-favorite:hover:not(:disabled),
 .feature-menu-favorite.is-active {
-    color: var(--color-brand-action);
+    color: var(--feature-menu-text-accent);
 }
 
 .feature-menu-favorite:active:not(:disabled) {
@@ -278,7 +283,7 @@
 
 .feature-menu-row-number {
     align-self: start;
-    color: var(--color-brand-action);
+    color: var(--feature-menu-text-accent);
     font-size: var(--text-h3);
 }
 
@@ -350,7 +355,7 @@
 }
 
 .feature-menu-state-number {
-    color: var(--color-brand-action);
+    color: var(--feature-menu-text-accent);
     font-family: var(--font-display);
     font-size: var(--text-display);
     font-weight: var(--weight-black);

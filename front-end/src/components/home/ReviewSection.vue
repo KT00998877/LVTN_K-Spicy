@@ -139,7 +139,7 @@ function prev() {
 }
 
 .review-card {
-    background-color: var(--color-white);
+    background-color: var(--color-surface);
     padding: 48px;
     border-radius: var(--radius-2xl);
     box-shadow: var(--shadow-md);
@@ -203,7 +203,7 @@ function prev() {
     width: 48px;
     height: 48px;
     border-radius: 50%;
-    background-color: var(--color-white);
+    background-color: var(--color-surface);
     border: 1px solid var(--color-gray-300);
     display: flex;
     align-items: center;

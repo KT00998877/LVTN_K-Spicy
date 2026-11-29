@@ -198,4 +198,11 @@ test('API client treats broadcast auth as staff for both request and stale-sessi
     const customerConfig = request({ url: '/orders/me/1', method: 'get', headers: {} })
     assert.equal(customerConfig.headers.Authorization, 'Bearer customer-token')
     assert.doesNotThrow(() => response({ config: customerConfig }))
+    for (const [url, method] of [['/reviews', 'get'], ['/reviews/12/reply', 'put'], ['/reviews/12/hide', 'patch'], ['/reviews/12/suggest-reply', 'post']]) {
+        const reviewConfig = request({ url, method, headers: {} })
+        assert.equal(reviewConfig.headers.Authorization, 'Bearer another-staff-token')
+        assert.doesNotThrow(() => response({ config: reviewConfig }))
+    }
+    const myReviewsConfig = request({ url: '/reviews/me', method: 'get', headers: {} })
+    assert.equal(myReviewsConfig.headers.Authorization, 'Bearer customer-token')
 })

@@ -164,7 +164,7 @@ onMounted(() => {
     gap: 18px;
 }
 .card {
-    background: #fff;
+    background: var(--color-surface);
     border: 1px solid rgba(26, 14, 6, 0.08);
     border-radius: 14px;
     overflow: hidden;

@@ -413,7 +413,7 @@ watch(() => props.visible, (val) => {
 
 /* ===== PANEL ===== */
 .modal-panel {
-    background: var(--color-white);
+    background: var(--color-surface);
     width: 100%;
     max-width: 520px;
     max-height: 90vh;
@@ -467,7 +467,7 @@ watch(() => props.visible, (val) => {
     width: 40px;
     height: 40px;
     margin-left: 16px;
-    background: var(--color-white);
+    background: var(--color-surface);
     border: none;
     border-radius: var(--radius-lg);
     display: flex;
@@ -727,7 +727,7 @@ watch(() => props.visible, (val) => {
     font-size: 15px;
     font-family: inherit;
     resize: vertical;
-    background: var(--color-white);
+    background: var(--color-surface);
     color: var(--color-charcoal-black);
     transition: all 0.2s ease;
     min-height: 80px;
@@ -773,7 +773,7 @@ watch(() => props.visible, (val) => {
     width: 44px;
     height: 44px;
     border-radius: var(--radius-full);
-    background: var(--color-white);
+    background: var(--color-surface);
     border: none;
     color: var(--color-charcoal-black);
     cursor: pointer;

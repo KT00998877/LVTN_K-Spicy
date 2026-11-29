@@ -16,7 +16,7 @@
         <div v-else class="table-wrap">
             <table v-if="tab === 'requests'">
                 <thead><tr><th>Đơn hàng</th><th>Bàn / loại đơn</th><th>Phục vụ</th><th>Yêu cầu lúc</th><th>Tổng tiền</th><th>Thao tác</th></tr></thead>
-                <tbody><tr v-for="o in visibleRequests" :key="o.id"><td><strong>{{ o.code }}</strong></td><td>{{ o.table_code ? 'Bàn ' + o.table_code : 'Mang đi / trực tuyến' }}</td><td>{{ o.waiter_name || '—' }}</td><td>{{ formatDateTime(o.invoice_requested_at) }}</td><td>{{ formatVND(o.total_amount) }}</td><td><button :disabled="busy || o.status !== 'COMPLETED'" @click="exportOrder(o.id)">Xuất hóa đơn</button><small v-if="o.status !== 'COMPLETED'">Chờ phục vụ thanh toán</small></td></tr></tbody>
+                <tbody><tr v-for="o in visibleRequests" :key="o.id"><td><strong>{{ o.code }}</strong></td><td>{{ o.table_code ? 'Bàn ' + o.table_code : 'Mang đi / trực tuyến' }}</td><td>{{ o.waiter_name || '—' }}</td><td>{{ formatDateTime(o.invoice_requested_at) }}</td><td>{{ formatVND(o.total_amount) }}</td><td><button :disabled="busy || !exportableOrderStatuses.includes(o.status)" @click="exportOrder(o.id)">Xuất hóa đơn</button><small v-if="!exportableOrderStatuses.includes(o.status)">Chờ hoàn tất phục vụ hoặc giao hàng</small></td></tr></tbody>
             </table>
             <table v-else>
                 <thead><tr><th>Hóa đơn / đơn hàng</th><th>Bàn / khách</th><th>Ngày tạo</th><th>Tổng tiền</th><th>Đã thu</th><th>Trạng thái</th><th>Thao tác</th></tr></thead>
@@ -26,159 +26,30 @@
         </div>
         <Teleport to="body">
             <!-- Receipt detail view -->
-            <div v-if="selected && !payment" class="payment-overlay" @click.self="selected = null">
-                <section class="payment-dialog payment-dialog--receipt">
+            <div v-if="selected && !payment" class="payment-overlay" @click.self="!busy && (selected = null)">
+                <section class="payment-dialog payment-dialog--receipt" role="dialog" aria-modal="true" aria-label="Chi tiết hóa đơn">
                     <header class="pay-header">
-                        <div class="pay-header-left">
-                            <span class="pay-eyebrow">Chi tiết hóa đơn</span>
-                            <h2 class="pay-title">{{ selected.code }}</h2>
-                        </div>
-                        <div class="pay-header-right">
-                            <span class="pay-status" :class="`pay-status--${selected.status.toLowerCase()}`">
-                                {{ statusLabel(selected.status) }}
-                            </span>
-                            <button class="pay-close" @click="selected = null" aria-label="Đóng">
-                                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-                            </button>
-                        </div>
+                        <h2 class="pay-title">Chi tiết hóa đơn</h2>
+                        <button class="pay-close" :disabled="busy" @click="selected = null" aria-label="Đóng">
+                            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                        </button>
                     </header>
 
                     <div class="pay-body">
-                        <!-- Order identity -->
-                        <div class="pay-identity">
-                            <div class="pay-identity-item">
-                                <span class="pay-identity-label">
-                                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 9h6M9 12h6M9 15h4"/></svg>
-                                    Bàn / Hình thức
-                                </span>
-                                <strong>{{ selected.table_code ? `Bàn ${selected.table_code}` : selected.order_type === 'TAKEAWAY' ? 'Mang đi' : selected.order_type === 'ONLINE' ? 'Trực tuyến' : 'Khách lẻ' }}</strong>
-                            </div>
-                            <div class="pay-identity-item">
-                                <span class="pay-identity-label">
-                                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
-                                    Thời gian
-                                </span>
-                                <strong>{{ formatDateTime(selected.issued_at) }}</strong>
-                            </div>
-                            <div class="pay-identity-item">
-                                <span class="pay-identity-label">
-                                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
-                                    Khách hàng
-                                </span>
-                                <strong>{{ selected.customer_name || '—' }}</strong>
-                            </div>
-                            <div class="pay-identity-item">
-                                <span class="pay-identity-label">
-                                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg>
-                                    Phục vụ
-                                </span>
-                                <strong>{{ selected.waiter_name || '—' }}</strong>
-                            </div>
-                            <div class="pay-identity-item">
-                                <span class="pay-identity-label">
-                                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1"/><line x1="9" y1="12" x2="15" y2="12"/><line x1="9" y1="16" x2="13" y2="16"/></svg>
-                                    Mã đơn
-                                </span>
-                                <strong class="mono">{{ selected.order_code }}</strong>
-                            </div>
-                        </div>
-
-                        <!-- Items -->
-                        <div class="pay-items">
-                            <div class="pay-items-header">
-                                <span>Món đã gọi</span>
-                                <span class="pay-items-count">{{ selected.items.filter(i => i.status !== 'CANCELLED').length }} món</span>
-                            </div>
-                            <table class="pay-items-table">
-                                <thead>
-                                    <tr>
-                                        <th class="col-name">Tên món</th>
-                                        <th class="col-qty">SL</th>
-                                        <th class="col-price">Đơn giá</th>
-                                        <th class="col-total">Thành tiền</th>
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                    <tr v-for="item in selected.items.filter(i => i.status !== 'CANCELLED')" :key="item.id" :class="{ 'item-cancelled': item.status === 'CANCELLED' }">
-                                        <td class="col-name">
-                                            <span class="item-name">{{ item.menu_item_name }}</span>
-                                            <span v-if="item.toppings.length" class="item-toppings">
-                                                <span v-for="t in item.toppings" :key="t.id" class="item-topping">+ {{ t.name }}</span>
-                                            </span>
-                                            <span v-if="item.spicy_level != null" class="item-spicy">
-                                                <svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10 10-4.5 10-10S17.5 2 12 2zm0 18c-4.4 0-8-3.6-8-8s3.6-8 8-8 8 3.6 8 8-3.6 8-8 8zm-1-13h2v6h-2zm0 8h2v2h-2z"/></svg>
-                                                Cấp {{ item.spicy_level + 1 }}
-                                            </span>
-                                        </td>
-                                        <td class="col-qty">
-                                            <span class="item-qty">{{ item.quantity }}</span>
-                                        </td>
-                                        <td class="col-price">{{ formatVND(item.unit_price) }}</td>
-                                        <td class="col-total">{{ formatVND(item.subtotal) }}</td>
-                                    </tr>
-                                </tbody>
-                            </table>
-                        </div>
-
-                        <!-- Totals breakdown -->
-                        <div class="pay-totals">
-                            <div class="pay-totals-row">
-                                <span>Tạm tính</span>
-                                <span class="pay-totals-val">{{ formatVND(selected.subtotal) }}</span>
-                            </div>
-                            <div class="pay-totals-row pay-totals-row--discount" v-if="selected.discount > 0">
-                                <span>
-                                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><line x1="7" y1="7" x2="7.01" y2="7"/></svg>
-                                    Giảm giá
-                                </span>
-                                <span class="pay-totals-val pay-totals-val--discount">−{{ formatVND(selected.discount) }}</span>
-                            </div>
-                            <div class="pay-totals-row">
-                                <span>Thuế</span>
-                                <span class="pay-totals-val">{{ formatVND(selected.tax) }}</span>
-                            </div>
-                            <div class="pay-totals-divider"></div>
-                            <div class="pay-totals-row pay-totals-row--grand">
-                                <span>Tổng cộng</span>
-                                <span class="pay-totals-val pay-totals-val--grand">{{ formatVND(selected.total) }}</span>
-                            </div>
-                            <div class="pay-totals-row" v-if="selected.paid > 0">
-                                <span>Đã thanh toán</span>
-                                <span class="pay-totals-val pay-totals-val--paid">{{ formatVND(selected.paid) }}</span>
-                            </div>
-                            <div class="pay-totals-row pay-totals-row--due" v-if="selected.due > 0">
-                                <span>Còn lại</span>
-                                <span class="pay-totals-val pay-totals-val--due">{{ formatVND(selected.due) }}</span>
-                            </div>
-                        </div>
-
-                        <!-- Payment history -->
-                        <div class="pay-history" v-if="selected.payments && selected.payments.length">
-                            <div class="pay-history-title">Lịch sử thanh toán</div>
-                            <div class="pay-history-list">
-                                <div class="pay-history-item" v-for="p in selected.payments" :key="p.id">
-                                    <div class="pay-history-left">
-                                        <span class="pay-history-method">{{ methodName(p.method) }}</span>
-                                        <span class="pay-history-time">{{ formatDateTime(p.paid_at) }}</span>
-                                    </div>
-                                    <div class="pay-history-right">
-                                        <span class="pay-history-amount">{{ formatVND(p.amount) }}</span>
-                                        <span class="pay-history-status" :class="`pay-history-status--${p.status.toLowerCase()}`">{{ p.status === 'SUCCESS' ? '✓ Thành công' : p.status === 'PENDING' ? '⏳ Chờ' : '✗ Thất bại' }}</span>
-                                    </div>
-                                </div>
-                            </div>
-                        </div>
+                        <SalesInvoiceSheet ref="invoiceSheet" :data="selected" />
                     </div>
+
 
                     <footer class="pay-footer">
                         <button class="pay-btn-pay" v-if="selected.status !== 'PAID'" @click="openPaymentModal(selected)">
                             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="1" y="4" width="22" height="16" rx="2"/><line x1="1" y1="10" x2="23" y2="10"/></svg>
                             Thu tiền ngay
                         </button>
-                        <button class="pay-btn-print" :disabled="busy" @click="printReceipt">
-                            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
-                            In / Lưu PDF
-                        </button>
+                        <template v-if="selected.status === 'PAID'">
+                            <button class="pay-btn-print" :disabled="busy" @click="exportReceipt()">In</button>
+                            <button class="pay-btn-print" :disabled="busy" @click="exportReceipt('pdf')">Tải PDF</button>
+                            <button class="pay-btn-print" :disabled="busy" @click="exportReceipt('xlsx')">Tải Excel</button>
+                        </template>
                     </footer>
                 </section>
             </div>
@@ -301,20 +172,25 @@ const liveReads = {}
 import { useRealtimeRefresh } from '@/composables/useRealtimeRefresh'
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import apiClient from '@/api/client'
-import { staffOrders, type Order, type OrderItem } from '@/api/staff'
+import { downloadInvoice } from '@/api/report'
+import { staffOrders, type Order } from '@/api/staff'
+import SalesInvoiceSheet, { type InvoiceDocumentData } from '@/components/staff/SalesInvoiceSheet.vue'
 import { formatVND, formatDateTime, useToast } from '@/composables/useStaffUtils'
+import type { ReportFormat } from '@/types/report'
 interface RequestedOrder extends Order { invoice_requested_at: string | null; invoice_exported_at: string | null }
-interface Invoice {
-    id: number; code: string; order_id: number; order_code: string; order_type: string; table_code: string | null;
-    customer_name: string | null; waiter_name: string | null; issued_at: string; status: string;
-    total: number; paid: number; due: number; subtotal: number; discount: number; tax: number;
-    invoice_exported_at: string | null; items: OrderItem[];
-    payments: { id: number; method: string; amount: number; paid_at: string | null; status: string }[];
+interface InvoiceSummary extends Omit<InvoiceDocumentData, 'items' | 'restaurant'> {
+    id: number; order_id: number; order_code: string | null; issued_at: string | null;
+    total: number; paid: number; due: number; invoice_exported_at: string | null;
+    payments: NonNullable<InvoiceDocumentData['payments']>;
 }
-const invoices = ref<Invoice[]>([])
+type Invoice = InvoiceSummary & Pick<InvoiceDocumentData, 'items' | 'restaurant'>
+type PaymentInvoice = InvoiceSummary & Partial<Pick<Invoice, 'items'>>
+
+const invoices = ref<InvoiceSummary[]>([])
 const orders = ref<RequestedOrder[]>([])
 const selected = ref<Invoice | null>(null)
-const payment = ref<Invoice | null>(null)
+const invoiceSheet = ref<InstanceType<typeof SalesInvoiceSheet>>()
+const payment = ref<PaymentInvoice | null>(null)
 const method = ref('CASH')
 const showSuccess = ref(false)
 const successCode = ref('')
@@ -325,6 +201,7 @@ const loading = ref(false)
 const busy = ref(false)
 const error = ref('')
 const toast = useToast()
+const exportableOrderStatuses: Order['status'][] = ['DELIVERED', 'COMPLETED']
 
 const paymentMethods = [
     {
@@ -344,10 +221,6 @@ const paymentMethods = [
     },
 ]
 
-function methodName(m: string): string {
-    return ({ CASH: 'Tiền mặt', TRANSFER: 'Chuyển khoản', QR: 'Quét QR' } as Record<string, string>)[m] || m
-}
-
 let stopped = false
 const requests = computed(() => orders.value.filter(o => o.invoice_requested_at && !o.invoice_exported_at && o.status !== 'CANCELLED').sort((a, b) => Date.parse(a.invoice_requested_at!) - Date.parse(b.invoice_requested_at!)))
 function matches(...values: (string | null | undefined)[]) { return values.join(' ').toLocaleLowerCase('vi').includes(search.value.trim().toLocaleLowerCase('vi')) }
@@ -359,14 +232,14 @@ async function refresh(quiet = false) {
     if (loading.value || stopped) return
     if (!quiet) loading.value = true
     const fresh = beginRead(liveReads, 'list', quiet); try {
-        const [list, orderList] = await Promise.all([apiClient.get<{ data: Invoice[] }>('/staff/invoices'), staffOrders.list()])
+        const [list, orderList] = await Promise.all([apiClient.get<{ data: InvoiceSummary[] }>('/staff/invoices'), staffOrders.list()])
         if (!fresh()) return
         if (!stopped) {
             invoices.value = list.data.data
             orders.value = orderList as RequestedOrder[]
             if (selected.value && !payment.value && !busy.value) {
                 const summary = invoices.value.find(i => i.id === selected.value?.id)
-                if (summary) selected.value = { ...summary, items: selected.value.items }
+                if (summary) selected.value = { ...selected.value, ...summary }
             }
             error.value = ''
         }
@@ -376,28 +249,34 @@ async function refresh(quiet = false) {
 async function action(fn: () => Promise<void>) {
     if (busy.value) return
     busy.value = true
-    try { await fn() } catch (e: any) { toast.error(e?.response?.data?.message || 'Không thể xử lý hóa đơn.') }
+    try { await fn() } catch (e: any) { toast.error(e?.response?.data?.message || e?.message || 'Không thể xử lý hóa đơn.') }
     finally { busy.value = false }
 }
 async function view(id: number) { await action(async () => { selected.value = (await apiClient.get<{ data: Invoice }>('/staff/invoices/' + id)).data.data }) }
-function openPaymentModal(invoice: Invoice) {
+function openPaymentModal(invoice: PaymentInvoice) {
     payment.value = invoice
 }
 async function exportOrder(id: number) {
     await action(async () => {
         selected.value = (await apiClient.post<{ data: Invoice }>('/staff/invoices/export-order/' + id)).data.data
-        toast.success('Hóa đơn đã sẵn sàng để in hoặc lưu PDF.')
+        toast.success('Hóa đơn đã sẵn sàng để in hoặc tải xuống.')
         await refresh()
     })
 }
-async function printReceipt() {
-    if (!selected.value) return
+async function exportReceipt(format?: ReportFormat) {
+    const invoice = selected.value
+    if (!invoice || !invoiceSheet.value) return
     let ready = false
     await action(async () => {
-        selected.value = (await apiClient.post<{ data: Invoice }>('/staff/invoices/export-order/' + selected.value!.order_id)).data.data
+        if (format) {
+            await downloadInvoice(invoice.order_id, invoice.code, format)
+        } else {
+            selected.value = (await apiClient.post<{ data: Invoice }>('/staff/invoices/export-order/' + invoice.order_id)).data.data
+            await invoiceSheet.value?.print()
+        }
         ready = true
     })
-    if (ready) { window.print(); void refresh() }
+    if (ready) void refresh()
 }
 async function collectPayment() {
     if (!payment.value) return
@@ -433,7 +312,7 @@ useRealtimeRefresh(() => refresh(true), () => !busy.value && !loading.value)
    SUMMARY GRID
    ============================================ */
 .summary-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-4); }
-.summary-grid > div { display: flex; flex-direction: column; gap: 12px; background: var(--color-white); border: 1px solid var(--color-gray-200); padding: 20px 24px; border-radius: var(--radius-lg); border-top-width: 3px; }
+.summary-grid > div { display: flex; flex-direction: column; gap: 12px; background: var(--color-surface); border: 1px solid var(--color-gray-200); padding: 20px 24px; border-radius: var(--radius-lg); border-top-width: 3px; }
 .summary-grid > div:first-child { border-top-color: var(--color-warning); }
 .summary-grid > div:nth-child(2) { border-top-color: var(--color-info); }
 .summary-grid > div:last-child { border-top-color: var(--color-success); background: var(--color-success-bg); border-color: var(--color-success); }
@@ -444,18 +323,18 @@ useRealtimeRefresh(() => refresh(true), () => !busy.value && !loading.value)
 /* ============================================
    TOOLBAR
    ============================================ */
-.toolbar { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; padding: 12px 16px; background: var(--color-white); border: 1px solid var(--color-gray-200); border-radius: var(--radius-lg); }
+.toolbar { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; padding: 12px 16px; background: var(--color-surface); border: 1px solid var(--color-gray-200); border-radius: var(--radius-lg); }
 .toolbar nav { display: flex; gap: 4px; background: var(--color-gray-100); padding: 4px; border-radius: var(--radius-md); }
 .toolbar nav button { border-color: transparent; background: transparent; padding: 8px 16px; font-weight: 600; font-size: 13px; color: var(--color-gray-700); border-radius: 6px; transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out); }
 .toolbar nav button.active { background: var(--color-chili-red); color: var(--color-white); }
-.toolbar input, .toolbar select { padding: 9px 12px; border: 1.5px solid var(--color-gray-300); border-radius: var(--radius-md); font-size: 13px; font-family: inherit; background: var(--color-white); color: var(--color-charcoal-black); transition: border-color var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out); }
+.toolbar input, .toolbar select { padding: 9px 12px; border: 1.5px solid var(--color-gray-300); border-radius: var(--radius-md); font-size: 13px; font-family: inherit; background: var(--color-surface); color: var(--color-charcoal-black); transition: border-color var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out); }
 .toolbar input { flex: 1; min-width: 180px; }
 .toolbar input:focus, .toolbar select:focus { outline: none; border-color: var(--color-chili-red); box-shadow: 0 0 0 3px rgba(215,25,32,0.1); }
 
 /* ============================================
    BUTTONS
    ============================================ */
-button { padding: 9px 14px; border: 1.5px solid var(--color-gray-300); border-radius: var(--radius-md); background: var(--color-white); color: var(--color-gray-700); cursor: pointer; font-family: inherit; font-size: 13px; font-weight: 500; transition: background var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-out); }
+button { padding: 9px 14px; border: 1.5px solid var(--color-gray-300); border-radius: var(--radius-md); background: var(--color-surface); color: var(--color-gray-700); cursor: pointer; font-family: inherit; font-size: 13px; font-weight: 500; transition: background var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-out); }
 button:hover:not(:disabled) { border-color: var(--color-chili-red); box-shadow: var(--shadow-sm); }
 button:active:not(:disabled) { transform: scale(0.98); }
 button:disabled { opacity: .5; cursor: not-allowed; }
@@ -468,7 +347,7 @@ button:focus-visible { outline: 2px solid var(--color-chili-red); outline-offset
 /* ============================================
    DATA TABLE
    ============================================ */
-.table-wrap { background: var(--color-white); border: 1px solid var(--color-gray-200); border-radius: var(--radius-lg); overflow-x: auto; }
+.table-wrap { background: var(--color-surface); border: 1px solid var(--color-gray-200); border-radius: var(--radius-lg); overflow-x: auto; }
 table { width: 100%; border-collapse: collapse; text-align: left; font-size: 13px; }
 th { background: var(--color-gray-50); color: var(--color-gray-500); font-weight: 600; font-size: 11px; text-transform: uppercase; letter-spacing: 0.5px; }
 th, td { padding: 14px 16px; border-bottom: 1px solid var(--color-gray-100); vertical-align: middle; }
@@ -493,8 +372,8 @@ td { white-space: nowrap; }
    PAYMENT OVERLAY
    ============================================ */
 .payment-overlay { position: fixed; inset: 0; background: rgba(17, 17, 17, 0.55); backdrop-filter: blur(3px); z-index: var(--z-modal); display: flex; justify-content: center; align-items: center; padding: 20px; font-family: var(--font-family-base); }
-.payment-dialog { background: var(--color-white); border-radius: var(--radius-xl); box-shadow: var(--shadow-xl); display: flex; flex-direction: column; overflow: hidden; max-height: 92vh; }
-.payment-dialog--receipt { width: 680px; max-width: 100%; }
+.payment-dialog { background: var(--color-surface); border-radius: var(--radius-xl); box-shadow: var(--shadow-xl); display: flex; flex-direction: column; overflow: hidden; max-height: 92vh; }
+.payment-dialog--receipt { width: 740px; max-width: 100%; }
 .payment-dialog--collect { width: 520px; max-width: 100%; }
 
 /* ============================================
@@ -508,73 +387,12 @@ td { white-space: nowrap; }
 .pay-close { background: var(--color-gray-100); border: none; border-radius: 50%; width: 36px; height: 36px; display: flex; align-items: center; justify-content: center; padding: 0; color: var(--color-gray-500); cursor: pointer; transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out); }
 .pay-close:hover:not(:disabled) { background: var(--color-gray-200); color: var(--color-charcoal-black); }
 .pay-close:focus-visible { outline: 2px solid var(--color-chili-red); outline-offset: 2px; }
-.pay-status { font-size: 11px; font-weight: 700; padding: 5px 10px; border-radius: var(--radius-sm); white-space: nowrap; }
-.pay-status--paid { background: var(--color-success-bg); color: #166534; }
-.pay-status--unpaid { background: var(--color-error-bg); color: #DC2626; }
-.pay-status--partial { background: var(--color-warning-bg); color: #92400E; }
-.pay-status--pending { background: var(--color-info-bg); color: #1D4ED8; }
 
 /* ============================================
    DIALOG BODY
    ============================================ */
 .pay-body { overflow-y: auto; flex: 1; }
 
-/* Order identity */
-.pay-identity { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 0; padding: 0; }
-.pay-identity-item { display: flex; flex-direction: column; gap: 4px; padding: 14px 20px; border-right: 1px solid var(--color-gray-100); border-bottom: 1px solid var(--color-gray-100); min-width: 0; }
-.pay-identity-item:nth-child(odd) { padding-left: 20px; }
-.pay-identity-item:nth-child(even) { padding-right: 20px; border-right: none; }
-.pay-identity-label { font-size: 11px; color: var(--color-gray-400); font-weight: 600; display: flex; align-items: center; gap: 5px; text-transform: uppercase; letter-spacing: 0.3px; }
-.pay-identity-item strong { font-size: 13px; font-weight: 700; color: var(--color-charcoal-black); }
-.mono { font-family: 'Courier New', monospace; font-size: 12px !important; }
-
-/* Items */
-.pay-items { padding: 0 0 8px; }
-.pay-items-header { display: flex; justify-content: space-between; align-items: center; padding: 12px 20px; font-size: 12px; font-weight: 600; color: var(--color-gray-500); text-transform: uppercase; letter-spacing: 0.3px; border-bottom: 1px solid var(--color-gray-100); }
-.pay-items-count { font-size: 11px; font-weight: 700; color: var(--color-chili-red); background: var(--color-error-bg); padding: 2px 8px; border-radius: var(--radius-full); }
-.pay-items-table { width: 100%; border-collapse: collapse; font-size: 13px; }
-.pay-items-table th { background: transparent; color: var(--color-gray-400); font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.3px; padding: 10px 16px 8px; border-bottom: 1px solid var(--color-gray-100); }
-.pay-items-table td { padding: 10px 16px; border-bottom: 1px solid var(--color-gray-50); vertical-align: top; }
-.pay-items-table tbody tr:hover { background: var(--color-gray-50); }
-.pay-items-table tbody tr:last-child td { border-bottom: none; }
-.col-name { width: 45%; }
-.col-qty, .col-price, .col-total { text-align: right; white-space: nowrap; }
-.col-qty { width: 50px; }
-.col-price { width: 100px; }
-.col-total { width: 120px; }
-.item-name { font-weight: 600; color: var(--color-charcoal-black); display: block; }
-.item-toppings { display: flex; flex-direction: column; gap: 2px; margin-top: 3px; }
-.item-topping { font-size: 11px; color: var(--color-gray-400); }
-.item-spicy { display: inline-flex; align-items: center; gap: 3px; font-size: 10px; color: var(--color-chili-red); font-weight: 600; margin-top: 3px; background: var(--color-error-bg); padding: 1px 6px; border-radius: 4px; }
-.item-qty { font-weight: 700; font-size: 15px; color: var(--color-charcoal-black); background: var(--color-gray-100); border-radius: 6px; padding: 2px 8px; display: inline-block; min-width: 28px; text-align: center; }
-.pay-items-table td:not(:first-child) { text-align: right; font-variant-numeric: tabular-nums; color: var(--color-gray-700); }
-
-/* Totals */
-.pay-totals { padding: 16px 20px; background: var(--color-gray-50); border-top: 1px solid var(--color-gray-100); }
-.pay-totals-row { display: flex; justify-content: space-between; align-items: center; padding: 5px 0; font-size: 13px; color: var(--color-gray-700); }
-.pay-totals-row--discount { color: var(--color-success); }
-.pay-totals-row--grand { font-weight: 700; font-size: 15px; color: var(--color-charcoal-black); padding-top: 10px; }
-.pay-totals-row--due { font-weight: 700; font-size: 15px; color: var(--color-chili-red); padding-bottom: 10px; }
-.pay-totals-divider { height: 1px; background: var(--color-gray-200); margin: 6px 0; }
-.pay-totals-val { font-variant-numeric: tabular-nums; }
-.pay-totals-val--discount { color: var(--color-success); font-weight: 600; }
-.pay-totals-val--paid { color: var(--color-gray-500); text-decoration: line-through; }
-.pay-totals-val--grand { color: var(--color-chili-red); font-size: 20px; font-weight: 800; }
-.pay-totals-val--due { color: var(--color-chili-red); font-size: 20px; font-weight: 800; }
-
-/* Payment history */
-.pay-history { padding: 16px 20px; border-top: 1px solid var(--color-gray-100); }
-.pay-history-title { font-size: 11px; font-weight: 700; color: var(--color-gray-400); text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 12px; }
-.pay-history-item { display: flex; justify-content: space-between; align-items: center; padding: 10px 14px; background: var(--color-gray-50); border-radius: var(--radius-md); margin-bottom: 6px; }
-.pay-history-left { display: flex; flex-direction: column; gap: 3px; }
-.pay-history-method { font-size: 13px; font-weight: 600; color: var(--color-charcoal-black); }
-.pay-history-time { font-size: 11px; color: var(--color-gray-400); }
-.pay-history-right { display: flex; flex-direction: column; align-items: flex-end; gap: 3px; }
-.pay-history-amount { font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--color-charcoal-black); }
-.pay-history-status { font-size: 10px; font-weight: 700; padding: 2px 8px; border-radius: 4px; }
-.pay-history-status--success { background: var(--color-success-bg); color: #166534; }
-.pay-history-status--pending { background: var(--color-warning-bg); color: #92400E; }
-.pay-history-status--failed { background: var(--color-error-bg); color: #DC2626; }
 
 /* Dialog footer */
 .pay-footer { display: flex; gap: 12px; padding: 16px 24px; background: var(--color-gray-50); border-top: 1px solid var(--color-gray-200); flex-shrink: 0; }
@@ -612,7 +430,7 @@ td { white-space: nowrap; }
 .pay-method-section { padding: 20px 24px; border-bottom: 1px solid var(--color-gray-100); }
 .pay-method-title { font-size: 13px; font-weight: 700; color: var(--color-gray-700); margin: 0 0 12px; text-transform: uppercase; letter-spacing: 0.3px; }
 .pay-method-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
-.pay-method-btn { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 16px 8px; border-radius: var(--radius-lg); border: 2px solid var(--color-gray-200); background: var(--color-white); color: var(--color-gray-700); cursor: pointer; transition: border-color var(--dur-fast) var(--ease-out), background var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out); position: relative; font-family: inherit; font-size: 12px; font-weight: 600; }
+.pay-method-btn { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 16px 8px; border-radius: var(--radius-lg); border: 2px solid var(--color-gray-200); background: var(--color-surface); color: var(--color-gray-700); cursor: pointer; transition: border-color var(--dur-fast) var(--ease-out), background var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out); position: relative; font-family: inherit; font-size: 12px; font-weight: 600; }
 .pay-method-btn:hover:not(:disabled) { border-color: var(--color-chili-red); background: var(--color-cream-deep); }
 .pay-method-btn--active { border-color: var(--color-chili-red); background: var(--color-cream-deep); color: var(--color-chili-red); box-shadow: 0 0 0 3px rgba(215,25,32,0.15); }
 .pay-method-btn:disabled { opacity: 0.5; cursor: not-allowed; }
@@ -638,7 +456,7 @@ td { white-space: nowrap; }
    SUCCESS OVERLAY
    ============================================ */
 .pay-success-overlay { position: fixed; inset: 0; background: rgba(17,17,17,0.7); backdrop-filter: blur(6px); z-index: var(--z-toast); display: flex; align-items: center; justify-content: center; padding: 20px; }
-.pay-success-card { background: var(--color-white); border-radius: var(--radius-xl); padding: 40px 36px; text-align: center; max-width: 400px; width: 100%; box-shadow: var(--shadow-xl); }
+.pay-success-card { background: var(--color-surface); border-radius: var(--radius-xl); padding: 40px 36px; text-align: center; max-width: 400px; width: 100%; box-shadow: var(--shadow-xl); }
 .pay-success-icon { width: 72px; height: 72px; background: var(--color-success-bg); border-radius: 50%; display: flex; align-items: center; justify-content: center; margin: 0 auto 20px; color: var(--color-success); }
 .pay-success-card h3 { font-size: 22px; font-weight: 800; color: var(--color-charcoal-black); margin: 0 0 8px; }
 .pay-success-card p { font-size: 14px; color: var(--color-gray-500); margin: 0 0 24px; }
@@ -649,17 +467,6 @@ td { white-space: nowrap; }
 .pay-success-fade-leave-active { transition: opacity 150ms ease; }
 .pay-success-fade-enter-from, .pay-success-fade-leave-to { opacity: 0; }
 
-/* ============================================
-   PRINT STYLES
-   ============================================ */
-@media print {
-    body:has(> .payment-overlay) > * { display: none !important; }
-    body > .payment-overlay { display: block !important; position: static !important; background: white !important; padding: 0 !important; }
-    .payment-overlay .pay-header { display: none !important; }
-    .payment-overlay .payment-dialog { max-height: none !important; overflow: visible !important; width: 100% !important; border-radius: 0 !important; }
-    .payment-overlay .pay-body { overflow: visible !important; }
-    .payment-overlay .pay-footer { display: none !important; }
-}
 
 /* ============================================
    RESPONSIVE
@@ -667,7 +474,6 @@ td { white-space: nowrap; }
 @media (max-width: 700px) {
     .summary-grid { grid-template-columns: 1fr; }
     .cashier-heading { flex-wrap: wrap; }
-    .pay-identity { grid-template-columns: 1fr 1fr; }
     .pay-method-grid { grid-template-columns: 1fr; }
     .pay-footer { flex-wrap: wrap; }
     .pay-btn-pay { flex: none; width: 100%; }
@@ -678,23 +484,11 @@ td { white-space: nowrap; }
     .cashier-page { padding: 12px; gap: 12px; }
     .pay-header { padding: 14px 16px; }
     .pay-title { font-size: 17px; }
-    .pay-identity { grid-template-columns: 1fr; }
-    .pay-identity-item { border-right: none !important; padding: 10px 16px !important; }
     .pay-method-section { padding: 14px 16px; }
     .pay-footer { padding: 12px 16px; }
 }
 @media (prefers-reduced-motion: reduce) {
     button, .pay-method-btn, .pay-btn-pay, .pay-close { transition: none !important; }
     .pay-spinner { animation: none !important; }
-}
-</style>
-<style>
-@media print {
-    body:has(> .payment-overlay) > * { display: none !important; }
-    body > .payment-overlay { display: block !important; position: static !important; background: white !important; padding: 0 !important; }
-    .payment-overlay .pay-header { display: none !important; }
-    .payment-overlay .payment-dialog { max-height: none !important; overflow: visible !important; width: 100% !important; border-radius: 0 !important; }
-    .payment-overlay .pay-footer { display: none !important; }
-    .payment-overlay tr { break-inside: avoid; }
 }
 </style>

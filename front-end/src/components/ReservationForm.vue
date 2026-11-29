@@ -267,7 +267,7 @@ useRealtimeRefresh(async () => { bookingStatus.value = await getReservationStatu
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 .wide { grid-column: 1 / -1; }
 label { font-size: 14px; font-weight: 600; color: var(--color-charcoal-black); }
-input, select, textarea { box-sizing: border-box; width: 100%; min-width: 0; padding: 14px; background: var(--color-white); border: 1px solid var(--color-gray-300, #ccc); border-radius: var(--radius-md); font: inherit; color: var(--color-charcoal-black); }
+input, select, textarea { box-sizing: border-box; width: 100%; min-width: 0; padding: 14px; background: var(--color-surface); border: 1px solid var(--color-gray-300, #ccc); border-radius: var(--radius-md); font: inherit; color: var(--color-charcoal-black); }
 input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-visible { outline: 2px solid var(--color-chili-red); outline-offset: 3px; }
 [aria-invalid="true"] { border-color: #b91c1c; }
 .field-error { color: #991b1b; font-size: 14px; margin: 0; line-height: 1.5; }
@@ -275,7 +275,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-
 .success { background: var(--color-success-bg, #f0fdf4); color: #166534; padding: 20px; border-radius: var(--radius-md); line-height: 1.6; }
 .submit-btn { padding: 16px; width: 100%; }
 .available-times { display: flex; flex-wrap: wrap; gap: 8px; }
-.available-times button { padding: 8px 12px; border: 1px solid var(--color-gray-300, #ccc); border-radius: var(--radius-md); background: var(--color-white); color: var(--color-charcoal-black); font: inherit; cursor: pointer; }
+.available-times button { padding: 8px 12px; border: 1px solid var(--color-gray-300, #ccc); border-radius: var(--radius-md); background: var(--color-surface); color: var(--color-charcoal-black); font: inherit; cursor: pointer; }
 .available-times button[aria-pressed="true"] { border-color: var(--color-chili-red); background: var(--color-chili-red); color: var(--color-white); font-weight: 700; }
 button:disabled { opacity: .65; cursor: not-allowed; }
 @media (max-width: 575px) { .fields { grid-template-columns: 1fr; } }

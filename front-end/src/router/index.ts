@@ -3,6 +3,7 @@ import { createRouter, createWebHistory } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import { useStaffStore } from '@/stores/staff'
 import type { StaffRole } from '@/types/staff'
+import { applyThemeForRoute } from '@/composables/useTheme'
 
 const HomeView = () => import('../views/HomeView.vue')
 const AboutView = () => import('../views/AboutView.vue')
@@ -59,6 +60,7 @@ const ManagerStockTransactionsView  = () => import('../views/staff/manager/Manag
 // Phase 3 — Combo nước uống (gợi ý món do quản lý cấu hình)
 const ManagerSuggestionsView        = () => import('../views/staff/manager/ManagerSuggestionsView.vue')
 const ManagerDeliveryRatingView    = () => import('../views/staff/manager/ManagerDeliveryRatingView.vue')
+const ManagerFoodReviewsView       = () => import('../views/staff/manager/ManagerFoodReviewsView.vue')
 const SupplierPricesView           = () => import('../views/staff/SupplierPricesView.vue')
 
 const router = createRouter({
@@ -275,6 +277,7 @@ const router = createRouter({
                 { path: 'menu',      name: 'manager-menu',      component: ManagerMenuView,      meta: { title: 'Quản lý thực đơn',   subtitle: 'Món ăn, danh mục, topping' } },
                 { path: 'combos',    name: 'manager-combos',    component: ManagerSuggestionsView, meta: { title: 'Combo nước uống', subtitle: 'Gợi ý món đi kèm và giá combo' } },
                 { path: 'delivery-ratings', name: 'manager-delivery-ratings', component: ManagerDeliveryRatingView, meta: { title: 'Đánh giá giao hàng', subtitle: 'Chấm điểm dịch vụ giao và phân tích theo shipper' } },
+                { path: 'food-reviews', name: 'manager-food-reviews', component: ManagerFoodReviewsView, meta: { title: 'Đánh giá món', subtitle: 'Phản hồi và quản lý đánh giá của khách' } },
                 { path: 'staff',     name: 'manager-staff',     component: ManagerStaffView,     meta: { title: 'Quản lý nhân viên',  subtitle: 'Tài khoản, phân quyền' } },
                 { path: 'statistics', name: 'manager-statistics', component: ManagerStatisticsView, meta: { title: 'Thống kê tổng quan', subtitle: 'Dashboard end-to-end: KPI · Charts · Kho' } },
                 { path: 'promotions', name: 'manager-promotions', component: ManagerPromotionsView, meta: { title: 'Khuyến mãi & Voucher', subtitle: 'Quản lý mã giảm giá và chương trình khuyến mãi' } },
@@ -404,4 +407,5 @@ router.afterEach((to) => {
     if (typeof document === 'undefined') return
     const isStaffRoute = to.path.startsWith(STAFF_PREFIX)
     document.body.classList.toggle('customer-scope', !isStaffRoute)
+    applyThemeForRoute()
 })

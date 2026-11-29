@@ -1166,7 +1166,7 @@ useRealtimeRefresh(() => orderStore.fetchList(orderStore.lastQuery, false, true)
     grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: 10px;
     margin-bottom: 32px;
-    background: var(--color-white);
+    background: var(--color-surface);
     padding: 8px;
     border-radius: var(--radius-xl);
     box-shadow: var(--shadow-sm);
@@ -1219,7 +1219,7 @@ useRealtimeRefresh(() => orderStore.fetchList(orderStore.lastQuery, false, true)
 
 /* Cards */
 .account-card {
-    background: var(--color-white);
+    background: var(--color-surface);
     border-radius: var(--radius-2xl);
     padding: 40px;
     margin-bottom: 24px;
@@ -1372,7 +1372,7 @@ useRealtimeRefresh(() => orderStore.fetchList(orderStore.lastQuery, false, true)
     border-radius: var(--radius-lg);
     font-size: 15px;
     transition: all 0.2s;
-    background: var(--color-white);
+    background: var(--color-surface);
     color: var(--color-charcoal-black);
     font-family: inherit;
 }
@@ -1494,7 +1494,7 @@ useRealtimeRefresh(() => orderStore.fetchList(orderStore.lastQuery, false, true)
     min-height: 42px;
     padding: 8px 13px;
     border: 1px solid var(--color-gray-200);
-    background: var(--color-white);
+    background: var(--color-surface);
     border-radius: var(--radius-full);
     font-size: 14px;
     font-weight: 600;
@@ -1531,7 +1531,7 @@ useRealtimeRefresh(() => orderStore.fetchList(orderStore.lastQuery, false, true)
     max-width: 100%;
     border: 1px solid var(--color-gray-200);
     border-radius: var(--radius-full);
-    background: var(--color-white);
+    background: var(--color-surface);
     color: var(--color-gray-500);
 }
 
@@ -1566,7 +1566,7 @@ useRealtimeRefresh(() => orderStore.fetchList(orderStore.lastQuery, false, true)
 }
 
 .filter-more:has(.filter-more-count) select { padding-right: 60px; }
-.filter-more option { color: var(--color-charcoal-black); background: var(--color-white); }
+.filter-more option { color: var(--color-charcoal-black); background: var(--color-surface); }
 .filter-more-count { position: absolute; right: 28px; top: 50%; transform: translateY(-50%); pointer-events: none; }
 .filter-chip:focus-visible, .filter-more:focus-within { outline: 3px solid var(--color-brand-primary); outline-offset: 2px; }
 
@@ -1628,7 +1628,7 @@ useRealtimeRefresh(() => orderStore.fetchList(orderStore.lastQuery, false, true)
     padding: 24px;
     cursor: pointer;
     transition: all 0.2s;
-    background: var(--color-white);
+    background: var(--color-surface);
 }
 
 .order-card:hover {
@@ -1806,7 +1806,7 @@ useRealtimeRefresh(() => orderStore.fetchList(orderStore.lastQuery, false, true)
     padding: 16px 20px;
     border: 1px solid var(--color-gray-200);
     border-radius: var(--radius-lg);
-    background: var(--color-white);
+    background: var(--color-surface);
 }
 .loyalty-item-left {
     display: flex;
@@ -1859,7 +1859,7 @@ useRealtimeRefresh(() => orderStore.fetchList(orderStore.lastQuery, false, true)
     width: 36px;
     height: 36px;
     border: 1px solid var(--color-gray-200);
-    background: var(--color-white);
+    background: var(--color-surface);
     border-radius: var(--radius-md, 8px);
     font-weight: 600;
     cursor: pointer;

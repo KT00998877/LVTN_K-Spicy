@@ -21,6 +21,7 @@ import { imageUrl } from '@/utils/image'
 
 const props = defineProps<{
     visible: boolean
+    comboSuggestionId?: number | null
     menuItem?: {
         id: number
         name: string
@@ -102,6 +103,9 @@ const SPICY_GROUPS = {
 
 // ===== COMPUTED =====
 const isEditMode = computed(() => !!props.cartItem)
+const selectedCombo = computed(() => !isEditMode.value
+    ? props.menuItem?.suggestions?.find(s => s.id === props.comboSuggestionId && s.combo_price !== null && s.suggested_item.is_available) ?? null
+    : null)
 const isSpicyNoodle = computed(() => props.menuItem?.category_slug === 'mi-cay-han-quoc')
 const title = computed(() => isEditMode.value ? 'Cập nhật món' : 'Tùy chỉnh món')
 
@@ -119,9 +123,7 @@ const selectedToppingPrice = computed(() =>
         .reduce((sum, t) => sum + t.price, 0) : 0
 )
 
-const basePrice = computed(() => 
-    props.menuItem?.price ?? props.cartItem?.unit_price ?? 0
-)
+const basePrice = computed(() => selectedCombo.value?.combo_price ?? props.menuItem?.price ?? props.cartItem?.unit_price ?? 0)
 
 const unitPrice = computed(() => basePrice.value + selectedToppingPrice.value)
 
@@ -217,6 +219,10 @@ function resetForm() {
 
 function handleSubmit() {
     if (!canSubmit.value) return
+    if (selectedCombo.value) {
+        handleAddCombo(selectedCombo.value)
+        return
+    }
     const menuId = props.menuItem?.id ?? 0
     emit('submit', {
         menu_item_id: menuId,
@@ -344,13 +350,19 @@ useRealtimeRefresh(async () => { toppings.value = await fetchToppings() }, () =>
 
                             <!-- Header -->
                             <div class="section-header">
-                                    <span class="header-badge">{{ isEditMode ? 'Cập nhật' : 'Thêm món' }}</span>
-                                <h2 class="header-title">{{ menuItem?.name }}</h2>
+                                    <span class="header-badge">{{ isEditMode ? 'Cập nhật' : selectedCombo ? 'COMBO MÓN VÀ NƯỚC' : 'Thêm món' }}</span>
+                                <h2 class="header-title">{{ selectedCombo?.title ?? menuItem?.name }}</h2>
+                                <p v-if="selectedCombo" class="header-desc">{{ menuItem?.name }} + {{ selectedCombo.suggested_item.name }}</p>
+                                <div v-if="selectedCombo" class="combo-includes">
+                                    <img v-if="selectedCombo.suggested_item.image_url" :src="imageUrl(selectedCombo.suggested_item.image_url)" :alt="selectedCombo.suggested_item.name" />
+                                    <span>Gồm 1 {{ menuItem?.name }} và 1 {{ selectedCombo.suggested_item.name }}. Tiết kiệm {{ selectedCombo.saving_formatted }} so với mua riêng.</span>
+                                </div>
+                                <p v-if="selectedCombo && isSpicyNoodle" class="header-desc">Độ cay và topping chỉ áp dụng cho phần mì trong combo.</p>
                                 <p v-if="menuItem?.description" class="header-desc">{{ menuItem.description }}</p>
                                 
                                 <div class="header-price">
-                                    <span class="price-value">{{ menuItem?.price_formatted }}</span>
-                                    <span class="price-unit">/ phần</span>
+                                    <span class="price-value">{{ selectedCombo?.combo_price_formatted ?? menuItem?.price_formatted }}</span>
+                                    <span class="price-unit">/ {{ selectedCombo ? 'combo' : 'phần' }}</span>
                                 </div>
                             </div>
 
@@ -473,7 +485,7 @@ useRealtimeRefresh(async () => { toppings.value = await fetchToppings() }, () =>
                                 </section>
 
                                 <!-- ===== GỢI Ý COMBO NƯỚC UỐNG ===== -->
-                                <section v-if="availableSuggestions.length" class="customize-group">
+                                <section v-if="availableSuggestions.length && !selectedCombo" class="customize-group">
                                     <div class="group-label-row">
                                         <h3 class="group-label">
                                             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="label-icon">
@@ -597,7 +609,7 @@ useRealtimeRefresh(async () => { toppings.value = await fetchToppings() }, () =>
                                     </svg>
                                     <span v-if="loading">Đang xử lý...</span>
                                     <template v-else>
-                                        <span class="btn-text">{{ isEditMode ? 'Lưu thay đổi' : 'Thêm vào giỏ' }}</span>
+                                        <span class="btn-text">{{ isEditMode ? 'Lưu thay đổi' : selectedCombo ? 'Thêm combo vào giỏ' : 'Thêm vào giỏ' }}</span>
                                         <span class="btn-price">{{ totalPriceFormatted }}</span>
                                     </template>
                                 </button>
@@ -611,6 +623,8 @@ useRealtimeRefresh(async () => { toppings.value = await fetchToppings() }, () =>
 </template>
 
 <style scoped>
+.combo-includes { display: flex; align-items: center; gap: .75rem; margin-top: .75rem; color: inherit; }
+.combo-includes img { width: 56px; height: 56px; object-fit: cover; border-radius: .5rem; }
 /* ===== OVERLAY ===== */
 .modal-overlay {
     position: fixed;
@@ -626,7 +640,7 @@ useRealtimeRefresh(async () => { toppings.value = await fetchToppings() }, () =>
 
 /* ===== PANEL ===== */
 .modal-panel {
-    background: var(--color-white);
+    background: var(--color-surface);
     width: 100%;
     max-width: 1000px;
     max-height: 92vh;
@@ -736,7 +750,7 @@ useRealtimeRefresh(async () => { toppings.value = await fetchToppings() }, () =>
     width: 40px;
     height: 40px;
     border-radius: var(--radius-full);
-    background: var(--color-white);
+    background: var(--color-surface);
     border: none;
     display: flex;
     align-items: center;
@@ -922,7 +936,7 @@ useRealtimeRefresh(async () => { toppings.value = await fetchToppings() }, () =>
 }
 
 .segment-btn:hover:not(.active) {
-    background: var(--color-white);
+    background: var(--color-surface);
     color: var(--color-charcoal-black);
 }
 
@@ -1042,7 +1056,7 @@ useRealtimeRefresh(async () => { toppings.value = await fetchToppings() }, () =>
     align-items: center;
     gap: 12px;
     padding: 12px;
-    background: var(--color-white);
+    background: var(--color-surface);
     border: 1px solid var(--color-gray-200);
     border-radius: var(--radius-lg);
     transition: border-color var(--dur-base) var(--ease-out);
@@ -1152,7 +1166,7 @@ useRealtimeRefresh(async () => { toppings.value = await fetchToppings() }, () =>
     font-size: 14px;
     font-family: inherit;
     resize: none;
-    background: var(--color-white);
+    background: var(--color-surface);
     color: var(--color-charcoal-black);
     transition: all 0.2s ease;
     min-height: 80px;
@@ -1190,7 +1204,7 @@ useRealtimeRefresh(async () => { toppings.value = await fetchToppings() }, () =>
 .qty-control {
     display: flex;
     align-items: center;
-    background: var(--color-white);
+    background: var(--color-surface);
     border-radius: var(--radius-xl);
     padding: 4px;
     box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
@@ -1392,7 +1406,7 @@ useRealtimeRefresh(async () => { toppings.value = await fetchToppings() }, () =>
         font-size: 12px;
         font-weight: 600;
         padding: 4px 10px;
-        background: var(--color-white);
+        background: var(--color-surface);
         border-radius: var(--radius-full);
         color: var(--color-charcoal-black);
     }
