@@ -87,7 +87,7 @@ class _SecurityTabState extends ConsumerState<SecurityTab> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        backgroundColor: Colors.white,
+        backgroundColor: AppTheme.surface(ctx),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(AppRadius.lg),
         ),
@@ -135,7 +135,7 @@ class _SecurityTabState extends ConsumerState<SecurityTab> {
         Container(
           padding: const EdgeInsets.all(AppSpacing.md),
           decoration: BoxDecoration(
-            color: Colors.white,
+            color: AppTheme.surface(context),
             borderRadius: BorderRadius.circular(AppRadius.lg),
             border: Border.all(color: AppColors.border),
           ),
@@ -245,7 +245,7 @@ class _SecurityTabState extends ConsumerState<SecurityTab> {
         Container(
           padding: const EdgeInsets.all(AppSpacing.md),
           decoration: BoxDecoration(
-            color: Colors.white,
+            color: AppTheme.surface(context),
             borderRadius: BorderRadius.circular(AppRadius.lg),
             border: Border.all(color: AppColors.border),
           ),
@@ -347,7 +347,7 @@ class _PwField extends StatelessWidget {
           onFieldSubmitted: onSubmitted,
           autocorrect: false,
           enableSuggestions: false,
-          style: const TextStyle(fontSize: 15),
+          style: TextStyle(fontSize: 15, color: AppTheme.ink(context)),
           decoration: InputDecoration(
             isDense: true,
             contentPadding: const EdgeInsets.symmetric(
@@ -355,14 +355,14 @@ class _PwField extends StatelessWidget {
               vertical: AppSpacing.sm,
             ),
             filled: true,
-            fillColor: Colors.white,
+            fillColor: AppTheme.surface(context),
             suffixIcon: IconButton(
               icon: Icon(
                 obscure
                     ? Icons.visibility_outlined
                     : Icons.visibility_off_outlined,
                 size: 20,
-                color: AppColors.textSecondary,
+                color: AppTheme.mutedText(context),
               ),
               tooltip: obscure ? 'Hiện mật khẩu' : 'Ẩn mật khẩu',
               onPressed: onToggle,
@@ -370,7 +370,7 @@ class _PwField extends StatelessWidget {
             enabledBorder: OutlineInputBorder(
               borderRadius: BorderRadius.circular(AppRadius.md),
               borderSide: BorderSide(
-                color: errorText != null ? AppColors.danger : AppColors.border,
+                color: errorText != null ? AppColors.danger : AppTheme.border(context),
               ),
             ),
             focusedBorder: OutlineInputBorder(

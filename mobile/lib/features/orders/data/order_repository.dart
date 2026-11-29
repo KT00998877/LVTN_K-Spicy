@@ -1,10 +1,12 @@
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:image_picker/image_picker.dart';
 
 import '../../../core/api/api_exception.dart';
 import '../../../core/api/dio_client.dart';
 import '../domain/order_models.dart';
 import '../domain/shipper_route.dart';
+import '../domain/shipper_tracking.dart';
 
 /// ============================================================
 /// 📦 ORDER REPOSITORY — giao tiếp /api/orders/me
@@ -15,6 +17,32 @@ import '../domain/shipper_route.dart';
 class OrderRepository {
   OrderRepository(this._dio);
   final Dio _dio;
+
+  Future<void> submitDeliveryRating(
+    int orderId, {
+    required int rating,
+    String? comment,
+    List<XFile> photos = const [],
+  }) async {
+    try {
+      final form = FormData.fromMap({
+        'rating': rating,
+        if (comment != null && comment.trim().isNotEmpty)
+          'comment': comment.trim(),
+        'photos[]': [
+          for (final photo in photos)
+            await MultipartFile.fromFile(photo.path, filename: photo.name),
+        ],
+      });
+      await _dio.post(
+        '/orders/me/$orderId/delivery-rating',
+        data: form,
+        options: Options(contentType: 'multipart/form-data'),
+      );
+    } on DioException catch (e) {
+      throw apiExceptionFromDio(e);
+    }
+  }
 
   /// GET /api/orders/me — danh sách đơn của customer
   Future<OrderListResult> list({
@@ -115,6 +143,17 @@ class OrderRepository {
         throw const ApiException(message: 'Không lấy được đường đi.');
       }
       return ShipperRoute.fromJson(data.cast<String, dynamic>());
+    } on DioException catch (e) {
+      throw apiExceptionFromDio(e);
+    }
+  }
+
+  Future<ShipperTracking> getShipperTracking(int id) async {
+    try {
+      final res = await _dio.get<Map<String, dynamic>>(
+        '/orders/me/$id/shipper-location',
+      );
+      return ShipperTracking.fromJson(res.data ?? const {});
     } on DioException catch (e) {
       throw apiExceptionFromDio(e);
     }

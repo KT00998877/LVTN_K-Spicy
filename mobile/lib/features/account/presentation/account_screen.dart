@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../app/theme.dart';
+import '../../../app/theme_preference.dart';
 import '../../auth/presentation/auth_controller.dart';
 import 'profile_tab.dart';
 import 'reviews_tab.dart';
@@ -65,12 +66,18 @@ class _AccountScreenState extends ConsumerState<AccountScreen>
         user.fullName?.isNotEmpty == true ? user.fullName! : user.name;
 
     return Scaffold(
-      backgroundColor: AppColors.cream,
+      backgroundColor: AppTheme.background(context),
       appBar: AppBar(
         title: const Text('Tài khoản'),
-        backgroundColor: AppColors.cream,
+        backgroundColor: AppTheme.background(context),
         surfaceTintColor: Colors.transparent,
         actions: [
+          const ThemeChoiceButton(),
+          IconButton(
+            tooltip: 'Món yêu thích',
+            onPressed: () => context.push('/favorites'),
+            icon: const Icon(Icons.favorite_border_rounded),
+          ),
           IconButton(
             tooltip: 'Lịch sử đặt bàn',
             onPressed: () => context.push('/reservations/me'),
@@ -147,9 +154,9 @@ class _AccountHeader extends StatelessWidget {
         AppSpacing.md,
         AppSpacing.md,
       ),
-      decoration: const BoxDecoration(
-        color: AppColors.cream,
-        border: Border(bottom: BorderSide(color: AppColors.divider)),
+      decoration: BoxDecoration(
+        color: AppTheme.background(context),
+        border: Border(bottom: BorderSide(color: AppTheme.border(context))),
       ),
       child: Column(
         children: [
@@ -177,9 +184,9 @@ class _AccountHeader extends StatelessWidget {
                       email,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 13,
-                        color: AppColors.textSecondary,
+                        color: AppTheme.mutedText(context),
                       ),
                     ),
                     if (tierName != null) ...[
@@ -231,19 +238,19 @@ class _LoyaltyPill extends StatelessWidget {
           const SizedBox(width: AppSpacing.xs),
           Text(
             '$points',
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 16,
               fontWeight: FontWeight.w800,
-              color: AppColors.charcoal,
+              color: AppTheme.ink(context),
             ),
           ),
           const SizedBox(width: 4),
-          const Text(
+          Text(
             'điểm thưởng',
             style: TextStyle(
               fontSize: 12,
               fontWeight: FontWeight.w700,
-              color: AppColors.textSecondary,
+              color: AppTheme.mutedText(context),
             ),
           ),
         ],
@@ -263,9 +270,9 @@ class _TabStrip extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       height: 52,
-      decoration: const BoxDecoration(
-        color: AppColors.cream,
-        border: Border(bottom: BorderSide(color: AppColors.divider)),
+      decoration: BoxDecoration(
+        color: AppTheme.background(context),
+        border: Border(bottom: BorderSide(color: AppTheme.border(context))),
       ),
       child: ListView.separated(
         scrollDirection: Axis.horizontal,
@@ -305,7 +312,7 @@ class _TabPill extends StatelessWidget {
       builder: (context, _) {
         final selected = controller.index == index;
         return Material(
-          color: selected ? AppColors.spicyRed : Colors.white,
+          color: selected ? AppColors.spicyRed : AppTheme.surface(context),
           borderRadius: BorderRadius.circular(AppRadius.pill),
           child: InkWell(
             borderRadius: BorderRadius.circular(AppRadius.pill),
@@ -317,7 +324,7 @@ class _TabPill extends StatelessWidget {
               decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(AppRadius.pill),
                 border: Border.all(
-                  color: selected ? AppColors.spicyRed : AppColors.border,
+                  color: selected ? AppColors.spicyRed : AppTheme.border(context),
                 ),
               ),
               child: Row(
@@ -325,7 +332,7 @@ class _TabPill extends StatelessWidget {
                   Icon(
                     tab.icon,
                     size: 16,
-                    color: selected ? Colors.white : AppColors.textSecondary,
+                    color: selected ? Colors.white : AppTheme.mutedText(context),
                   ),
                   const SizedBox(width: 6),
                   Text(
@@ -333,7 +340,7 @@ class _TabPill extends StatelessWidget {
                     style: TextStyle(
                       fontSize: 13,
                       fontWeight: FontWeight.w700,
-                      color: selected ? Colors.white : AppColors.textPrimary,
+                      color: selected ? Colors.white : AppTheme.ink(context),
                     ),
                   ),
                 ],

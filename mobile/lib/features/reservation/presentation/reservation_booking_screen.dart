@@ -245,7 +245,7 @@ class _ReservationBookingScreenState
     FocusScope.of(context).unfocus();
     showModalBottomSheet<void>(
       context: context,
-      backgroundColor: AppColors.cream,
+      backgroundColor: AppTheme.surface(context),
       isScrollControlled: true,
       useSafeArea: true,
       isDismissible: false,
@@ -263,7 +263,7 @@ class _ReservationBookingScreenState
     final formState = ref.watch(reservationFormControllerProvider);
 
     return Scaffold(
-      backgroundColor: AppColors.cream,
+      backgroundColor: AppTheme.background(context),
       appBar: AppBar(title: const Text('Đặt bàn')),
       body: asyncOptions.when(
         loading: () => const Center(child: CircularProgressIndicator()),
@@ -556,7 +556,7 @@ class _Card extends StatelessWidget {
       width: double.infinity,
       padding: const EdgeInsets.all(AppSpacing.md),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: AppTheme.surface(context),
         borderRadius: BorderRadius.circular(AppRadius.lg),
         border: Border.all(color: AppColors.border),
       ),
@@ -607,7 +607,7 @@ class _PickerField extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Material(
-      color: Colors.white,
+      color: AppTheme.surface(context),
       borderRadius: BorderRadius.circular(AppRadius.md),
       child: InkWell(
         borderRadius: BorderRadius.circular(AppRadius.md),
@@ -747,7 +747,7 @@ class _ReservationSuccessSheet extends StatelessWidget {
             Container(
               padding: const EdgeInsets.all(AppSpacing.md),
               decoration: BoxDecoration(
-                color: Colors.white,
+                color: AppTheme.surface(context),
                 borderRadius: BorderRadius.circular(AppRadius.lg),
                 border: Border.all(color: AppColors.border),
               ),

@@ -26,6 +26,18 @@ class AuthRepository {
   AuthRepository(this._dio);
   final Dio _dio;
 
+  Future<AuthResult> exchangeGoogleTicket(String ticket, String nonce) async {
+    try {
+      final res = await _dio.publicPost<Map<String, dynamic>>(
+        '${AppConfig.customerAuthPath}/google/exchange',
+        data: {'ticket': ticket, 'nonce': nonce},
+      );
+      return _parseAuthResponse(res.data!, isStaff: false);
+    } on DioException catch (e) {
+      throw e.error is ApiException ? e.error! : apiExceptionFromDio(e);
+    }
+  }
+
   // ────────────────── Customer ─────────────────────────────
   Future<AuthResult> loginCustomer({
     required String email,

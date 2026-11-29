@@ -95,6 +95,7 @@ class Cart {
     required this.totalItems,
     required this.totalQuantity,
     required this.subtotal,
+    required this.comboLines,
   });
 
   final int id;
@@ -103,6 +104,7 @@ class Cart {
   final int totalItems;
   final int totalQuantity;
   final double subtotal;
+  final List<CartComboLine> comboLines;
 
   bool get isEmpty => items.isEmpty;
   bool get isNotEmpty => items.isNotEmpty;
@@ -125,6 +127,43 @@ class Cart {
       subtotal: json['subtotal'] == null
           ? items.fold(0.0, (s, i) => s + i.subtotal)
           : jsonPrice(json['subtotal'], 'cart.subtotal'),
+      comboLines:
+          (json['combo_lines'] as List?)
+              ?.map(
+                (line) => CartComboLine.fromJson(line as Map<String, dynamic>),
+              )
+              .toList() ??
+          <CartComboLine>[],
     );
   }
+}
+
+class CartComboLine {
+  CartComboLine({
+    required this.suggestionId,
+    required this.title,
+    required this.mainId,
+    required this.sideId,
+    required this.quantity,
+    required this.comboPrice,
+    required this.saving,
+  });
+
+  final int suggestionId;
+  final String title;
+  final int mainId;
+  final int sideId;
+  final int quantity;
+  final double comboPrice;
+  final double saving;
+
+  factory CartComboLine.fromJson(Map<String, dynamic> json) => CartComboLine(
+    suggestionId: (json['suggestion_id'] as num).toInt(),
+    title: (json['title'] ?? 'Combo').toString(),
+    mainId: (json['menu_item_id'] as num).toInt(),
+    sideId: (json['suggested_item_id'] as num).toInt(),
+    quantity: (json['quantity'] as num).toInt(),
+    comboPrice: jsonPrice(json['combo_price'], 'cart.combo_price'),
+    saving: jsonPrice(json['saving'], 'cart.combo_saving'),
+  );
 }

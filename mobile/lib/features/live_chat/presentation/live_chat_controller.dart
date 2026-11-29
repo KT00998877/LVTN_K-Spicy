@@ -49,11 +49,14 @@ class LiveChatState {
   final bool isConnected;
   final String? error;
 
-  /// Khách đã nói ít nhất một lượt.
-  ///
-  /// Cờ này quyết định có hiện dòng "Đang chờ nhân viên tư vấn trả lời" hay
-  /// không — mở widget mà chưa nói gì thì hiện dòng đó là vô nghĩa.
-  bool get hasCustomerMessage => messages.any((m) => m.isCustomer);
+  /// Chỉ chờ phản hồi khi lượt nói gần nhất là của khách.
+  bool get isWaitingForStaffReply {
+    if (sessionStatus == LiveChatStatus.closed) return false;
+    for (final message in messages.reversed) {
+      if (message.isCustomer || message.isStaff) return message.isCustomer;
+    }
+    return false;
+  }
 
   /// Nhân viên đã nhận phiên.
   bool get hasStaff =>
@@ -94,11 +97,18 @@ class LiveChatState {
 
 final liveChatControllerProvider =
     StateNotifierProvider<LiveChatController, LiveChatState>((ref) {
-  return LiveChatController(
+  final controller = LiveChatController(
     ref.watch(liveChatRepositoryProvider),
     ref.watch(reverbClientProvider),
     ref.read(authControllerProvider.notifier),
   );
+  ref.listen(authControllerProvider, (previous, next) {
+    if (previous?.user?.id != next.user?.id ||
+        previous?.isAuthenticated != next.isAuthenticated) {
+      controller.onAuthChanged(previousUserId: previous?.user?.id);
+    }
+  });
+  return controller;
 });
 
 class LiveChatController extends StateNotifier<LiveChatState> {
@@ -122,12 +132,16 @@ class LiveChatController extends StateNotifier<LiveChatState> {
   int? get _userId => _auth.state.user?.id;
 
   StreamSubscription<Map<String, dynamic>>? _events;
+  int _loadVersion = 0;
 
   /// Đăng ký lại realtime khi khách đăng nhập xong (từ màn đăng nhập quay lại).
-  void onAuthChanged() {
+  void onAuthChanged({int? previousUserId}) {
+    _loadVersion++;
     if (_auth.state.isAuthenticated) {
       _load();
     } else {
+      unawaited(_clearStoredSessionId(userId: previousUserId));
+      unawaited(_reverb.disconnect());
       state = state.copyWith(
         status: LiveChatViewStatus.requiresLogin,
         clearSession: true,
@@ -137,12 +151,15 @@ class LiveChatController extends StateNotifier<LiveChatState> {
 
   /// Mở hoặc khôi phục phiên.
   Future<void> _load() async {
+    final version = ++_loadVersion;
     state = state.copyWith(status: LiveChatViewStatus.loading, clearError: true);
     try {
       final saved = await _readStoredSessionId();
+      if (version != _loadVersion || !mounted) return;
       if (saved != null) {
         try {
           final session = await _repo.loadSession(saved);
+          if (version != _loadVersion || !mounted) return;
           if (!session.status.isClosed) {
             _applySession(session);
             return;
@@ -152,10 +169,12 @@ class LiveChatController extends StateNotifier<LiveChatState> {
           await _clearStoredSessionId();
         }
       }
-      await _startNewSession();
+      if (version == _loadVersion && mounted) await _startNewSession(version: version);
     } on ApiException catch (e) {
+      if (version != _loadVersion || !mounted) return;
       _handleAuthFailure(e, fallback: e.message);
     } catch (_) {
+      if (version != _loadVersion || !mounted) return;
       state = state.copyWith(
         status: LiveChatViewStatus.failed,
         error: 'Không thể bắt đầu tư vấn trực tiếp. Vui lòng thử lại.',
@@ -163,9 +182,11 @@ class LiveChatController extends StateNotifier<LiveChatState> {
     }
   }
 
-  Future<void> _startNewSession() async {
+  Future<void> _startNewSession({int? version}) async {
     final session = await _repo.startSession();
+    if (!mounted || (version != null && version != _loadVersion)) return;
     await _saveSessionId(session.id);
+    if (!mounted || (version != null && version != _loadVersion)) return;
     _applySession(session);
   }
 
@@ -346,9 +367,9 @@ class LiveChatController extends StateNotifier<LiveChatState> {
     }
   }
 
-  Future<void> _clearStoredSessionId() async {
+  Future<void> _clearStoredSessionId({int? userId}) async {
     try {
-      await _storage.delete(key: AppConfig.liveChatSessionKey(_userId));
+      await _storage.delete(key: AppConfig.liveChatSessionKey(userId ?? _userId));
     } catch (_) {
       // Bỏ qua.
     }

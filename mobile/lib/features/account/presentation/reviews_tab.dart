@@ -130,7 +130,7 @@ class _ReviewCard extends StatelessWidget {
 
     return Container(
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: AppTheme.surface(context),
         borderRadius: BorderRadius.circular(AppRadius.lg),
         border: Border.all(color: AppColors.border),
       ),
@@ -294,6 +294,17 @@ class _ReviewCard extends StatelessWidget {
             )
           else
             const SizedBox(height: AppSpacing.xs),
+          if (!review.isHidden && review.managerReply != null && review.managerReply!.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(AppSpacing.md, 0, AppSpacing.md, AppSpacing.sm),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('Phản hồi từ nhà hàng', style: TextStyle(fontWeight: FontWeight.w700)),
+                  Text(review.managerReply!),
+                ],
+              ),
+            ),
         ],
       ),
     );

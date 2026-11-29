@@ -69,6 +69,8 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
 
   Map<String, dynamic> get _pricingInput => {
     'order_type': _type,
+    'selected_item_ids': ref.read(cartControllerProvider).selectedIds.toList()
+      ..sort(),
     'points_redeemed': int.tryParse(_points.text) ?? 0,
     if (_type == 'ONLINE' && _point != null) ...{
       'delivery_latitude': _point!.latitude,
@@ -104,11 +106,14 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
     });
     final cart = ref.read(cartControllerProvider);
     if (cart.isEmpty ||
+        cart.selectedIds.isEmpty ||
         cart.pendingCheckout != null ||
-        (_type == 'ONLINE' && _point == null))
+        (_type == 'ONLINE' && _point == null)) {
       return;
-    if (int.tryParse(_points.text) == null || int.parse(_points.text) < 0)
+    }
+    if (int.tryParse(_points.text) == null || int.parse(_points.text) < 0) {
       return;
+    }
     setState(() => _quoting = true);
     _debounce = Timer(const Duration(milliseconds: 300), () async {
       try {
@@ -142,10 +147,11 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
           _fieldErrors = e.errors ?? {};
         });
       } catch (_) {
-        if (mounted && revision == _revision)
+        if (mounted && revision == _revision) {
           setState(
             () => _error = 'Không lấy được tổng tiền. Vui lòng thử lại.',
           );
+        }
       } finally {
         if (mounted && revision == _revision) setState(() => _quoting = false);
       }
@@ -179,8 +185,9 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
     } on ApiException catch (e) {
       if (mounted) setState(() => _error = e.message);
     } catch (_) {
-      if (mounted)
+      if (mounted) {
         setState(() => _error = 'Không mở được bản đồ. Vui lòng thử lại.');
+      }
     } finally {
       if (mounted) setState(() => _openingMap = false);
     }
@@ -191,6 +198,10 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
     final state = ref.read(cartControllerProvider);
     if (state.isLoading || state.isSubmitting) return;
     if (state.pendingCheckout == null) {
+      if (state.selectedIds.isEmpty) {
+        setState(() => _error = 'Hãy quay lại giỏ hàng và chọn món muốn đặt.');
+        return;
+      }
       if (!_form.currentState!.validate()) return;
       if (_type == 'ONLINE' && _point == null) {
         setState(() => _error = 'Vui lòng chọn vị trí giao hàng trên bản đồ.');
@@ -202,7 +213,7 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
           _quotedVersion != state.cart?.version) {
         setState(
           () => _error =
-              'Vui lòng cập nhật tổng tiền và kiểm tra ưu đãi trước khi đặt.',
+              'Chưa tính được tổng tiền. Vui lòng kiểm tra ưu đãi, điểm sử dụng và vị trí giao hàng.',
         );
         return;
       }
@@ -299,7 +310,7 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
                       child: const Text('Tải lại giỏ hàng'),
                     ),
                     TextButton(
-                      onPressed: () => context.go('/home'),
+                      onPressed: () => context.go('/menu'),
                       child: const Text('Tiếp tục chọn món'),
                     ),
                   ],
@@ -333,11 +344,12 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
                           VoucherPickerField(
                             appliedCode: _voucherPreview?.code,
                             preview: _voucherPreview,
-                            subtotal: state.subtotal,
+                            subtotal: state.selectedSubtotal,
                             onChanged: _onVoucherChanged,
                             errorText: _quote?.voucherError,
                             enabled: !locked,
                           ),
+                          const SizedBox(height: 16),
                           TextFormField(
                             controller: _points,
                             key: const ValueKey('checkout-points'),
@@ -449,7 +461,7 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
                       ),
                     ),
                     _heading('Món đã chọn'),
-                    for (final item in state.cart!.items)
+                    for (final item in state.selectedItems)
                       ListTile(
                         contentPadding: EdgeInsets.zero,
                         title: Text('${item.quantity} × ${item.menuItemName}'),
@@ -462,9 +474,14 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
                         ),
                         trailing: Text(MoneyVnd.format(item.subtotal)),
                       ),
-                    _money('Tạm tính', state.subtotal),
+                    _money('Tạm tính', state.selectedSubtotal),
                     if (_quoting) const LinearProgressIndicator(),
                     if (_quote != null) ...[
+                      if (_quote!.amount('combo_discount') > 0)
+                        _money(
+                          'Tiết kiệm combo',
+                          -_quote!.amount('combo_discount'),
+                        ),
                       _money('Phí giao hàng', _quote!.amount('shipping_fee')),
                       _money(
                         'Giảm voucher',
@@ -480,23 +497,33 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
                     if (_error != null)
                       Padding(
                         padding: const EdgeInsets.symmetric(vertical: 12),
-                        child: Text(
-                          _error!,
-                          style: TextStyle(
-                            color: Theme.of(context).colorScheme.error,
-                          ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              _error!,
+                              style: TextStyle(
+                                color: Theme.of(context).colorScheme.error,
+                              ),
+                            ),
+                            if (_quote == null)
+                              TextButton(
+                                onPressed: _scheduleQuote,
+                                child: const Text('Thử tính lại'),
+                              ),
+                          ],
                         ),
                       ),
                     if (_type == 'ONLINE' && _point == null)
                       const Text(
                         'Chọn vị trí trên bản đồ để tính phí giao hàng.',
                       ),
-                    OutlinedButton(
-                      onPressed: locked || _quoting ? null : _scheduleQuote,
-                      child: const Text('Cập nhật tổng tiền'),
-                    ),
                     FilledButton(
-                      onPressed: locked || state.isLoading ? null : _submit,
+                      onPressed:
+                          locked || state.isLoading || state.selectedIds.isEmpty ||
+                              (_quote == null && !_quoting) || _quoting
+                          ? null
+                          : _submit,
                       child: Text(
                         _submitting ? 'Đang đặt món…' : 'Xác nhận đặt món',
                       ),

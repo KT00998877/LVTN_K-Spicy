@@ -8,6 +8,7 @@ import '../../../shared/widgets/common_widgets.dart';
 import '../data/menu_repository.dart';
 import '../domain/menu_models.dart';
 import '../domain/menu_review_models.dart';
+import 'menu_review_sheet.dart';
 
 final _menuReviewsProvider = FutureProvider.autoDispose
     .family<MenuReviewsPage, ({int itemId, int page})>(
@@ -70,6 +71,24 @@ class _MenuReviewsScreenState extends ConsumerState<MenuReviewsScreen> {
                   '${page.summary.displayAverage}/5 sao · ${page.summary.count} đánh giá',
                 ),
               const SizedBox(height: AppSpacing.md),
+                OutlinedButton.icon(
+                  onPressed: () async {
+                    final saved = await MenuReviewSheet.show(
+                      context, widget.item.id, widget.item.name,
+                    );
+                    if (saved) {
+                      ref.invalidate(provider);
+                      if (context.mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(content: Text('Đã lưu đánh giá món.')),
+                        );
+                      }
+                    }
+                  },
+                  icon: const Icon(Icons.rate_review_outlined),
+                  label: const Text('Viết đánh giá'),
+                ),
+                const SizedBox(height: AppSpacing.md),
               if (page.items.isEmpty)
                 const Center(child: Text('Chưa có đánh giá nào.')),
               for (final review in page.items) _MenuReviewCard(review: review),
@@ -153,6 +172,20 @@ class _MenuReviewCard extends StatelessWidget {
                 ],
               ),
               if (review.comment.isNotEmpty) Text(review.comment),
+              if (review.managerReply case final reply?)
+                if (reply.isNotEmpty)
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(AppSpacing.sm),
+                    color: AppColors.creamSoft,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text('Phản hồi từ nhà hàng', style: TextStyle(fontWeight: FontWeight.w700)),
+                        Text(reply),
+                      ],
+                    ),
+                  ),
               if (review.photos.isNotEmpty)
                 Wrap(
                   spacing: AppSpacing.xs,

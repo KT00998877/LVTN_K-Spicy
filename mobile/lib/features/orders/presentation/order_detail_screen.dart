@@ -8,10 +8,13 @@ import '../../../core/utils/money_vnd.dart';
 import '../../../core/api/api_exception.dart';
 import '../../../shared/widgets/common_widgets.dart';
 import '../../cart/presentation/cart_controller.dart';
+import '../../menu/presentation/menu_review_sheet.dart';
 import '../data/order_repository.dart';
 import '../domain/order_models.dart';
 import 'cancel_order_dialog.dart';
+import 'delivery_rating_section.dart';
 import 'order_controller.dart';
+import 'order_realtime.dart';
 import 'order_visuals.dart';
 
 /// ============================================================
@@ -33,10 +36,11 @@ class OrderDetailScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    ref.watch(orderRealtimeProvider(orderId));
     final state = ref.watch(orderDetailControllerProvider(orderId));
 
     return Scaffold(
-      backgroundColor: AppColors.cream,
+      backgroundColor: AppTheme.background(context),
       appBar: AppBar(
         leading: BackButton(
           onPressed: () {
@@ -143,6 +147,11 @@ class OrderDetailScreen extends ConsumerWidget {
             ),
             const SizedBox(height: AppSpacing.xs),
             _DeliveryCard(order: order),
+          ],
+
+          if (order.canRateDelivery) ...[
+            const SizedBox(height: AppSpacing.md),
+            DeliveryRatingSection(order: order),
           ],
 
           const SizedBox(height: AppSpacing.md),
@@ -306,7 +315,9 @@ class _ActionBarState extends ConsumerState<_ActionBar> {
       buttons.add(
         _primaryAction(
           icon: Icons.map_rounded,
-          label: 'Theo dõi shipper',
+          label: order.status == OrderStatus.delivered
+              ? 'Xem bản đồ giao hàng'
+              : 'Theo dõi tài xế',
           color: AppColors.charcoal,
           enabled: !busy && !reordering,
           onPressed: () => context.push('/orders/${order.id}/route'),
@@ -589,9 +600,9 @@ class _Timeline extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(AppSpacing.md),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: AppTheme.surface(context),
         borderRadius: BorderRadius.circular(AppRadius.lg),
-        border: Border.all(color: AppColors.border),
+        border: Border.all(color: AppTheme.border(context)),
       ),
       child: Column(
         children: [
@@ -610,7 +621,7 @@ class _Timeline extends StatelessWidget {
                 width: 2,
                 color: (!isCancelled && i < current)
                     ? AppColors.success
-                    : AppColors.border,
+                    : AppTheme.border(context),
               ),
           ],
         ],
@@ -651,11 +662,13 @@ class _TimelineRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final color = isCancelledFlow
-        ? AppColors.textMuted
-        : (isPast ? AppColors.success : AppColors.border);
+        ? AppTheme.mutedText(context)
+        : (isPast
+            ? (AppTheme.isDark(context) ? const Color(0xFF2F9E65) : AppColors.success)
+            : AppTheme.border(context));
     final textColor = (isPast || isCurrent) && !isCancelledFlow
-        ? AppColors.textPrimary
-        : AppColors.textMuted;
+        ? AppTheme.ink(context)
+        : AppTheme.mutedText(context);
     final timeText = event?.createdAt != null
         ? DateFormat('HH:mm · dd/MM').format(event!.createdAt!)
         : null;
@@ -667,7 +680,7 @@ class _TimelineRow extends StatelessWidget {
           width: 32,
           height: 32,
           decoration: BoxDecoration(
-            color: isPast || isCurrent ? color : Colors.white,
+            color: isPast || isCurrent ? color : AppTheme.surface(context),
             shape: BoxShape.circle,
             border: Border.all(color: color, width: 2),
           ),
@@ -675,7 +688,7 @@ class _TimelineRow extends StatelessWidget {
           child: Icon(
             milestone.icon,
             size: 16,
-            color: (isPast || isCurrent) ? Colors.white : color,
+            color: (isPast || isCurrent) ? Colors.white : AppTheme.mutedText(context),
           ),
         ),
         const SizedBox(width: 10),
@@ -694,8 +707,8 @@ class _TimelineRow extends StatelessWidget {
               if (timeText != null)
                 Text(
                   timeText,
-                  style: const TextStyle(
-                    color: AppColors.textMuted,
+                  style: TextStyle(
+                    color: AppTheme.mutedText(context),
                     fontSize: 11,
                   ),
                 ),
@@ -716,14 +729,17 @@ class _ItemsCard extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: AppTheme.surface(context),
         borderRadius: BorderRadius.circular(AppRadius.lg),
-        border: Border.all(color: AppColors.border),
+        border: Border.all(color: AppTheme.border(context)),
       ),
       child: Column(
         children: [
           for (int i = 0; i < order.items.length; i++) ...[
-            _ItemRow(item: order.items[i]),
+            _ItemRow(
+              item: order.items[i],
+              canReview: order.status == OrderStatus.completed,
+            ),
             if (i < order.items.length - 1)
               const Divider(height: 1, indent: 16, endIndent: 16),
           ],
@@ -734,8 +750,9 @@ class _ItemsCard extends StatelessWidget {
 }
 
 class _ItemRow extends StatelessWidget {
-  const _ItemRow({required this.item});
+  const _ItemRow({required this.item, required this.canReview});
   final OrderItem item;
+  final bool canReview;
 
   @override
   Widget build(BuildContext context) {
@@ -748,14 +765,18 @@ class _ItemRow extends StatelessWidget {
             width: 36,
             height: 36,
             decoration: BoxDecoration(
-              color: AppColors.spicyRedSoft,
+              color: AppTheme.isDark(context)
+                  ? AppColors.spicyRed.withValues(alpha: 0.2)
+                  : AppColors.spicyRedSoft,
               borderRadius: BorderRadius.circular(AppRadius.sm),
             ),
             alignment: Alignment.center,
             child: Text(
               '${item.quantity}x',
-              style: const TextStyle(
-                color: AppColors.spicyRed,
+              style: TextStyle(
+                color: AppTheme.isDark(context)
+                    ? const Color(0xFFFF8A80)
+                    : AppColors.spicyRed,
                 fontWeight: FontWeight.w800,
                 fontSize: 13,
               ),
@@ -788,9 +809,9 @@ class _ItemRow extends StatelessWidget {
                   const SizedBox(height: 4),
                   Text(
                     '+ ${item.toppings.map((t) => t.name).join(', ')}',
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 12,
-                      color: AppColors.textSecondary,
+                      color: AppTheme.mutedText(context),
                     ),
                   ),
                 ],
@@ -798,13 +819,30 @@ class _ItemRow extends StatelessWidget {
                   const SizedBox(height: 4),
                   Text(
                     'Ghi chú: ${item.note}',
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 11,
                       fontStyle: FontStyle.italic,
-                      color: AppColors.textMuted,
+                      color: AppTheme.mutedText(context),
                     ),
                   ),
                 ],
+                if (canReview && item.menuItemId > 0)
+                  TextButton.icon(
+                    onPressed: () async {
+                      final saved = await MenuReviewSheet.show(
+                        context,
+                        item.menuItemId,
+                        item.name,
+                      );
+                      if (saved && context.mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(content: Text('Đã lưu đánh giá món.')),
+                        );
+                      }
+                    },
+                    icon: const Icon(Icons.rate_review_outlined),
+                    label: const Text('Đánh giá món'),
+                  ),
               ],
             ),
           ),
@@ -833,9 +871,9 @@ class _PaymentSummary extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(AppSpacing.md),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: AppTheme.surface(context),
         borderRadius: BorderRadius.circular(AppRadius.lg),
-        border: Border.all(color: AppColors.border),
+        border: Border.all(color: AppTheme.border(context)),
       ),
       child: Column(
         children: [
@@ -893,17 +931,17 @@ class _PaymentSummary extends StatelessWidget {
             const SizedBox(height: 10),
             Row(
               children: [
-                const Icon(
+                Icon(
                   Icons.receipt_outlined,
                   size: 14,
-                  color: AppColors.textMuted,
+                  color: AppTheme.mutedText(context),
                 ),
                 const SizedBox(width: 4),
                 Text(
                   'Hoá đơn ${order.payment!.invoiceCode}',
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 12,
-                    color: AppColors.textMuted,
+                    color: AppTheme.mutedText(context),
                     fontWeight: FontWeight.w600,
                   ),
                 ),
@@ -929,11 +967,11 @@ class _Row extends StatelessWidget {
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
-        Text(label, style: const TextStyle(color: AppColors.textSecondary)),
+        Text(label, style: TextStyle(color: AppTheme.mutedText(context))),
         Text(
           value,
           style: TextStyle(
-            color: color ?? AppColors.textPrimary,
+            color: color ?? AppTheme.ink(context),
             fontWeight: FontWeight.w700,
           ),
         ),
@@ -952,9 +990,9 @@ class _DeliveryCard extends ConsumerWidget {
     return Container(
       padding: const EdgeInsets.all(AppSpacing.md),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: AppTheme.surface(context),
         borderRadius: BorderRadius.circular(AppRadius.lg),
-        border: Border.all(color: AppColors.border),
+        border: Border.all(color: AppTheme.border(context)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1000,7 +1038,11 @@ class _DeliveryCard extends ConsumerWidget {
               child: OutlinedButton.icon(
                 onPressed: () => context.push('/orders/${order.id}/route'),
                 icon: const Icon(Icons.map_rounded),
-                label: const Text('Xem đường đi trên bản đồ'),
+                label: Text(
+                  order.status == OrderStatus.delivered
+                      ? 'Xem bản đồ giao hàng'
+                      : 'Xem vị trí tài xế trên bản đồ',
+                ),
               ),
             ),
           ],
@@ -1033,9 +1075,9 @@ class _InfoRow extends StatelessWidget {
             children: [
               Text(
                 label,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 11,
-                  color: AppColors.textMuted,
+                  color: AppTheme.mutedText(context),
                   fontWeight: FontWeight.w700,
                   letterSpacing: 0.5,
                 ),
@@ -1095,9 +1137,9 @@ class _CancelledBanner extends StatelessWidget {
                   const SizedBox(height: 2),
                   Text(
                     'Huỷ lúc ${DateFormat('HH:mm dd/MM/yyyy').format(order.cancelledAt!.toLocal())}',
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 12,
-                      color: AppColors.textSecondary,
+                      color: AppTheme.mutedText(context),
                     ),
                   ),
                 ],
@@ -1106,9 +1148,9 @@ class _CancelledBanner extends StatelessWidget {
                   const SizedBox(height: 4),
                   Text(
                     'Lý do: ${order.cancellationReason}',
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 12.5,
-                      color: AppColors.textSecondary,
+                      color: AppTheme.mutedText(context),
                       fontStyle: FontStyle.italic,
                     ),
                   ),
@@ -1132,9 +1174,9 @@ class _MetaCard extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(AppSpacing.md),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: AppTheme.surface(context),
         borderRadius: BorderRadius.circular(AppRadius.lg),
-        border: Border.all(color: AppColors.border),
+        border: Border.all(color: AppTheme.border(context)),
       ),
       child: Column(
         children: [
@@ -1186,9 +1228,9 @@ class _MetaRow extends StatelessWidget {
           width: 88,
           child: Text(
             label,
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 12,
-              color: AppColors.textMuted,
+              color: AppTheme.mutedText(context),
               fontWeight: FontWeight.w600,
             ),
           ),
@@ -1196,9 +1238,9 @@ class _MetaRow extends StatelessWidget {
         Expanded(
           child: Text(
             value,
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 12,
-              color: AppColors.textPrimary,
+              color: AppTheme.ink(context),
               fontWeight: FontWeight.w700,
             ),
           ),
@@ -1224,11 +1266,11 @@ class _SectionTitle extends StatelessWidget {
           const SizedBox(width: 6),
           Text(
             text,
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 13,
               fontWeight: FontWeight.w800,
               letterSpacing: -0.1,
-              color: AppColors.textPrimary,
+              color: AppTheme.ink(context),
             ),
           ),
         ],

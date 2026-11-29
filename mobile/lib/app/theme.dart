@@ -170,6 +170,96 @@ class AppTypography {
 class AppTheme {
   AppTheme._();
 
+  static bool isDark(BuildContext context) => Theme.of(context).brightness == Brightness.dark;
+  static Color background(BuildContext context) => Theme.of(context).scaffoldBackgroundColor;
+  static Color surface(BuildContext context) => Theme.of(context).colorScheme.surface;
+  static Color border(BuildContext context) => isDark(context) ? const Color(0xFF5A444A) : AppColors.border;
+  static Color mutedText(BuildContext context) => isDark(context) ? const Color(0xFFCAB8B5) : AppColors.textSecondary;
+  static Color ink(BuildContext context) => Theme.of(context).colorScheme.onSurface;
+
+  static ThemeData dark() {
+    const background = Color(0xFF171214);
+    const surface = Color(0xFF282024);
+    const ink = Color(0xFFF5EDEB);
+    const muted = Color(0xFFCAB8B5);
+    const border = Color(0xFF5A444A);
+    const action = Color(0xFFB5332D);
+    final scheme = ColorScheme.fromSeed(
+      seedColor: action,
+      brightness: Brightness.dark,
+      primary: action,
+      onPrimary: Colors.white,
+      surface: surface,
+      onSurface: ink,
+      error: const Color(0xFFFFB7B9),
+    );
+    final base = ThemeData(useMaterial3: true, colorScheme: scheme);
+    final brandedText = AppTypography.textTheme(base.textTheme);
+    final text = brandedText.apply(
+      bodyColor: ink, displayColor: ink,
+    ).copyWith(
+      bodyMedium: brandedText.bodyMedium?.copyWith(color: muted),
+      bodySmall: brandedText.bodySmall?.copyWith(color: muted),
+    );
+    return base.copyWith(
+      scaffoldBackgroundColor: background,
+      textTheme: text,
+      appBarTheme: AppBarTheme(
+        backgroundColor: background,
+        foregroundColor: ink,
+        scrolledUnderElevation: 0,
+        titleTextStyle: text.titleLarge,
+      ),
+      cardTheme: CardThemeData(
+        color: surface,
+        elevation: 0,
+        margin: EdgeInsets.zero,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadius.lg)),
+      ),
+      navigationBarTheme: NavigationBarThemeData(
+        backgroundColor: surface,
+        indicatorColor: const Color(0xFF533135),
+        labelTextStyle: WidgetStatePropertyAll(text.labelMedium),
+      ),
+      bottomNavigationBarTheme: const BottomNavigationBarThemeData(
+        backgroundColor: surface,
+        selectedItemColor: Color(0xFFFF8A82),
+        unselectedItemColor: muted,
+        type: BottomNavigationBarType.fixed,
+      ),
+      elevatedButtonTheme: ElevatedButtonThemeData(
+        style: ElevatedButton.styleFrom(
+          backgroundColor: action,
+          foregroundColor: Colors.white,
+          textStyle: text.labelLarge?.copyWith(fontSize: 16),
+        ),
+      ),
+      textButtonTheme: TextButtonThemeData(
+        style: TextButton.styleFrom(
+          foregroundColor: ink,
+          textStyle: text.labelLarge,
+        ),
+      ),
+      outlinedButtonTheme: OutlinedButtonThemeData(
+        style: OutlinedButton.styleFrom(foregroundColor: ink, side: const BorderSide(color: border)),
+      ),
+      inputDecorationTheme: InputDecorationTheme(
+        filled: true,
+        fillColor: surface,
+        labelStyle: const TextStyle(color: muted),
+        enabledBorder: OutlineInputBorder(borderSide: const BorderSide(color: border), borderRadius: BorderRadius.circular(AppRadius.md)),
+        focusedBorder: OutlineInputBorder(borderSide: const BorderSide(color: Color(0xFFFF8A82)), borderRadius: BorderRadius.circular(AppRadius.md)),
+      ),
+      dividerTheme: const DividerThemeData(color: border, thickness: 1),
+      chipTheme: ChipThemeData(
+        backgroundColor: const Color(0xFF33272B),
+        labelStyle: const TextStyle(color: ink),
+        side: BorderSide.none,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadius.pill)),
+      ),
+    );
+  }
+
   static ThemeData light() {
     final colorScheme = ColorScheme.fromSeed(
       seedColor: AppColors.spicyRed,

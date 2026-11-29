@@ -313,6 +313,10 @@ class OrderDetail {
     this.cancelledAt,
     this.cancellationReason,
     this.shipperName,
+    this.deliveryRating,
+    this.deliveryComment,
+    this.deliveryRatedAt,
+    this.deliveryPhotos = const [],
     this.payment,
     this.events = const [],
   });
@@ -343,10 +347,15 @@ class OrderDetail {
   final String? cancellationReason;
   final int? pointsAwarded;
   final String? shipperName;
+  final int? deliveryRating;
+  final String? deliveryComment;
+  final DateTime? deliveryRatedAt;
+  final List<DeliveryRatingPhoto> deliveryPhotos;
   final OrderPayment? payment;
   final List<OrderEvent> events;
 
   bool get isOnline => orderType == OrderType.online;
+  bool get canRateDelivery => isOnline && status == OrderStatus.completed;
   bool get isTakeaway => orderType == OrderType.takeaway;
 
   /// Khách có thể xác nhận "Tôi đã nhận hàng" khi đơn DELIVERED
@@ -357,8 +366,7 @@ class OrderDetail {
   ///  - status = PENDING (nhà hàng chưa xác nhận)
   ///  - chưa bị huỷ trước đó
   bool get canCancel =>
-      (isOnline || isTakeaway) &&
-      status == OrderStatus.pending;
+      (isOnline || isTakeaway) && status == OrderStatus.pending;
 
   /// Đơn đang giao → mở màn theo dõi shipper được
   bool get canTrackShipper =>
@@ -411,6 +419,18 @@ class OrderDetail {
     cancelledAt: _parseDate(json['cancelled_at']?.toString()),
     cancellationReason: json['cancellation_reason']?.toString(),
     shipperName: json['shipper_name']?.toString(),
+    deliveryRating: (json['delivery_rating'] as num?)?.toInt(),
+    deliveryComment: json['delivery_comment']?.toString(),
+    deliveryRatedAt: _parseDate(json['delivery_rated_at']?.toString()),
+    deliveryPhotos:
+        (json['delivery_photos'] as List?)
+            ?.map(
+              (photo) => DeliveryRatingPhoto.fromJson(
+                (photo as Map).cast<String, dynamic>(),
+              ),
+            )
+            .toList() ??
+        const [],
     payment: json['payment'] == null
         ? null
         : OrderPayment.fromJson(
@@ -455,4 +475,16 @@ class OrderListMeta {
     perPage: (json['per_page'] as num?)?.toInt() ?? 10,
     total: (json['total'] as num?)?.toInt() ?? 0,
   );
+}
+
+class DeliveryRatingPhoto {
+  DeliveryRatingPhoto({required this.id, required this.url});
+  final int id;
+  final String url;
+
+  factory DeliveryRatingPhoto.fromJson(Map<String, dynamic> json) =>
+      DeliveryRatingPhoto(
+        id: (json['id'] as num).toInt(),
+        url: (json['url'] ?? '').toString(),
+      );
 }

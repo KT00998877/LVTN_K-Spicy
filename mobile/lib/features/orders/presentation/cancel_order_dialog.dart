@@ -135,7 +135,7 @@ class _CancelOrderDialogState extends ConsumerState<CancelOrderDialog> {
   @override
   Widget build(BuildContext context) {
     return Dialog(
-      backgroundColor: AppColors.cream,
+      backgroundColor: AppTheme.surface(context),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(AppRadius.lg),
       ),

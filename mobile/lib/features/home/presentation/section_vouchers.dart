@@ -20,7 +20,7 @@ class HomeVouchersSection extends ConsumerWidget {
     if (vouchers == null || vouchers.isEmpty) return const SizedBox.shrink();
 
     return ColoredBox(
-      color: Colors.white,
+      color: AppTheme.surface(context),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
         child: Column(

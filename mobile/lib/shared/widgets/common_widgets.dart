@@ -46,10 +46,10 @@ class SpicySelector extends StatelessWidget {
                     vertical: AppSpacing.xs,
                   ),
                   decoration: BoxDecoration(
-                    color: selected ? AppColors.spicyRed : Colors.white,
+                    color: selected ? AppColors.spicyRed : AppTheme.surface(context),
                     borderRadius: BorderRadius.circular(AppRadius.pill),
                     border: Border.all(
-                      color: selected ? AppColors.spicyRed : AppColors.border,
+                      color: selected ? AppColors.spicyRed : AppTheme.border(context),
                       width: 1.5,
                     ),
                   ),
@@ -61,7 +61,7 @@ class SpicySelector extends StatelessWidget {
                         style: TextStyle(
                           fontSize: 13,
                           fontWeight: FontWeight.w600,
-                          color: selected ? Colors.white : AppColors.textPrimary,
+                          color: selected ? Colors.white : AppTheme.ink(context),
                         ),
                       ),
                     ],

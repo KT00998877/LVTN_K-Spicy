@@ -5,12 +5,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../app/theme.dart';
+import '../../../app/theme_preference.dart';
 import '../../../core/utils/money_vnd.dart';
 import '../../../shared/widgets/common_widgets.dart';
 import '../../../shared/widgets/food_card.dart';
 import '../../menu/domain/menu_models.dart';
 import '../domain/cart_models.dart';
 import 'cart_controller.dart';
+import 'cart_group_panel.dart';
 
 /// ============================================================
 /// 🛒 CART TAB — phiên bản mobile-first dùng cho bottom nav
@@ -46,6 +48,7 @@ class _CartTabScreenState extends ConsumerState<CartTabScreen> {
         title: const Text('Xoá toàn bộ giỏ hàng?'),
         content: const Text('Bạn sẽ mất tất cả món đã chọn.'),
         actions: [
+          const ThemeChoiceButton(),
           TextButton(
             onPressed: () => Navigator.pop(dialogContext, false),
             child: const Text('Huỷ'),
@@ -77,7 +80,7 @@ class _CartTabScreenState extends ConsumerState<CartTabScreen> {
     });
 
     return Scaffold(
-      backgroundColor: AppColors.cream,
+      backgroundColor: AppTheme.background(context),
       appBar: AppBar(
         title: const Text('Giỏ hàng'),
         actions: [
@@ -95,7 +98,11 @@ class _CartTabScreenState extends ConsumerState<CartTabScreen> {
         child: _buildBody(state),
       ),
       bottomNavigationBar: state.isNotEmpty
-          ? _CartBottomBar(subtotal: state.subtotal)
+          ? _CartBottomBar(
+              subtotal: state.selectedSubtotal,
+              selectedCount: state.selectedItems.length,
+              canCheckout: state.canMutate,
+            )
           : null,
     );
   }
@@ -129,12 +136,7 @@ class _CartTabScreenState extends ConsumerState<CartTabScreen> {
         title: 'Giỏ hàng trống',
         subtitle: 'Hãy chọn món bạn thích nhé!',
         actionLabel: 'Khám phá menu',
-        onAction: () {
-          // Switch sang tab Menu (index 1) thông qua parent shell.
-          // Ở đây ta dùng context.go để đưa về home, parent
-          // shell sẽ xử lý.
-          context.go('/home');
-        },
+        onAction: () => context.go('/menu'),
       );
     }
 
@@ -147,9 +149,13 @@ class _CartTabScreenState extends ConsumerState<CartTabScreen> {
         AppSpacing.md,
       ),
       children: [
-        for (int i = 0; i < state.cart!.items.length; i++) ...[
-          _CartItemTile(item: state.cart!.items[i]),
-          if (i < state.cart!.items.length - 1)
+        for (int i = 0; i < cartGroups(state.cart!).length; i++) ...[
+          CartGroupPanel(
+            group: cartGroups(state.cart!)[i],
+            itemBuilder: (item, inCombo) =>
+                _CartItemTile(item: item, inCombo: inCombo),
+          ),
+          if (i < cartGroups(state.cart!).length - 1)
             const SizedBox(height: AppSpacing.sm),
         ],
         const SizedBox(height: AppSpacing.md),
@@ -161,15 +167,16 @@ class _CartTabScreenState extends ConsumerState<CartTabScreen> {
 
 /// ───────────────── Item tile ─────────────────
 class _CartItemTile extends ConsumerWidget {
-  const _CartItemTile({required this.item});
+  const _CartItemTile({required this.item, required this.inCombo});
   final CartItem item;
+  final bool inCombo;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final unitPrice = item.unitPrice + item.toppingPrice;
     return Container(
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: AppTheme.surface(context),
         borderRadius: BorderRadius.circular(AppRadius.lg),
         boxShadow: AppShadow.card,
       ),
@@ -184,9 +191,12 @@ class _CartItemTile extends ConsumerWidget {
             child: BackendImage(
               imageUrl: item.menuItemImageUrl,
               fit: BoxFit.cover,
-              placeholder: (_, __) => Container(color: AppColors.creamSoft),
-              errorWidget: (_, __, ___) =>
-                  Container(color: AppColors.creamSoft),
+              placeholder: (_, __) => Container(
+                color: Theme.of(context).colorScheme.surfaceContainerHighest,
+              ),
+              errorWidget: (_, __, ___) => Container(
+                color: Theme.of(context).colorScheme.surfaceContainerHighest,
+              ),
             ),
           ),
           Expanded(
@@ -214,18 +224,18 @@ class _CartItemTile extends ConsumerWidget {
                     children: [
                       Text(
                         'Cấp ${item.spicyLevel}',
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 11,
-                          color: AppColors.textSecondary,
+                          color: AppTheme.mutedText(context),
                           fontWeight: FontWeight.w700,
                         ),
                       ),
                       const SizedBox(width: 8),
                       Text(
                         MoneyVnd.format(unitPrice),
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 11,
-                          color: AppColors.textMuted,
+                          color: AppTheme.mutedText(context),
                           fontWeight: FontWeight.w700,
                         ),
                       ),
@@ -237,9 +247,9 @@ class _CartItemTile extends ConsumerWidget {
                       '+ ${item.toppings.map((t) => t.name).join(', ')}',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 11,
-                        color: AppColors.textSecondary,
+                        color: AppTheme.mutedText(context),
                       ),
                     ),
                   ],
@@ -249,10 +259,10 @@ class _CartItemTile extends ConsumerWidget {
                       '📝 ${item.note!}',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 10,
                         fontStyle: FontStyle.italic,
-                        color: AppColors.textMuted,
+                        color: AppTheme.mutedText(context),
                       ),
                     ),
                   ],
@@ -266,39 +276,42 @@ class _CartItemTile extends ConsumerWidget {
                         size: PriceSize.small,
                       ),
 
-                      IconButton(
-                        tooltip: 'Sửa món',
-                        icon: const Icon(Icons.edit_outlined),
-                        onPressed: !ref.watch(cartControllerProvider).canMutate
-                            ? null
-                            : () => QuickAddSheet.show(
-                                context,
-                                MenuItem(
-                                  id: item.menuItemId,
-                                  name: item.menuItemName,
-                                  slug: '',
-                                  imageUrl: item.menuItemImageUrl,
-                                  price: item.unitPrice,
+                      if (!inCombo)
+                        IconButton(
+                          tooltip: 'Sửa món',
+                          icon: const Icon(Icons.edit_outlined),
+                          onPressed:
+                              !ref.watch(cartControllerProvider).canMutate
+                              ? null
+                              : () => QuickAddSheet.show(
+                                  context,
+                                  MenuItem(
+                                    id: item.menuItemId,
+                                    name: item.menuItemName,
+                                    slug: '',
+                                    imageUrl: item.menuItemImageUrl,
+                                    price: item.unitPrice,
+                                  ),
+                                  cartItem: item,
                                 ),
-                                cartItem: item,
-                              ),
-                      ),
-                      QuantityStepper(
-                        value: item.quantity,
-                        max: 99,
-                        min: 0,
-                        onChanged: (v) {
-                          if (v == 0) {
-                            ref
-                                .read(cartControllerProvider.notifier)
-                                .removeItem(item.id);
-                          } else {
-                            ref
-                                .read(cartControllerProvider.notifier)
-                                .updateQuantity(item.id, v);
-                          }
-                        },
-                      ),
+                        ),
+                      if (!inCombo)
+                        QuantityStepper(
+                          value: item.quantity,
+                          max: 99,
+                          min: 0,
+                          onChanged: (v) {
+                            if (v == 0) {
+                              ref
+                                  .read(cartControllerProvider.notifier)
+                                  .removeItem(item.id);
+                            } else {
+                              ref
+                                  .read(cartControllerProvider.notifier)
+                                  .updateQuantity(item.id, v);
+                            }
+                          },
+                        ),
                     ],
                   ),
                 ],
@@ -333,19 +346,19 @@ class _VoucherHint extends StatelessWidget {
             size: 18,
           ),
           const SizedBox(width: 8),
-          const Expanded(
+          Expanded(
             child: Text(
               'Nhập mã giảm giá ở bước Đặt món',
               style: TextStyle(
                 fontSize: 12,
                 fontWeight: FontWeight.w700,
-                color: AppColors.textPrimary,
+                color: AppTheme.ink(context),
               ),
             ),
           ),
-          const Icon(
+          Icon(
             Icons.chevron_right_rounded,
-            color: AppColors.textMuted,
+            color: AppTheme.mutedText(context),
             size: 18,
           ),
         ],
@@ -356,17 +369,23 @@ class _VoucherHint extends StatelessWidget {
 
 /// ───────────────── Bottom bar ─────────────────
 class _CartBottomBar extends StatelessWidget {
-  const _CartBottomBar({required this.subtotal});
+  const _CartBottomBar({
+    required this.subtotal,
+    required this.selectedCount,
+    required this.canCheckout,
+  });
   final double subtotal;
+  final int selectedCount;
+  final bool canCheckout;
 
   @override
   Widget build(BuildContext context) {
     return SafeArea(
       child: Container(
         padding: const EdgeInsets.all(AppSpacing.md),
-        decoration: const BoxDecoration(
-          color: Colors.white,
-          boxShadow: [
+        decoration: BoxDecoration(
+          color: AppTheme.surface(context),
+          boxShadow: const [
             BoxShadow(
               color: Color(0x1A1A1A1A),
               blurRadius: 16,
@@ -381,14 +400,9 @@ class _CartBottomBar extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  const Text(
-                    'Tạm tính',
-                    style: TextStyle(
-                      color: AppColors.textSecondary,
-                      fontSize: 11,
-                      fontWeight: FontWeight.w700,
-                      letterSpacing: 0.4,
-                    ),
+                  Text(
+                    '$selectedCount món đã chọn',
+                    style: Theme.of(context).textTheme.bodySmall,
                   ),
                   PriceDisplay(amount: subtotal, size: PriceSize.large),
                 ],
@@ -397,7 +411,9 @@ class _CartBottomBar extends StatelessWidget {
             const SizedBox(width: AppSpacing.xs),
             ElevatedButton.icon(
               style: ElevatedButton.styleFrom(minimumSize: const Size(0, 52)),
-              onPressed: () => context.push('/checkout'),
+              onPressed: selectedCount == 0 || !canCheckout
+                  ? null
+                  : () => context.push('/checkout'),
               icon: const Icon(Icons.arrow_forward_rounded),
               label: const Text('Đặt món'),
             ),

@@ -90,7 +90,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     });
 
     return Scaffold(
-      backgroundColor: AppColors.cream,
+      backgroundColor: AppTheme.background(context),
       appBar: _buildAppBar(context, state, controller),
       body: SafeArea(
         top: false,
@@ -298,9 +298,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         Container(
           padding: const EdgeInsets.all(AppSpacing.md),
           decoration: BoxDecoration(
-            color: Colors.white,
+            color: AppTheme.surface(context),
             borderRadius: BorderRadius.circular(AppRadius.lg),
-            border: Border.all(color: AppColors.border),
+            border: Border.all(color: AppTheme.border(context)),
           ),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -312,7 +312,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                   'Xin chào! Mình có thể giúp bạn xem thực đơn, giá món, '
                   'đơn hàng hoặc đặt bàn. Bạn muốn hỏi gì nè?',
                   style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                        color: AppColors.textPrimary,
+                        color: AppTheme.ink(context),
                         height: 1.5,
                       ),
                 ),
@@ -324,7 +324,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         Text(
           'Gợi ý câu hỏi',
           style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                color: AppColors.textSecondary,
+                color: AppTheme.mutedText(context),
               ),
         ),
         const SizedBox(height: AppSpacing.xs),
@@ -400,14 +400,14 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
             constraints: const BoxConstraints(maxWidth: 320),
             padding: const EdgeInsets.all(AppSpacing.md),
             decoration: BoxDecoration(
-              color: Colors.white,
+              color: AppTheme.surface(context),
               borderRadius: const BorderRadius.only(
                 topLeft: Radius.circular(AppRadius.lg),
                 topRight: Radius.circular(AppRadius.lg),
                 bottomLeft: Radius.circular(AppRadius.xs),
                 bottomRight: Radius.circular(AppRadius.lg),
               ),
-              border: Border.all(color: AppColors.border),
+              border: Border.all(color: AppTheme.border(context)),
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -471,7 +471,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         width: double.infinity,
         padding: const EdgeInsets.all(AppSpacing.md),
         decoration: BoxDecoration(
-          color: Colors.white,
+          color: AppTheme.surface(context),
           borderRadius: BorderRadius.circular(AppRadius.lg),
           border: Border.all(color: AppColors.goldenYellow, width: 1.5),
         ),
@@ -486,7 +486,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                   child: Text(
                     summary.title,
                     style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                          color: AppColors.textPrimary,
+                          color: AppTheme.ink(context),
                         ),
                   ),
                 ),
@@ -511,7 +511,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                         item.value,
                         textAlign: TextAlign.right,
                         style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                              color: AppColors.textPrimary,
+                              color: AppTheme.ink(context),
                               fontWeight: FontWeight.w600,
                             ),
                       ),
@@ -535,14 +535,16 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                   Text(
                     'Tổng cộng',
                     style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                          color: AppColors.textPrimary,
+                          color: AppTheme.ink(context),
                         ),
                   ),
                   const Spacer(),
                   Text(
                     _formatVnd(price.subtotal),
                     style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                          color: AppColors.spicyRed,
+                          color: AppTheme.isDark(context)
+                              ? const Color(0xFFFF8A82)
+                              : AppColors.spicyRed,
                           fontWeight: FontWeight.w800,
                         ),
                   ),
@@ -559,8 +561,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                         .resolveAction(action.id, confirm: false),
                     style: OutlinedButton.styleFrom(
                       minimumSize: const Size(0, 44),
-                      foregroundColor: AppColors.textSecondary,
-                      side: const BorderSide(color: AppColors.border, width: 1.5),
+                      foregroundColor: AppTheme.ink(context),
+                      side: BorderSide(color: AppTheme.border(context), width: 1.5),
                     ),
                     child: const Text('Huỷ'),
                   ),
@@ -598,9 +600,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
               vertical: AppSpacing.sm + 2,
             ),
             decoration: BoxDecoration(
-              color: Colors.white,
+              color: AppTheme.surface(context),
               borderRadius: BorderRadius.circular(AppRadius.lg),
-              border: Border.all(color: AppColors.border),
+              border: Border.all(color: AppTheme.border(context)),
             ),
             child: Row(
               mainAxisSize: MainAxisSize.min,
@@ -612,7 +614,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                       ? 'Đang suy nghĩ… ${state.waitSeconds}s'
                       : 'Đang trả lời…',
                   style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        color: AppColors.textSecondary,
+                        color: AppTheme.mutedText(context),
                       ),
                 ),
               ],
@@ -633,7 +635,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       margin: const EdgeInsets.only(bottom: AppSpacing.sm),
       padding: const EdgeInsets.all(AppSpacing.md),
       decoration: BoxDecoration(
-        color: AppColors.spicyRedSoft,
+        color: AppTheme.isDark(context)
+            ? const Color(0xFF432629)
+            : AppColors.spicyRedSoft,
         borderRadius: BorderRadius.circular(AppRadius.md),
         border: Border.all(color: AppColors.spicyRed.withValues(alpha: 0.25)),
       ),
@@ -649,7 +653,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                 Text(
                   state.error!,
                   style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        color: AppColors.spicyRedDark,
+                        color: AppTheme.isDark(context)
+                            ? const Color(0xFFFFB7B9)
+                            : AppColors.spicyRedDark,
                       ),
                 ),
                 const SizedBox(height: AppSpacing.xxs),
@@ -658,7 +664,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                   child: Text(
                     'Đóng',
                     style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                          color: AppColors.spicyRedDark,
+                          color: AppTheme.isDark(context)
+                              ? const Color(0xFFFFB7B9)
+                              : AppColors.spicyRedDark,
                           fontSize: 13,
                         ),
                   ),
@@ -726,8 +734,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         AppSpacing.sm,
       ),
       decoration: BoxDecoration(
-        color: Colors.white,
-        border: Border(top: BorderSide(color: AppColors.divider)),
+        color: AppTheme.surface(context),
+        border: Border(top: BorderSide(color: AppTheme.border(context))),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.end,
@@ -745,7 +753,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                 textInputAction: TextInputAction.newline,
                 keyboardType: TextInputType.multiline,
                 style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                      color: AppColors.textPrimary,
+                      color: AppTheme.ink(context),
                     ),
                 decoration: InputDecoration(
                   hintText: 'Nhập câu hỏi của bạn…',
@@ -756,11 +764,11 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                   ),
                   border: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(AppRadius.lg),
-                    borderSide: const BorderSide(color: AppColors.border),
+                    borderSide: BorderSide(color: AppTheme.border(context)),
                   ),
                   enabledBorder: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(AppRadius.lg),
-                    borderSide: const BorderSide(color: AppColors.border),
+                    borderSide: BorderSide(color: AppTheme.border(context)),
                   ),
                   focusedBorder: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(AppRadius.lg),
@@ -768,7 +776,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                   ),
                   disabledBorder: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(AppRadius.lg),
-                    borderSide: const BorderSide(color: AppColors.divider),
+                    borderSide: BorderSide(color: AppTheme.border(context)),
                   ),
                 ),
               ),
@@ -842,7 +850,7 @@ class _SendButton extends StatelessWidget {
       enabled: enabled,
       label: 'Gửi tin nhắn',
       child: Material(
-        color: enabled ? AppColors.spicyRed : AppColors.creamSoft,
+        color: enabled ? AppColors.spicyRed : AppTheme.surface(context),
         shape: const CircleBorder(),
         child: InkWell(
           customBorder: const CircleBorder(),
@@ -853,7 +861,7 @@ class _SendButton extends StatelessWidget {
             child: Icon(
               Icons.send_rounded,
               size: 20,
-              color: enabled ? Colors.white : AppColors.textMuted,
+              color: enabled ? Colors.white : AppTheme.mutedText(context),
             ),
           ),
         ),
@@ -872,7 +880,7 @@ class _SuggestionChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Material(
-      color: Colors.white,
+      color: AppTheme.surface(context),
       borderRadius: BorderRadius.circular(AppRadius.pill),
       child: InkWell(
         borderRadius: BorderRadius.circular(AppRadius.pill),
@@ -884,22 +892,24 @@ class _SuggestionChip extends StatelessWidget {
           ),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(AppRadius.pill),
-            border: Border.all(color: AppColors.border),
+            border: Border.all(color: AppTheme.border(context)),
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Icon(
+              Icon(
                 Icons.arrow_outward_rounded,
                 size: 15,
-                color: AppColors.spicyRed,
+                color: AppTheme.isDark(context)
+                    ? const Color(0xFFFF8A82)
+                    : AppColors.spicyRed,
               ),
               const SizedBox(width: AppSpacing.xs),
               Flexible(
                 child: Text(
                   label,
                   style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                        color: AppColors.textPrimary,
+                        color: AppTheme.ink(context),
                       ),
                 ),
               ),
@@ -920,7 +930,7 @@ class _MenuSuggestionTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Material(
-      color: AppColors.creamSoft,
+      color: AppTheme.surface(context),
       borderRadius: BorderRadius.circular(AppRadius.md),
       child: InkWell(
         borderRadius: BorderRadius.circular(AppRadius.md),
@@ -942,10 +952,10 @@ class _MenuSuggestionTile extends StatelessWidget {
                           fit: BoxFit.cover,
                         )
                       : Container(
-                          color: AppColors.creamDark,
-                          child: const Icon(
+                          color: AppTheme.background(context),
+                          child: Icon(
                             Icons.restaurant_menu_rounded,
-                            color: AppColors.textSecondary,
+                            color: AppTheme.mutedText(context),
                           ),
                         ),
                 ),
@@ -961,7 +971,7 @@ class _MenuSuggestionTile extends StatelessWidget {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                            color: AppColors.textPrimary,
+                            color: AppTheme.ink(context),
                           ),
                     ),
                     if (suggestion.description != null &&
@@ -975,9 +985,9 @@ class _MenuSuggestionTile extends StatelessWidget {
                   ],
                 ),
               ),
-              const Icon(
+              Icon(
                 Icons.chevron_right_rounded,
-                color: AppColors.textMuted,
+                color: AppTheme.mutedText(context),
               ),
             ],
           ),
@@ -1072,7 +1082,7 @@ class _ReplyTextState extends State<_ReplyText> {
   @override
   Widget build(BuildContext context) {
     final style = Theme.of(context).textTheme.bodyMedium?.copyWith(
-          color: AppColors.textPrimary,
+          color: AppTheme.ink(context),
           height: 1.5,
         );
 

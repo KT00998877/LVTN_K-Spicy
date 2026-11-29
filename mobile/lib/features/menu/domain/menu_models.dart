@@ -43,6 +43,7 @@ class MenuItem {
   final int? preparationMinutes;
   final String? categoryName;
   final String? categorySlug;
+  bool get isSpicyNoodle => categorySlug == 'mi-cay-han-quoc';
   final bool isAvailable;
   final List<MenuSuggestion> suggestions;
   final MenuRatingSummary? ratingSummary;
@@ -64,10 +65,14 @@ class MenuItem {
       isAvailable: json['is_available'] as bool? ?? true,
       suggestions: (json['suggestions'] as List? ?? const [])
           .whereType<Map>()
-          .map((item) => MenuSuggestion.fromJson(Map<String, dynamic>.from(item)))
+          .map(
+            (item) => MenuSuggestion.fromJson(Map<String, dynamic>.from(item)),
+          )
           .toList(),
       ratingSummary: json['rating_summary'] is Map<String, dynamic>
-          ? MenuRatingSummary.fromJson(json['rating_summary'] as Map<String, dynamic>)
+          ? MenuRatingSummary.fromJson(
+              json['rating_summary'] as Map<String, dynamic>,
+            )
           : null,
     );
   }
@@ -100,7 +105,10 @@ class FlashSaleItem {
       name: json['name'] as String,
       slug: json['slug'] as String,
       imageUrl: json['image_url'] as String? ?? '',
-      originalPrice: jsonPrice(sale['original_price'], 'flash_sale.original_price'),
+      originalPrice: jsonPrice(
+        sale['original_price'],
+        'flash_sale.original_price',
+      ),
       price: jsonPrice(sale['price'], 'flash_sale.price'),
       discount: jsonPrice(sale['discount'], 'flash_sale.discount'),
       startsAt: DateTime.parse(sale['starts_at'] as String),

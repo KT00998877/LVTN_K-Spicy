@@ -165,15 +165,17 @@ class OrderDetailController extends StateNotifier<OrderDetailState> {
 
   final OrderRepository _repo;
   final int _orderId;
+  int _revision = 0;
 
   Future<void> load() async {
+    final revision = ++_revision;
     state = state.copyWith(isLoading: true, clearError: true);
     try {
       final order = await _repo.getById(_orderId);
-      if (!mounted) return;
+      if (!mounted || revision != _revision) return;
       state = state.copyWith(order: order, isLoading: false);
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || revision != _revision) return;
       state = state.copyWith(
         isLoading: false,
         errorMessage: e is ApiException

@@ -77,7 +77,7 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen> {
       // được phần lớn câu hỏi, còn tư vấn trực tiếp dành cho phần chatbot không
       // trả lời được. Cố tình không theo dõi liveChatController ở đây — chỉ cần
       // mở phiên khi khách bấm, nếu không sẽ tạo phiên ảo cho mỗi lần mở app.
-      floatingActionButton: FloatingActionButton(
+      floatingActionButton: _tabIndex == 2 ? null : FloatingActionButton(
         heroTag: 'fab-support',
         tooltip: 'Hỗ trợ',
         onPressed: () => showModalBottomSheet<void>(
@@ -111,7 +111,7 @@ class _CustomerHomeScreenState extends ConsumerState<CustomerHomeScreen> {
       ),
       bottomNavigationBar: NavigationBar(
         selectedIndex: _tabIndex,
-        backgroundColor: Colors.white,
+        backgroundColor: AppTheme.surface(context),
         indicatorColor: AppColors.spicyRedSoft,
         onDestinationSelected: _switchTab,
         destinations: [

@@ -10,6 +10,9 @@ import '../../cart/presentation/cart_controller.dart';
 import '../data/menu_repository.dart';
 import '../domain/menu_models.dart';
 import 'menu_reviews_screen.dart';
+import 'combo_reviews_screen.dart';
+import 'favorites_screen.dart';
+import '../../../core/api/dio_client.dart';
 
 /// ============================================================
 /// 🍜 MENU DETAIL — chi tiết 1 món
@@ -19,9 +22,10 @@ import 'menu_reviews_screen.dart';
 /// ============================================================
 
 class MenuDetailScreen extends ConsumerStatefulWidget {
-  const MenuDetailScreen({super.key, required this.item});
+  const MenuDetailScreen({super.key, required this.item, this.comboId});
 
   final MenuItem item;
+  final int? comboId;
 
   @override
   ConsumerState<MenuDetailScreen> createState() => _MenuDetailScreenState();
@@ -39,8 +43,8 @@ class _MenuDetailScreenState extends ConsumerState<MenuDetailScreen> {
   @override
   void initState() {
     super.initState();
-    _spicyLevel = widget.item.spicyLevel;
-    _loadToppings();
+    _spicyLevel = widget.item.isSpicyNoodle ? widget.item.spicyLevel : 0;
+    if (widget.item.isSpicyNoodle) _loadToppings();
   }
 
   @override
@@ -77,8 +81,10 @@ class _MenuDetailScreenState extends ConsumerState<MenuDetailScreen> {
         .addItem(
           menuItemId: widget.item.id,
           quantity: _qty,
-          spicyLevel: _spicyLevel,
-          toppingIds: _selectedToppings.toList(),
+          spicyLevel: widget.item.isSpicyNoodle ? _spicyLevel : 0,
+          toppingIds: widget.item.isSpicyNoodle
+              ? _selectedToppings.toList()
+              : [],
           note: _note.text.trim(),
         );
     if (!mounted) return;
@@ -100,34 +106,62 @@ class _MenuDetailScreenState extends ConsumerState<MenuDetailScreen> {
   Future<void> _addCombo(MenuSuggestion suggestion) async {
     if (_isAdding || !widget.item.isAvailable) return;
     setState(() => _isAdding = true);
-    final ok = await ref.read(cartControllerProvider.notifier).addCombo(
-      suggestionId: suggestion.id,
-      menuItemId: widget.item.id,
-      quantity: 1,
-      spicyLevel: _spicyLevel,
-      note: _note.text.trim(),
-      toppingIds: _selectedToppings.toList(),
-    );
+    final ok = await ref
+        .read(cartControllerProvider.notifier)
+        .addCombo(
+          suggestionId: suggestion.id,
+          menuItemId: widget.item.id,
+          quantity: 1,
+          spicyLevel: widget.item.isSpicyNoodle ? _spicyLevel : 0,
+          note: _note.text.trim(),
+          toppingIds: widget.item.isSpicyNoodle
+              ? _selectedToppings.toList()
+              : [],
+        );
     if (!mounted) return;
     setState(() => _isAdding = false);
     final message = ok
         ? 'Đã thêm combo món và nước vào giỏ'
-        : ref.read(cartControllerProvider).errorMessage ?? 'Không thêm được combo';
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+        : ref.read(cartControllerProvider).errorMessage ??
+              'Không thêm được combo';
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(message)));
     if (ok) Navigator.of(context).pop();
   }
 
   @override
   Widget build(BuildContext context) {
     final item = widget.item;
+    final selectedCombo = item.suggestions.where((s) => s.id == widget.comboId).firstOrNull;
+    final favorites = ref.watch(favoriteItemsProvider).valueOrNull ?? const <MenuItem>[];
+    final isFavorite = favorites.any((favorite) => favorite.id == item.id);
     return Scaffold(
       body: CustomScrollView(
         slivers: [
           SliverAppBar(
             expandedHeight: 280,
             pinned: true,
-            backgroundColor: AppColors.cream,
-            foregroundColor: AppColors.textPrimary,
+            backgroundColor: AppTheme.background(context),
+            foregroundColor: AppTheme.ink(context),
+            actions: [
+              IconButton(
+                tooltip: isFavorite ? 'Bỏ khỏi món yêu thích' : 'Thêm vào món yêu thích',
+                icon: Icon(isFavorite ? Icons.favorite_rounded : Icons.favorite_border_rounded),
+                onPressed: () async {
+                  try {
+                    await setFavorite(ref.read(dioProvider), item.id, favorite: !isFavorite);
+                    ref.invalidate(favoriteItemsProvider);
+                  } catch (_) {
+                    if (context.mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(content: Text('Không cập nhật được món yêu thích.')),
+                      );
+                    }
+                  }
+                },
+              ),
+            ],
             flexibleSpace: FlexibleSpaceBar(
               background: BackendImage(
                 imageUrl: item.imageUrl,
@@ -148,11 +182,12 @@ class _MenuDetailScreenState extends ConsumerState<MenuDetailScreen> {
                     children: [
                       Expanded(
                         child: Text(
-                          item.name,
+                          selectedCombo?.title ?? item.name,
                           style: Theme.of(context).textTheme.headlineSmall,
                         ),
                       ),
-                      PriceDisplay(amount: item.price, size: PriceSize.large),
+                      if (selectedCombo == null) PriceDisplay(amount: item.price, size: PriceSize.large)
+                      else Text(selectedCombo.comboPrice, style: Theme.of(context).textTheme.titleLarge),
                     ],
                   ),
                   if (item.categoryName != null) ...[
@@ -173,9 +208,20 @@ class _MenuDetailScreenState extends ConsumerState<MenuDetailScreen> {
                       ],
                     ),
                   ],
+                  if (selectedCombo != null) ...[
+                    Text('Gồm ${item.name} và ${selectedCombo.suggestedItemName}'),
+                    if (item.isSpicyNoodle)
+                      const Text('Độ cay và topping chỉ áp dụng cho phần mì trong combo.'),
+                    const SizedBox(height: AppSpacing.sm),
+                    SizedBox(width: 80, height: 80, child: BackendImage(imageUrl: selectedCombo.suggestedImageUrl, fit: BoxFit.cover)),
+                  ],
                   TextButton.icon(
-                    onPressed: () => MenuReviewsScreen.open(context, item),
-                    style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
+                    onPressed: () => selectedCombo == null
+                        ? MenuReviewsScreen.open(context, item)
+                        : ComboReviewsScreen.open(context, selectedCombo),
+                    style: TextButton.styleFrom(
+                      minimumSize: const Size(48, 48),
+                    ),
                     icon: const Icon(Icons.star_outline_rounded),
                     label: const Text('Xem đánh giá'),
                   ),
@@ -186,9 +232,12 @@ class _MenuDetailScreenState extends ConsumerState<MenuDetailScreen> {
                       style: Theme.of(context).textTheme.bodyMedium,
                     ),
                   ],
-                  if (item.suggestions.isNotEmpty) ...[
+                  if (item.suggestions.isNotEmpty && selectedCombo == null) ...[
                     const SizedBox(height: AppSpacing.lg),
-                    Text('Combo món và nước', style: Theme.of(context).textTheme.titleMedium),
+                    Text(
+                      'Combo món và nước',
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
                     const SizedBox(height: AppSpacing.xs),
                     for (final suggestion in item.suggestions) ...[
                       Card(
@@ -197,32 +246,53 @@ class _MenuDetailScreenState extends ConsumerState<MenuDetailScreen> {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Row(children: [
-                                ClipRRect(
-                                  borderRadius: BorderRadius.circular(AppRadius.sm),
-                                  child: SizedBox(
-                                    width: 56,
-                                    height: 56,
-                                    child: BackendImage(
-                                      imageUrl: suggestion.suggestedImageUrl,
-                                      fit: BoxFit.cover,
+                              Row(
+                                children: [
+                                  ClipRRect(
+                                    borderRadius: BorderRadius.circular(
+                                      AppRadius.sm,
+                                    ),
+                                    child: SizedBox(
+                                      width: 56,
+                                      height: 56,
+                                      child: BackendImage(
+                                        imageUrl: suggestion.suggestedImageUrl,
+                                        fit: BoxFit.cover,
+                                      ),
                                     ),
                                   ),
-                                ),
-                                const SizedBox(width: AppSpacing.sm),
-                                Expanded(child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(suggestion.title, style: const TextStyle(fontWeight: FontWeight.w700)),
-                                    Text(suggestion.comboPrice, style: const TextStyle(color: AppColors.spicyRed)),
-                                  ],
-                                )),
-                              ]),
+                                  const SizedBox(width: AppSpacing.sm),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          suggestion.title,
+                                          style: const TextStyle(
+                                            fontWeight: FontWeight.w700,
+                                          ),
+                                        ),
+                                        Text(
+                                          suggestion.comboPrice,
+                                          style: const TextStyle(
+                                            color: AppColors.spicyRed,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              ),
                               const SizedBox(height: AppSpacing.xs),
                               SizedBox(
                                 width: double.infinity,
                                 child: OutlinedButton(
-                                  onPressed: _isAdding || !ref.watch(cartControllerProvider).canMutate
+                                  onPressed:
+                                      _isAdding ||
+                                          !ref
+                                              .watch(cartControllerProvider)
+                                              .canMutate
                                       ? null
                                       : () => _addCombo(suggestion),
                                   child: const Text('Thêm 1 combo vào giỏ'),
@@ -243,55 +313,57 @@ class _MenuDetailScreenState extends ConsumerState<MenuDetailScreen> {
                       labelText: 'Ghi chú món (tùy chọn)',
                     ),
                   ),
-                  Text(
-                    'Cấp độ cay',
-                    style: Theme.of(context).textTheme.titleMedium,
-                  ),
-                  const SizedBox(height: AppSpacing.xs),
-                  SpicySelector(
-                    value: _spicyLevel,
-                    onChanged: (v) => setState(() => _spicyLevel = v),
-                    maxLevel: 7,
-                  ),
-                  const SizedBox(height: AppSpacing.lg),
-                  Text(
-                    'Topping thêm',
-                    style: Theme.of(context).textTheme.titleMedium,
-                  ),
-                  const SizedBox(height: AppSpacing.xs),
-                  if (_isLoadingToppings)
-                    const Padding(
-                      padding: EdgeInsets.all(AppSpacing.md),
-                      child: Center(child: CircularProgressIndicator()),
-                    )
-                  else if (_toppings.isEmpty)
+                  if (item.isSpicyNoodle) ...[
                     Text(
-                      'Không có topping',
-                      style: Theme.of(context).textTheme.bodySmall,
-                    )
-                  else
-                    Wrap(
-                      spacing: AppSpacing.xs,
-                      runSpacing: AppSpacing.xs,
-                      children: _toppings.map((t) {
-                        final selected = _selectedToppings.contains(t.id);
-                        return FilterChip(
-                          label: Text(
-                            '${t.name} · ${t.price.toStringAsFixed(0)}đ',
-                          ),
-                          selected: selected,
-                          onSelected: (s) => setState(() {
-                            if (s) {
-                              _selectedToppings.add(t.id);
-                            } else {
-                              _selectedToppings.remove(t.id);
-                            }
-                          }),
-                          selectedColor: AppColors.spicyRedSoft,
-                          checkmarkColor: AppColors.spicyRed,
-                        );
-                      }).toList(),
+                      'Cấp độ cay',
+                      style: Theme.of(context).textTheme.titleMedium,
                     ),
+                    const SizedBox(height: AppSpacing.xs),
+                    SpicySelector(
+                      value: _spicyLevel,
+                      onChanged: (v) => setState(() => _spicyLevel = v),
+                      maxLevel: 7,
+                    ),
+                    const SizedBox(height: AppSpacing.lg),
+                    Text(
+                      'Topping thêm',
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
+                    const SizedBox(height: AppSpacing.xs),
+                    if (_isLoadingToppings)
+                      const Padding(
+                        padding: EdgeInsets.all(AppSpacing.md),
+                        child: Center(child: CircularProgressIndicator()),
+                      )
+                    else if (_toppings.isEmpty)
+                      Text(
+                        'Không có topping',
+                        style: Theme.of(context).textTheme.bodySmall,
+                      )
+                    else
+                      Wrap(
+                        spacing: AppSpacing.xs,
+                        runSpacing: AppSpacing.xs,
+                        children: _toppings.map((t) {
+                          final selected = _selectedToppings.contains(t.id);
+                          return FilterChip(
+                            label: Text(
+                              '${t.name} · ${t.price.toStringAsFixed(0)}đ',
+                            ),
+                            selected: selected,
+                            onSelected: (s) => setState(() {
+                              if (s) {
+                                _selectedToppings.add(t.id);
+                              } else {
+                                _selectedToppings.remove(t.id);
+                              }
+                            }),
+                            selectedColor: AppColors.spicyRedSoft,
+                            checkmarkColor: AppColors.spicyRed,
+                          );
+                        }).toList(),
+                      ),
+                  ],
                   const SizedBox(height: AppSpacing.xxl),
                 ],
               ),
@@ -302,9 +374,9 @@ class _MenuDetailScreenState extends ConsumerState<MenuDetailScreen> {
       bottomNavigationBar: SafeArea(
         child: Container(
           padding: const EdgeInsets.all(AppSpacing.md),
-          decoration: const BoxDecoration(
-            color: Colors.white,
-            boxShadow: [
+          decoration: BoxDecoration(
+            color: AppTheme.surface(context),
+            boxShadow: const [
               BoxShadow(
                 color: Color(0x1A1A1A1A),
                 blurRadius: 16,
@@ -314,7 +386,7 @@ class _MenuDetailScreenState extends ConsumerState<MenuDetailScreen> {
           ),
           child: Row(
             children: [
-              QuantityStepper(
+              if (selectedCombo == null) QuantityStepper(
                 value: _qty,
                 max: 99,
                 onChanged: (v) => setState(() => _qty = v),
@@ -327,7 +399,7 @@ class _MenuDetailScreenState extends ConsumerState<MenuDetailScreen> {
                           !item.isAvailable ||
                           !ref.watch(cartControllerProvider).canMutate
                       ? null
-                      : _addToCart,
+                      : selectedCombo == null ? _addToCart : () => _addCombo(selectedCombo),
                   icon: _isAdding
                       ? const SizedBox(
                           width: 18,
@@ -339,7 +411,9 @@ class _MenuDetailScreenState extends ConsumerState<MenuDetailScreen> {
                         )
                       : const Icon(Icons.add_shopping_cart_rounded),
                   label: Text(
-                    'Thêm · ${_lineTotal.toStringAsFixed(0).replaceAllMapped(RegExp(r'(\d)(?=(\d{3})+(?!\d))'), (m) => '${m[1]}.')} đ',
+                    selectedCombo == null
+                        ? 'Thêm · ${_lineTotal.toStringAsFixed(0).replaceAllMapped(RegExp(r'(\d)(?=(\d{3})+(?!\d))'), (m) => '${m[1]}.')} đ'
+                        : 'Thêm combo · ${selectedCombo.comboPrice}',
                   ),
                 ),
               ),
@@ -356,13 +430,14 @@ final menuDetailProvider = FutureProvider.autoDispose.family<MenuItem, String>(
 );
 
 class MenuDetailLoader extends ConsumerWidget {
-  const MenuDetailLoader({super.key, required this.slug});
+  const MenuDetailLoader({super.key, required this.slug, this.comboId});
   final String slug;
+  final int? comboId;
   @override
   Widget build(BuildContext context, WidgetRef ref) => ref
       .watch(menuDetailProvider(slug))
       .when(
-        data: (item) => MenuDetailScreen(item: item),
+        data: (item) => MenuDetailScreen(item: item, comboId: comboId),
         loading: () => Scaffold(
           appBar: AppBar(),
           body: const Center(child: CircularProgressIndicator()),

@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'router.dart';
 import 'theme.dart';
+import 'theme_preference.dart';
 import '../features/auth/presentation/auth_controller.dart';
 
 final _messengerKey = GlobalKey<ScaffoldMessengerState>();
@@ -13,6 +14,9 @@ class MicayApp extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final router = ref.watch(routerProvider);
+    final savedThemeMode = ref.watch(themePreferenceProvider);
+    final userRole = ref.watch(authControllerProvider).user?.role;
+    final themeMode = userRole?.isStaff == true ? ThemeMode.light : savedThemeMode;
     ref.listen(authControllerProvider, (previous, next) {
       if (next.isAuthenticated &&
           next.error != null &&
@@ -27,6 +31,8 @@ class MicayApp extends ConsumerWidget {
       title: 'Mì Cay',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.light(),
+      darkTheme: AppTheme.dark(),
+      themeMode: themeMode,
       routerConfig: router,
     );
   }

@@ -2,8 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/date_symbol_data_local.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'app/app.dart';
+import 'app/theme_preference.dart';
 import 'core/config.dart';
 
 /// ============================================================
@@ -28,9 +30,11 @@ Future<void> main() async {
     }
   }
 
-  runApp(
-    const ProviderScope(
-      child: MicayApp(),
-    ),
-  );
+  final preferences = await SharedPreferences.getInstance();
+  runApp(ProviderScope(
+    overrides: [themePreferenceProvider.overrideWith(
+      (_) => ThemePreference(preferences, savedThemeMode(preferences)),
+    )],
+    child: const MicayApp(),
+  ));
 }

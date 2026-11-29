@@ -36,7 +36,7 @@ class FoodCard extends StatelessWidget {
       borderRadius: BorderRadius.circular(AppRadius.lg),
       child: Container(
         decoration: BoxDecoration(
-          color: Colors.white,
+          color: AppTheme.surface(context),
           borderRadius: BorderRadius.circular(AppRadius.lg),
           boxShadow: AppShadow.card,
         ),

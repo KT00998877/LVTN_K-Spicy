@@ -86,7 +86,7 @@ class _ShipperEarningsScreenState extends ConsumerState<ShipperEarningsScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: AppColors.cream,
+      backgroundColor: AppTheme.background(context),
       appBar: AppBar(title: const Text('Thu nhập giao hàng')),
       body: SafeArea(
         child: RefreshIndicator(

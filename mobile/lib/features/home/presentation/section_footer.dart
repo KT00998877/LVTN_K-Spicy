@@ -30,11 +30,10 @@ class FooterHomeSection extends ConsumerWidget {
                 width: 36,
                 height: 36,
                 decoration: BoxDecoration(
-                  color: AppColors.spicyRed,
                   borderRadius: BorderRadius.circular(AppRadius.sm),
                 ),
-                alignment: Alignment.center,
-                child: const Text('🍜', style: TextStyle(fontSize: 18)),
+                clipBehavior: Clip.antiAlias,
+                child: Image.asset('assets/images/logo.png', fit: BoxFit.cover),
               ),
               const SizedBox(width: 10),
               Text(

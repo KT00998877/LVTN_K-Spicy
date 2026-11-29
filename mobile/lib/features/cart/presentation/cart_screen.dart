@@ -4,8 +4,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:micay_app/app/theme.dart';
+import 'package:micay_app/app/theme_preference.dart';
 import 'package:micay_app/features/cart/domain/cart_models.dart';
 import 'package:micay_app/features/cart/presentation/cart_controller.dart';
+import 'package:micay_app/features/cart/presentation/cart_group_panel.dart';
 import 'package:micay_app/features/menu/domain/menu_models.dart';
 import 'package:micay_app/shared/widgets/common_widgets.dart';
 import 'package:micay_app/shared/widgets/food_card.dart';
@@ -37,6 +39,7 @@ class _CartScreenState extends ConsumerState<CartScreen> {
         title: const Text('Xoá toàn bộ giỏ hàng?'),
         content: const Text('Bạn sẽ mất tất cả món đã chọn.'),
         actions: [
+          const ThemeChoiceButton(),
           TextButton(
             onPressed: () => Navigator.pop(dialogContext, false),
             child: const Text('Huỷ'),
@@ -87,9 +90,9 @@ class _CartScreenState extends ConsumerState<CartScreen> {
           ? SafeArea(
               child: Container(
                 padding: const EdgeInsets.all(AppSpacing.md),
-                decoration: const BoxDecoration(
-                  color: Colors.white,
-                  boxShadow: [
+                decoration: BoxDecoration(
+                  color: AppTheme.surface(context),
+                  boxShadow: const [
                     BoxShadow(
                       color: Color(0x1A1A1A1A),
                       blurRadius: 16,
@@ -108,8 +111,12 @@ class _CartScreenState extends ConsumerState<CartScreen> {
                             'Tạm tính',
                             style: Theme.of(context).textTheme.bodySmall,
                           ),
+                          Text(
+                            '${state.selectedItems.length} món đã chọn',
+                            style: Theme.of(context).textTheme.bodySmall,
+                          ),
                           PriceDisplay(
-                            amount: state.subtotal,
+                            amount: state.selectedSubtotal,
                             size: PriceSize.large,
                           ),
                         ],
@@ -120,7 +127,9 @@ class _CartScreenState extends ConsumerState<CartScreen> {
                       style: ElevatedButton.styleFrom(
                         minimumSize: const Size(0, 52),
                       ),
-                      onPressed: () => context.push('/checkout'),
+                      onPressed: state.selectedIds.isEmpty || !state.canMutate
+                          ? null
+                          : () => context.push('/checkout'),
                       icon: const Icon(Icons.arrow_forward_rounded),
                       label: const Text('Đặt món'),
                     ),
@@ -161,31 +170,36 @@ class _CartScreenState extends ConsumerState<CartScreen> {
         title: 'Giỏ hàng trống',
         subtitle: 'Hãy chọn món bạn thích nhé!',
         actionLabel: 'Khám phá menu',
-        onAction: () => context.go('/home'),
+        onAction: () => context.go('/menu'),
       );
     }
 
     return ListView.separated(
       padding: const EdgeInsets.all(AppSpacing.md),
-      itemCount: state.cart!.items.length,
+      itemCount: cartGroups(state.cart!).length,
       separatorBuilder: (_, __) => const SizedBox(height: AppSpacing.sm),
       itemBuilder: (_, i) {
-        final item = state.cart!.items[i];
-        return _CartItemTile(item: item);
+        final group = cartGroups(state.cart!)[i];
+        return CartGroupPanel(
+          group: group,
+          itemBuilder: (item, inCombo) =>
+              _CartItemTile(item: item, inCombo: inCombo),
+        );
       },
     );
   }
 }
 
 class _CartItemTile extends ConsumerWidget {
-  const _CartItemTile({required this.item});
+  const _CartItemTile({required this.item, required this.inCombo});
   final CartItem item;
+  final bool inCombo;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     return Container(
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: AppTheme.surface(context),
         borderRadius: BorderRadius.circular(AppRadius.lg),
         boxShadow: AppShadow.card,
       ),
@@ -200,10 +214,16 @@ class _CartItemTile extends ConsumerWidget {
               width: 76,
               height: 76,
               fit: BoxFit.cover,
-              placeholder: (_, __) =>
-                  Container(color: AppColors.creamSoft, width: 76, height: 76),
-              errorWidget: (_, __, ___) =>
-                  Container(color: AppColors.creamSoft, width: 76, height: 76),
+              placeholder: (_, __) => Container(
+                color: Theme.of(context).colorScheme.surfaceContainerHighest,
+                width: 76,
+                height: 76,
+              ),
+              errorWidget: (_, __, ___) => Container(
+                color: Theme.of(context).colorScheme.surfaceContainerHighest,
+                width: 76,
+                height: 76,
+              ),
             ),
           ),
           const SizedBox(width: AppSpacing.sm),
@@ -242,39 +262,41 @@ class _CartItemTile extends ConsumerWidget {
                   children: [
                     PriceDisplay(amount: item.subtotal, size: PriceSize.small),
 
-                    IconButton(
-                      tooltip: 'Sửa món',
-                      icon: const Icon(Icons.edit_outlined),
-                      onPressed: !ref.watch(cartControllerProvider).canMutate
-                          ? null
-                          : () => QuickAddSheet.show(
-                              context,
-                              MenuItem(
-                                id: item.menuItemId,
-                                name: item.menuItemName,
-                                slug: '',
-                                imageUrl: item.menuItemImageUrl,
-                                price: item.unitPrice,
+                    if (!inCombo)
+                      IconButton(
+                        tooltip: 'Sửa món',
+                        icon: const Icon(Icons.edit_outlined),
+                        onPressed: !ref.watch(cartControllerProvider).canMutate
+                            ? null
+                            : () => QuickAddSheet.show(
+                                context,
+                                MenuItem(
+                                  id: item.menuItemId,
+                                  name: item.menuItemName,
+                                  slug: '',
+                                  imageUrl: item.menuItemImageUrl,
+                                  price: item.unitPrice,
+                                ),
+                                cartItem: item,
                               ),
-                              cartItem: item,
-                            ),
-                    ),
-                    QuantityStepper(
-                      value: item.quantity,
-                      max: 99,
-                      onChanged: (v) {
-                        if (v == 0) {
-                          ref
-                              .read(cartControllerProvider.notifier)
-                              .removeItem(item.id);
-                        } else {
-                          ref
-                              .read(cartControllerProvider.notifier)
-                              .updateQuantity(item.id, v);
-                        }
-                      },
-                      min: 0,
-                    ),
+                      ),
+                    if (!inCombo)
+                      QuantityStepper(
+                        value: item.quantity,
+                        max: 99,
+                        onChanged: (v) {
+                          if (v == 0) {
+                            ref
+                                .read(cartControllerProvider.notifier)
+                                .removeItem(item.id);
+                          } else {
+                            ref
+                                .read(cartControllerProvider.notifier)
+                                .updateQuantity(item.id, v);
+                          }
+                        },
+                        min: 0,
+                      ),
                   ],
                 ),
               ],

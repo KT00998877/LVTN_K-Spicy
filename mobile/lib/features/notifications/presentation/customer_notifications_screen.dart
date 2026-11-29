@@ -270,7 +270,12 @@ class _CustomerNotificationsScreenState
     return Padding(
       padding: const EdgeInsets.only(bottom: AppSpacing.sm),
       child: Card(
-        color: item.isUnread ? AppColors.creamSoft : Colors.white,
+        color: item.isUnread
+            ? Color.alphaBlend(
+                AppColors.spicyRed.withValues(alpha: AppTheme.isDark(context) ? 0.16 : 0.08),
+                AppTheme.surface(context),
+              )
+            : Theme.of(context).cardTheme.color,
         child: Padding(
           padding: const EdgeInsets.all(AppSpacing.md),
           child: Column(
@@ -291,7 +296,7 @@ class _CustomerNotificationsScreenState
               if (item.createdAt case final createdAt?)
                 Text(
                   DateFormat('HH:mm dd/MM/yyyy').format(createdAt),
-                  style: const TextStyle(color: AppColors.textSecondary),
+                  style: TextStyle(color: AppTheme.mutedText(context)),
                 ),
               if (item.isUnread) const Text('Chưa đọc'),
               Wrap(

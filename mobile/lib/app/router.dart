@@ -17,6 +17,8 @@ import '../features/chat/presentation/chat_screen.dart';
 import '../features/live_chat/presentation/live_chat_screen.dart';
 import '../features/menu/presentation/menu_detail_screen.dart';
 import '../features/menu/presentation/menu_screen.dart';
+import '../features/menu/presentation/favorites_screen.dart';
+import '../features/news/presentation/promotion_news_screen.dart';
 import '../features/notifications/presentation/customer_notifications_screen.dart';
 import '../features/orders/presentation/orders_list_screen.dart';
 import '../features/orders/presentation/order_detail_screen.dart';
@@ -106,6 +108,8 @@ final routerProvider = Provider<GoRouter>((ref) {
                 loc.startsWith('/chat') ||
                 loc.startsWith('/live-chat') ||
                 loc.startsWith('/menu') ||
+                loc.startsWith('/favorites') ||
+                loc.startsWith('/promotion-news') ||
                 loc.startsWith('/cart') ||
                 loc.startsWith('/checkout') ||
                 loc.startsWith('/orders') ||
@@ -145,6 +149,9 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(path: '/splash', builder: (_, __) => const _SplashScreen()),
       GoRoute(path: '/login', builder: (_, __) => const LoginScreen()),
       GoRoute(path: '/home', builder: (_, __) => const CustomerHomeScreen()),
+      GoRoute(path: '/favorites', builder: (_, __) => const FavoritesScreen()),
+      GoRoute(path: '/promotion-news', builder: (_, __) => const PromotionNewsScreen()),
+      GoRoute(path: '/promotion-news/:slug', builder: (_, state) => PromotionArticleScreen(slug: state.pathParameters['slug']!)),
       GoRoute(
         path: '/notifications',
         builder: (_, __) => const CustomerNotificationsScreen(),
@@ -181,7 +188,7 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/menu/:slug',
         builder: (_, state) {
-          return MenuDetailLoader(slug: state.pathParameters['slug']!);
+          return MenuDetailLoader(slug: state.pathParameters['slug']!, comboId: int.tryParse(state.uri.queryParameters['combo'] ?? ''));
         },
       ),
       GoRoute(path: '/cart', builder: (_, __) => const CartScreen()),
@@ -210,7 +217,7 @@ final routerProvider = Provider<GoRouter>((ref) {
         path: '/orders/:id/route',
         builder: (_, state) {
           final id = int.tryParse(state.pathParameters['id'] ?? '') ?? 0;
-          return ShipperRouteMapScreen(orderId: id);
+          return ShipperRouteMapScreen(key: ValueKey(id), orderId: id);
         },
       ),
       GoRoute(

@@ -21,16 +21,19 @@ class CartRepository {
     required List<int> toppingIds,
   }) async {
     try {
-      await _dio.post<Map<String, dynamic>>('/cart/combo', data: {
-        'suggestion_id': suggestionId,
-        'main': {
-          'menu_item_id': menuItemId,
-          'quantity': quantity,
-          'spicy_level': spicyLevel,
-          'note': note,
-          'topping_ids': toppingIds,
+      await _dio.post<Map<String, dynamic>>(
+        '/cart/combo',
+        data: {
+          'suggestion_id': suggestionId,
+          'main': {
+            'menu_item_id': menuItemId,
+            'quantity': quantity,
+            'spicy_level': spicyLevel,
+            'note': note,
+            'topping_ids': toppingIds,
+          },
         },
-      });
+      );
     } on DioException catch (e) {
       throw apiExceptionFromDio(e);
     }
@@ -121,6 +124,14 @@ class CartRepository {
   Future<void> removeItem(int cartItemId) async {
     try {
       await _dio.delete('/cart/items/$cartItemId');
+    } on DioException catch (e) {
+      throw apiExceptionFromDio(e);
+    }
+  }
+
+  Future<void> removeCombo(List<int> itemIds) async {
+    try {
+      await _dio.delete('/cart/combo', data: {'item_ids': itemIds});
     } on DioException catch (e) {
       throw apiExceptionFromDio(e);
     }

@@ -61,7 +61,7 @@ class HeroSection extends ConsumerWidget {
             child: RichText(
               text: TextSpan(
                 style: Theme.of(context).textTheme.displaySmall?.copyWith(
-                      color: AppColors.textPrimary,
+                      color: AppTheme.ink(context),
                       fontWeight: FontWeight.w800,
                       letterSpacing: -1.2,
                       height: 1.05,
@@ -84,7 +84,7 @@ class HeroSection extends ConsumerWidget {
               'topping tươi mỗi ngày. Tự chọn cấp độ cay — '
               'từ nhẹ nhàng đến cực hạn.',
               style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                    color: AppColors.textSecondary,
+                    color: AppTheme.mutedText(context),
                     height: 1.55,
                   ),
             ),
@@ -160,7 +160,9 @@ class _TrustStrip extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
       decoration: BoxDecoration(
-        color: AppColors.spicyRedSoft,
+        color: AppTheme.isDark(context)
+            ? AppTheme.surface(context)
+            : AppColors.spicyRedSoft,
         borderRadius: BorderRadius.circular(AppRadius.lg),
         border: Border.all(
             color: AppColors.spicyRed.withValues(alpha: 0.15)),
@@ -197,6 +199,7 @@ class _TrustCell extends StatelessWidget {
           Text(
             value,
             style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+                  color: AppTheme.ink(context),
                   fontWeight: FontWeight.w800,
                   letterSpacing: -0.5,
                   fontFeatures: const [FontFeature.tabularFigures()],
@@ -205,11 +208,11 @@ class _TrustCell extends StatelessWidget {
           const SizedBox(height: 2),
           Text(
             label.toUpperCase(),
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 10,
               fontWeight: FontWeight.w700,
               letterSpacing: 1.2,
-              color: AppColors.textSecondary,
+              color: AppTheme.mutedText(context),
             ),
           ),
         ],

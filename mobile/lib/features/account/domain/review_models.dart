@@ -47,6 +47,7 @@ class MyReview {
     this.isHidden = false,
     this.photos = const [],
     this.menuItem,
+    this.managerReply,
   });
 
   final int id;
@@ -60,6 +61,7 @@ class MyReview {
   final DateTime? createdAt;
   final List<ReviewPhoto> photos;
   final ReviewMenuItem? menuItem;
+  final String? managerReply;
 
   factory MyReview.fromJson(Map<String, dynamic> json) => MyReview(
         id: (json['id'] as num?)?.toInt() ?? 0,
@@ -77,6 +79,7 @@ class MyReview {
             ? ReviewMenuItem.fromJson(
                 Map<String, dynamic>.from(json['menu_item'] as Map))
             : null,
+        managerReply: json['manager_reply']?.toString(),
       );
 }
 

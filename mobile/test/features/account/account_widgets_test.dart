@@ -102,7 +102,7 @@ Future<void> _pumpOnPhone(WidgetTester tester, Widget child) async {
 /// SecurityTab / các tab con KHÔNG tự bọc Scaffold — chúng được nhúng vào
 /// TabBarView bên trong `AccountScreen`. Test phải bọc Scaffold để có
 /// Material ancestor cho TextFormField.
-Widget _wrap(Widget child) => ProviderScope(
+Widget _wrap(Widget child, {ThemeData? theme}) => ProviderScope(
       overrides: [
         accountRepositoryProvider.overrideWithValue(_FakeAccountRepository()),
         passwordControllerProvider.overrideWith(
@@ -110,7 +110,7 @@ Widget _wrap(Widget child) => ProviderScope(
         ),
       ],
       child: MaterialApp(
-        theme: AppTheme.light(),
+        theme: theme ?? AppTheme.light(),
         home: Scaffold(body: child),
       ),
     );
@@ -148,6 +148,21 @@ void main() {
   });
 
   group('SecurityTab', () {
+    testWidgets('password field uses readable dark colors', (tester) async {
+      tester.view.physicalSize = const Size(375, 2000);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(_wrap(const SecurityTab(), theme: AppTheme.dark()));
+      await tester.pumpAndSettle();
+
+      final field = tester.widget<TextField>(find.descendant(
+        of: find.byType(TextFormField).first,
+        matching: find.byType(TextField),
+      ));
+      expect(field.style?.color, AppTheme.dark().colorScheme.onSurface);
+      expect(field.decoration?.fillColor, AppTheme.dark().colorScheme.surface);
+    });
+
     testWidgets('render đủ 3 trường mật khẩu + nút đăng xuất', (tester) async {
       await _pumpOnPhone(tester, const SecurityTab());
 

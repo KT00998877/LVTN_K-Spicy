@@ -276,7 +276,7 @@ class _MenuScreenState extends ConsumerState<MenuScreen> {
             final suggestion = item.suggestions.firstOrNull;
             return Card(
               child: InkWell(
-                onTap: () => _goToDetail(item),
+                onTap: () => context.push('/menu/${item.slug}?combo=${suggestion?.id ?? ''}'),
                 child: Padding(
                   padding: const EdgeInsets.all(AppSpacing.sm),
                   child: Row(children: [
@@ -381,10 +381,10 @@ class _CategoryChip extends StatelessWidget {
           vertical: 0,
         ),
         decoration: BoxDecoration(
-          color: selected ? AppColors.spicyRed : Colors.white,
+          color: selected ? AppColors.spicyRed : AppTheme.surface(context),
           borderRadius: BorderRadius.circular(AppRadius.pill),
           border: Border.all(
-            color: selected ? AppColors.spicyRed : AppColors.border,
+            color: selected ? AppColors.spicyRed : AppTheme.border(context),
           ),
         ),
         alignment: Alignment.center,
@@ -393,7 +393,7 @@ class _CategoryChip extends StatelessWidget {
             Text(
               label,
               style: TextStyle(
-                color: selected ? Colors.white : AppColors.textPrimary,
+                color: selected ? Colors.white : AppTheme.ink(context),
                 fontWeight: FontWeight.w600,
                 fontSize: 13,
               ),

@@ -74,10 +74,14 @@ class _QuickAddSheetState extends ConsumerState<QuickAddSheet> {
   @override
   void initState() {
     super.initState();
-    _spicyLevel = widget.cartItem?.spicyLevel ?? widget.item.spicyLevel;
+    _spicyLevel = widget.item.isSpicyNoodle
+        ? (widget.cartItem?.spicyLevel ?? widget.item.spicyLevel)
+        : 0;
     _qty = widget.cartItem?.quantity ?? 1;
     _noteCtrl.text = widget.cartItem?.note ?? '';
-    _toppingIds.addAll(widget.cartItem?.toppingIds ?? []);
+    if (widget.item.isSpicyNoodle) {
+      _toppingIds.addAll(widget.cartItem?.toppingIds ?? []);
+    }
   }
 
   @override
@@ -108,7 +112,7 @@ class _QuickAddSheetState extends ConsumerState<QuickAddSheet> {
     if (_isAdding ||
         !widget.item.isAvailable ||
         !ref.read(cartControllerProvider).canMutate ||
-        !ref.read(toppingsProvider).hasValue) {
+        (widget.item.isSpicyNoodle && !ref.read(toppingsProvider).hasValue)) {
       return;
     }
     setState(() => _isAdding = true);
@@ -155,7 +159,7 @@ class _QuickAddSheetState extends ConsumerState<QuickAddSheet> {
   @override
   Widget build(BuildContext context) {
     final item = widget.item;
-    ref.watch(toppingsProvider);
+    if (item.isSpicyNoodle) ref.watch(toppingsProvider);
     return DraggableScrollableSheet(
       initialChildSize: 0.7,
       minChildSize: 0.4,
@@ -163,9 +167,9 @@ class _QuickAddSheetState extends ConsumerState<QuickAddSheet> {
       expand: false,
       builder: (_, scrollCtrl) {
         return Container(
-          decoration: const BoxDecoration(
-            color: AppColors.cream,
-            borderRadius: BorderRadius.vertical(
+          decoration: BoxDecoration(
+            color: AppTheme.background(context),
+            borderRadius: const BorderRadius.vertical(
               top: Radius.circular(AppRadius.xl),
             ),
           ),
@@ -248,34 +252,36 @@ class _QuickAddSheetState extends ConsumerState<QuickAddSheet> {
                     const Divider(),
                     const SizedBox(height: AppSpacing.sm),
 
-                    // ── Spicy ─────────────────────────────────
-                    const _SectionLabel('Cấp độ cay'),
-                    const SizedBox(height: AppSpacing.xs),
-                    SpicySelector(
-                      value: _spicyLevel,
-                      onChanged: (v) => setState(() => _spicyLevel = v),
-                      maxLevel: 7,
-                    ),
+                    if (item.isSpicyNoodle) ...[
+                      // ── Spicy ─────────────────────────────────
+                      const _SectionLabel('Cấp độ cay'),
+                      const SizedBox(height: AppSpacing.xs),
+                      SpicySelector(
+                        value: _spicyLevel,
+                        onChanged: (v) => setState(() => _spicyLevel = v),
+                        maxLevel: 7,
+                      ),
 
-                    const SizedBox(height: AppSpacing.md),
+                      const SizedBox(height: AppSpacing.md),
 
-                    // ── Toppings ──────────────────────────────
-                    const _SectionLabel('Topping thêm'),
-                    const SizedBox(height: AppSpacing.xs),
-                    _ToppingPicker(
-                      selectedIds: _toppingIds,
-                      onToggle: (id) {
-                        setState(() {
-                          if (_toppingIds.contains(id)) {
-                            _toppingIds.remove(id);
-                          } else {
-                            _toppingIds.add(id);
-                          }
-                        });
-                      },
-                    ),
+                      // ── Toppings ──────────────────────────────
+                      const _SectionLabel('Topping thêm'),
+                      const SizedBox(height: AppSpacing.xs),
+                      _ToppingPicker(
+                        selectedIds: _toppingIds,
+                        onToggle: (id) {
+                          setState(() {
+                            if (_toppingIds.contains(id)) {
+                              _toppingIds.remove(id);
+                            } else {
+                              _toppingIds.add(id);
+                            }
+                          });
+                        },
+                      ),
 
-                    const SizedBox(height: AppSpacing.md),
+                      const SizedBox(height: AppSpacing.md),
+                    ],
 
                     // ── Note ──────────────────────────────────
                     const _SectionLabel('Ghi chú (tuỳ chọn)'),
@@ -316,7 +322,7 @@ class _QuickAddSheetState extends ConsumerState<QuickAddSheet> {
                 child: Container(
                   padding: const EdgeInsets.all(AppSpacing.md),
                   decoration: BoxDecoration(
-                    color: Colors.white,
+                    color: AppTheme.surface(context),
                     boxShadow: [
                       BoxShadow(
                         color: Colors.black.withValues(alpha: 0.06),
@@ -359,7 +365,8 @@ class _QuickAddSheetState extends ConsumerState<QuickAddSheet> {
                           onPressed:
                               _isAdding ||
                                   !item.isAvailable ||
-                                  !ref.watch(toppingsProvider).hasValue ||
+                                  (item.isSpicyNoodle &&
+                                      !ref.watch(toppingsProvider).hasValue) ||
                                   !ref.watch(cartControllerProvider).canMutate
                               ? null
                               : _confirm,

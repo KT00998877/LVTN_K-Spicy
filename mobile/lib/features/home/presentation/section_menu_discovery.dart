@@ -78,7 +78,7 @@ class _DiscoveryCard extends StatelessWidget {
     return SizedBox(
       width: 200,
       child: Material(
-        color: Colors.white,
+        color: AppTheme.surface(context),
         borderRadius: BorderRadius.circular(AppRadius.lg),
         child: InkWell(
           borderRadius: BorderRadius.circular(AppRadius.lg),

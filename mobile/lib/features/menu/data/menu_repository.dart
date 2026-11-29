@@ -13,6 +13,20 @@ class MenuRepository {
   MenuRepository(this._dio);
   final Dio _dio;
 
+  Future<Map<String, dynamic>> listComboReviews(int comboId) async {
+    final response = await _dio.publicGet<Map<String, dynamic>>('/combos/$comboId/reviews');
+    return response.data!['data'] as Map<String, dynamic>;
+  }
+
+  Future<Map<String, dynamic>> comboReviewEligibility(int comboId) async {
+    final response = await _dio.get<Map<String, dynamic>>('/combos/$comboId/reviews/eligibility');
+    return response.data!['data'] as Map<String, dynamic>;
+  }
+
+  Future<void> saveComboReview(int comboId, int rating, String comment) async {
+    await _dio.post<void>('/combos/$comboId/reviews', data: {'rating': rating, 'comment': comment});
+  }
+
   /// GET /api/menu/flash-sales
   Future<List<FlashSaleItem>> listFlashSales() async {
     final response = await _dio.publicGet<Map<String, dynamic>>('/menu/flash-sales');
@@ -26,6 +40,38 @@ class MenuRepository {
       query: {'page': page, 'per_page': 10},
     );
     return MenuReviewsPage.fromJson(response.data!['data'] as Map<String, dynamic>);
+  }
+
+  Future<Map<String, dynamic>> reviewEligibility(int menuItemId) async {
+    try {
+      final response = await _dio.get<Map<String, dynamic>>(
+        '/reviews/menu-item/$menuItemId/eligibility',
+      );
+      return response.data!['data'] as Map<String, dynamic>;
+    } on DioException catch (e) {
+      throw e.error is ApiException ? e.error! : apiExceptionFromDio(e);
+    }
+  }
+
+  Future<void> saveReview({
+    required int menuItemId,
+    required int rating,
+    required String comment,
+    int? reviewId,
+  }) async {
+    try {
+      final data = FormData.fromMap({
+        if (reviewId == null) 'menu_item_id': menuItemId,
+        'rating': rating,
+        'comment': comment,
+      });
+      await _dio.post<void>(
+        reviewId == null ? '/reviews' : '/reviews/$reviewId',
+        data: data,
+      );
+    } on DioException catch (e) {
+      throw e.error is ApiException ? e.error! : apiExceptionFromDio(e);
+    }
   }
 
   /// GET /api/menu

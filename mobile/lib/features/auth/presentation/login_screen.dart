@@ -1,9 +1,17 @@
+import 'dart:async';
+import 'dart:math';
+
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:url_launcher/url_launcher.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../app/theme.dart';
+import '../../../app/theme_preference.dart';
 import '../../../core/api/api_exception.dart';
+import '../../../core/config.dart';
+import '../../../core/deep_link/deep_link_service.dart';
 import '../domain/app_user.dart';
 import 'auth_controller.dart';
 
@@ -37,9 +45,62 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   UserRole _role = UserRole.customer;
   bool _isLoading = false;
   String? _errorMessage;
+  StreamSubscription<Uri>? _googleLinks;
+  static const _googleNonceKey = 'google_login_nonce';
+
+  @override
+  void initState() {
+    super.initState();
+    final links = ref.read(deepLinkServiceProvider);
+    _googleLinks = links.stream.listen(_completeGoogleLogin);
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      final initial = links.initialUri;
+      if (initial != null && mounted) await _completeGoogleLogin(initial);
+    });
+  }
+
+  Future<void> _completeGoogleLogin(Uri uri) async {
+    if (uri.scheme != 'micay' || uri.host != 'auth' || uri.path != '/google/callback') return;
+    final prefs = await SharedPreferences.getInstance();
+    final nonce = prefs.getString(_googleNonceKey);
+    if (nonce == null || !mounted) return;
+    await prefs.remove(_googleNonceKey);
+    final ticket = uri.queryParameters['ticket'];
+    if (ticket == null) {
+      setState(() => _errorMessage = 'Không thể đăng nhập bằng Google. Vui lòng thử lại.');
+      return;
+    }
+    setState(() { _isLoading = true; _errorMessage = null; });
+    try {
+      await ref.read(authControllerProvider.notifier).loginWithGoogleTicket(ticket, nonce);
+    } on ApiException catch (error) {
+      if (mounted) setState(() => _errorMessage = error.message);
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
+    }
+  }
+
+  Future<void> _loginWithGoogle() async {
+    if (_isLoading) return;
+    final random = Random.secure();
+    final nonce = List<int>.generate(32, (_) => random.nextInt(256))
+        .map((byte) => byte.toRadixString(16).padLeft(2, '0'))
+        .join();
+    await (await SharedPreferences.getInstance()).setString(_googleNonceKey, nonce);
+    final start = Uri.parse('${ApiConfig.baseUrl.replaceAll(RegExp(r'/$'), '')}/auth/google/start')
+        .replace(queryParameters: {'nonce': nonce, 'platform': 'mobile'});
+    try {
+      if (!await launchUrl(start, mode: LaunchMode.externalApplication) && mounted) {
+        setState(() => _errorMessage = 'Không mở được trình duyệt để đăng nhập Google.');
+      }
+    } catch (_) {
+      if (mounted) setState(() => _errorMessage = 'Không mở được trình duyệt để đăng nhập Google.');
+    }
+  }
 
   @override
   void dispose() {
+    _googleLinks?.cancel();
     _nameCtrl.dispose();
     _phoneCtrl.dispose();
     _confirmationCtrl.dispose();
@@ -99,6 +160,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      appBar: AppBar(actions: const [ThemeChoiceButton()]),
       body: SafeArea(
         child: Center(
           child: SingleChildScrollView(
@@ -291,6 +353,14 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                                   : 'Đăng nhập Shipper',
                             ),
                     ),
+                    if (!widget.register && _role == UserRole.customer) ...[
+                      const SizedBox(height: AppSpacing.sm),
+                      OutlinedButton.icon(
+                        onPressed: _isLoading ? null : _loginWithGoogle,
+                        icon: const Icon(Icons.account_circle_outlined),
+                        label: const Text('Đăng nhập bằng Google'),
+                      ),
+                    ],
                     const SizedBox(height: AppSpacing.sm),
                     if (_role == UserRole.customer) ...[
                       const SizedBox(height: AppSpacing.xs),
@@ -338,12 +408,11 @@ class _BrandHeader extends StatelessWidget {
           width: 84,
           height: 84,
           decoration: BoxDecoration(
-            color: AppColors.spicyRed,
             borderRadius: BorderRadius.circular(AppRadius.lg),
             boxShadow: AppShadow.floating,
           ),
-          alignment: Alignment.center,
-          child: const Text('🍜', style: TextStyle(fontSize: 44)),
+          clipBehavior: Clip.antiAlias,
+          child: Image.asset('assets/images/logo.png', fit: BoxFit.cover),
         ),
         const SizedBox(height: AppSpacing.sm),
         Text('Mì Cay', style: Theme.of(context).textTheme.displaySmall),
@@ -366,7 +435,7 @@ class _RoleSwitcher extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(AppSpacing.xxs),
       decoration: BoxDecoration(
-        color: AppColors.creamSoft,
+        color: AppTheme.surface(context),
         borderRadius: BorderRadius.circular(AppRadius.pill),
       ),
       child: Row(
@@ -408,7 +477,7 @@ class _RoleSwitcher extends StatelessWidget {
                 size: 18,
                 color: selected
                     ? AppColors.textOnDark
-                    : AppColors.textSecondary,
+                    : AppTheme.mutedText(context),
               ),
               const SizedBox(width: 6),
               Text(
@@ -417,7 +486,7 @@ class _RoleSwitcher extends StatelessWidget {
                   fontWeight: FontWeight.w600,
                   color: selected
                       ? AppColors.textOnDark
-                      : AppColors.textSecondary,
+                      : AppTheme.mutedText(context),
                 ),
               ),
             ],

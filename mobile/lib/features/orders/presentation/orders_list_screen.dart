@@ -67,7 +67,7 @@ class _OrdersListScreenState extends ConsumerState<OrdersListScreen> {
     final activeFilter = state.activeFilter;
 
     return Scaffold(
-      backgroundColor: AppColors.cream,
+      backgroundColor: AppTheme.background(context),
       appBar: AppBar(
         title: const Text('Đơn hàng của tôi'),
         actions: [
@@ -100,12 +100,12 @@ class _OrdersListScreenState extends ConsumerState<OrdersListScreen> {
                       .read(orderListControllerProvider.notifier)
                       .load(filter: f.status, force: true),
                   selectedColor: AppColors.spicyRed,
-                  backgroundColor: Colors.white,
+                  backgroundColor: AppTheme.surface(context),
                   side: BorderSide(
-                    color: selected ? AppColors.spicyRed : AppColors.border,
+                    color: selected ? AppColors.spicyRed : AppTheme.border(context),
                   ),
                   labelStyle: TextStyle(
-                    color: selected ? Colors.white : AppColors.textPrimary,
+                    color: selected ? Colors.white : AppTheme.ink(context),
                     fontWeight: FontWeight.w700,
                     fontSize: 12,
                   ),
@@ -151,7 +151,7 @@ class _OrdersListScreenState extends ConsumerState<OrdersListScreen> {
             ? 'Đặt món để đơn đầu tiên xuất hiện nhé!'
             : 'Không có đơn nào ở trạng thái này.',
         actionLabel: 'Khám phá menu',
-        onAction: () => context.go('/home/menu'),
+        onAction: () => context.go('/menu'),
       );
     }
     return ListView.separated(
@@ -222,7 +222,7 @@ class _OrderCard extends StatelessWidget {
         : '—';
 
     return Material(
-      color: Colors.white,
+      color: AppTheme.surface(context),
       borderRadius: BorderRadius.circular(AppRadius.lg),
       child: InkWell(
         borderRadius: BorderRadius.circular(AppRadius.lg),
@@ -231,7 +231,7 @@ class _OrderCard extends StatelessWidget {
           padding: const EdgeInsets.all(AppSpacing.md),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(AppRadius.lg),
-            border: Border.all(color: AppColors.border),
+            border: Border.all(color: AppTheme.border(context)),
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,

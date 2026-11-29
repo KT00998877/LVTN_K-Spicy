@@ -25,12 +25,12 @@ class SectionFrame extends StatelessWidget {
   final Widget child;
   final EdgeInsetsGeometry padding;
 
-  Color get _bg {
+  Color _bg(BuildContext context) {
     switch (tone) {
       case SectionTone.cream:
-        return AppColors.cream;
+        return AppTheme.background(context);
       case SectionTone.white:
-        return Colors.white;
+        return AppTheme.surface(context);
       case SectionTone.charcoal:
         return AppColors.charcoal;
       case SectionTone.red:
@@ -42,7 +42,7 @@ class SectionFrame extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       width: double.infinity,
-      color: _bg,
+      color: _bg(context),
       padding: padding,
       child: child,
     );
@@ -73,10 +73,10 @@ class SectionHead extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final eyebrowColor = onDark ? AppColors.goldenYellow : AppColors.spicyRed;
-    final titleColor = onDark ? AppColors.textOnDark : AppColors.textPrimary;
+    final titleColor = onDark ? AppColors.textOnDark : AppTheme.ink(context);
     final subColor = onDark
         ? AppColors.textOnDark.withValues(alpha: 0.7)
-        : AppColors.textSecondary;
+        : AppTheme.mutedText(context);
 
     final children = <Widget>[
       Text(

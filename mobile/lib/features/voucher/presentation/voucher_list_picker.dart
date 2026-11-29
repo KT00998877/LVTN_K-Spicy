@@ -47,7 +47,7 @@ class VoucherListPicker {
     return showModalBottomSheet<VoucherPickResult>(
       context: context,
       isScrollControlled: true,
-      backgroundColor: AppColors.cream,
+      backgroundColor: AppTheme.surface(context),
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(AppRadius.xl)),
       ),
@@ -430,7 +430,7 @@ class _VoucherListPickerSheetState
               vertical: AppSpacing.xs + 2,
             ),
             decoration: BoxDecoration(
-              color: Colors.white,
+              color: AppTheme.surface(context),
               borderRadius: BorderRadius.circular(AppRadius.md),
               border: Border.all(
                 color: enabled ? AppColors.spicyRed : AppColors.border,

@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:micay_app/core/config.dart';
+import 'package:micay_app/app/theme.dart';
 import 'package:micay_app/features/chat/data/chat_repository.dart';
 import 'package:micay_app/features/chat/presentation/chat_screen.dart';
 
@@ -43,6 +44,25 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   setUpAll(ApiConfig.load);
+
+  testWidgets('chat text uses readable colors in dark mode', (tester) async {
+    FlutterSecureStorage.setMockInitialValues({});
+    await tester.pumpWidget(ProviderScope(
+      overrides: [
+        chatRepositoryProvider.overrideWithValue(_FakeChatRepository(const [
+          {'id': 1, 'role': 'assistant', 'content': 'Mình có thể giúp bạn.'},
+        ])),
+      ],
+      child: MaterialApp(theme: AppTheme.dark(), home: const ChatScreen()),
+    ));
+    await tester.pumpAndSettle();
+
+    final reply = tester.widget<Text>(find.text('Mình có thể giúp bạn.'));
+    final input = tester.widget<TextField>(find.byType(TextField));
+    expect(reply.style?.color, AppTheme.dark().colorScheme.onSurface);
+    expect(input.style?.color, AppTheme.dark().colorScheme.onSurface);
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets('tin nhắn cũ giữ nguyên element khi cuộn lên', (tester) async {
     FlutterSecureStorage.setMockInitialValues({});

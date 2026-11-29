@@ -17,6 +17,8 @@ import 'section_reservation_cta.dart';
 import 'section_restaurant_story.dart';
 import 'section_vouchers.dart';
 import 'section_featured_promotions.dart';
+import 'section_promotion_news.dart';
+import '../../news/presentation/promotion_news_screen.dart';
 
 /// ============================================================
 /// 🏠 CUSTOMER HOME — phiên bản đầy đủ giống trang chủ web
@@ -65,8 +67,7 @@ class _CustomerHomeContentState
   }
 
   void _openMenu() {
-    ref.read(pendingMenuFilterProvider.notifier).state = null;
-    widget.onSwitchToMenu();
+    context.push('/menu');
   }
 
   @override
@@ -78,6 +79,7 @@ class _CustomerHomeContentState
         await ref.read(homeControllerProvider.notifier).refresh();
         await ref.read(cartControllerProvider.notifier).refresh();
         ref.invalidate(featuredPromotionsProvider);
+        ref.invalidate(promotionPostsProvider);
         ref.invalidate(comboCampaignProvider);
         ref.invalidate(homeVouchersProvider);
       },
@@ -93,6 +95,7 @@ class _CustomerHomeContentState
           const BestSellersSection(),
           ComboCampaignSection(onOpenMenu: () => _openMenuWithCategory('combo')),
           const FeaturedPromotionsSection(),
+          const PromotionNewsSection(),
           const HomeVouchersSection(),
           MenuDiscoverySection(onOpenMenu: _openMenu),
           const RestaurantStorySection(),

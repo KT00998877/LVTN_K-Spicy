@@ -77,9 +77,9 @@ class VoucherPickerField extends StatelessWidget {
         vertical: AppSpacing.sm + 2,
       ),
       decoration: BoxDecoration(
-        color: AppColors.creamSoft,
+        color: AppTheme.surface(context),
         borderRadius: BorderRadius.circular(AppRadius.md),
-        border: Border.all(color: AppColors.border),
+        border: Border.all(color: AppTheme.border(context)),
       ),
       child: Row(
         children: [
@@ -89,11 +89,11 @@ class VoucherPickerField extends StatelessWidget {
             size: 20,
           ),
           const SizedBox(width: AppSpacing.xs),
-          const Expanded(
+          Expanded(
             child: Text(
               'Chọn hoặc nhập mã giảm giá',
               style: TextStyle(
-                color: AppColors.textSecondary,
+                color: AppTheme.mutedText(context),
                 fontWeight: FontWeight.w600,
                 fontSize: 14,
               ),
@@ -142,7 +142,10 @@ class VoucherPickerField extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Row(
+              Wrap(
+                spacing: AppSpacing.xs,
+                runSpacing: AppSpacing.xxs,
+                crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
                   Container(
                     padding: const EdgeInsets.symmetric(
@@ -163,7 +166,6 @@ class VoucherPickerField extends StatelessWidget {
                       ),
                     ),
                   ),
-                  const SizedBox(width: 8),
                   if (preview != null)
                     Text(
                       '−${MoneyVnd.format(preview!.discount)}',
@@ -179,9 +181,9 @@ class VoucherPickerField extends StatelessWidget {
                 const SizedBox(height: 2),
                 Text(
                   preview!.name,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 12.5,
-                    color: AppColors.textSecondary,
+                    color: AppTheme.mutedText(context),
                     fontWeight: FontWeight.w600,
                   ),
                   maxLines: 1,
@@ -196,7 +198,7 @@ class VoucherPickerField extends StatelessWidget {
           tooltip: 'Bỏ mã',
           onPressed: enabled ? () => onChanged(null) : null,
           icon: const Icon(Icons.close_rounded, size: 18),
-          color: AppColors.textMuted,
+          color: AppTheme.mutedText(context),
           visualDensity: VisualDensity.compact,
         ),
       ],

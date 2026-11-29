@@ -140,7 +140,7 @@ class _MyReservationsScreenState extends ConsumerState<MyReservationsScreen> {
     });
     final isAuthenticated = ref.watch(authControllerProvider).isAuthenticated;
     return Scaffold(
-      backgroundColor: AppColors.cream,
+      backgroundColor: AppTheme.background(context),
       appBar: AppBar(
         title: const Text('Đơn đặt bàn của tôi'),
         actions: [
@@ -202,7 +202,7 @@ class _ReservationCard extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(AppSpacing.md),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: AppTheme.surface(context),
         borderRadius: BorderRadius.circular(AppRadius.lg),
         border: Border.all(color: AppColors.border),
       ),

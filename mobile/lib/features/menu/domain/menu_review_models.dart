@@ -23,6 +23,7 @@ class MenuReview {
     required this.comment,
     required this.createdAt,
     required this.photos,
+    this.managerReply,
   });
 
   final String author;
@@ -30,6 +31,7 @@ class MenuReview {
   final String comment;
   final DateTime? createdAt;
   final List<ReviewPhoto> photos;
+  final String? managerReply;
 
   factory MenuReview.fromJson(Map<String, dynamic> json) {
     final name = (json['user'] as Map?)?['name']?.toString().trim();
@@ -44,6 +46,7 @@ class MenuReview {
           .map((photo) => ReviewPhoto.fromJson(photo as Map<String, dynamic>))
           .where((photo) => photo.url.isNotEmpty)
           .toList(),
+      managerReply: json['manager_reply']?.toString(),
     );
   }
 }

@@ -114,7 +114,7 @@ class _LiveChatScreenState extends ConsumerState<LiveChatScreen> {
               : ListView.builder(
                   controller: _scrollController,
                   padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-                  itemCount: state.messages.length + (state.hasCustomerMessage ? 1 : 0),
+                  itemCount: state.messages.length + (state.isWaitingForStaffReply ? 1 : 0),
                   itemBuilder: (context, index) {
                     if (index >= state.messages.length) {
                       return const _WaitingIndicator();
@@ -238,14 +238,14 @@ class _MessageBubble extends StatelessWidget {
             ),
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
             decoration: BoxDecoration(
-              color: isStaff ? AppColors.charcoal : Colors.white,
+              color: isStaff ? AppColors.charcoal : AppTheme.surface(context),
               borderRadius: BorderRadius.only(
                 topLeft: const Radius.circular(16),
                 topRight: const Radius.circular(16),
                 bottomLeft: Radius.circular(isStaff ? 16 : 4),
                 bottomRight: Radius.circular(isStaff ? 4 : 16),
               ),
-              border: isStaff ? null : Border.all(color: AppColors.creamDark),
+              border: isStaff ? null : Border.all(color: AppTheme.border(context)),
               boxShadow: isStaff
                   ? null
                   : [
@@ -262,7 +262,7 @@ class _MessageBubble extends StatelessWidget {
                 Text(
                   message.content,
                   style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                        color: isStaff ? Colors.white : AppColors.textPrimary,
+                        color: isStaff ? Colors.white : AppTheme.ink(context),
                         height: 1.45,
                       ),
                 ),
@@ -274,7 +274,7 @@ class _MessageBubble extends StatelessWidget {
                       style: Theme.of(context).textTheme.labelSmall?.copyWith(
                             color: isStaff
                                 ? Colors.white70
-                                : AppColors.textMuted,
+                                : AppTheme.mutedText(context),
                             fontSize: 10.5,
                           ),
                     ),
@@ -301,7 +301,7 @@ class _WaitingIndicator extends StatelessWidget {
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
             decoration: BoxDecoration(
-              color: AppColors.creamSoft,
+              color: AppTheme.surface(context),
               borderRadius: BorderRadius.circular(16),
             ),
             child: Row(
@@ -314,7 +314,7 @@ class _WaitingIndicator extends StatelessWidget {
                   style: Theme.of(context)
                       .textTheme
                       .bodySmall
-                      ?.copyWith(color: AppColors.textMuted),
+                      ?.copyWith(color: AppTheme.mutedText(context)),
                 ),
               ],
             ),
@@ -397,9 +397,9 @@ class _Composer extends StatelessWidget {
       top: false,
       child: Container(
         padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
-        decoration: const BoxDecoration(
-          color: Colors.white,
-          border: Border(top: BorderSide(color: AppColors.creamDark)),
+        decoration: BoxDecoration(
+          color: AppTheme.surface(context),
+          border: Border(top: BorderSide(color: AppTheme.border(context))),
         ),
         child: isClosed
             ? Row(
@@ -410,7 +410,7 @@ class _Composer extends StatelessWidget {
                       style: Theme.of(context)
                           .textTheme
                           .bodySmall
-                          ?.copyWith(color: AppColors.textMuted),
+                          ?.copyWith(color: AppTheme.mutedText(context)),
                     ),
                   ),
                   const SizedBox(width: 12),
@@ -437,7 +437,7 @@ class _Composer extends StatelessWidget {
                       decoration: InputDecoration(
                         hintText: 'Nhập tin nhắn...',
                         filled: true,
-                        fillColor: AppColors.cream,
+                        fillColor: AppTheme.background(context),
                         contentPadding: const EdgeInsets.symmetric(
                           horizontal: 14,
                           vertical: 12,

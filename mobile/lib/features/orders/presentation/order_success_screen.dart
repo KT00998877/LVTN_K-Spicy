@@ -108,7 +108,7 @@ class _OrderSuccessScreenState extends ConsumerState<OrderSuccessScreen>
         if (!didPop) _goToDetail();
       },
       child: Scaffold(
-        backgroundColor: AppColors.cream,
+        backgroundColor: AppTheme.background(context),
         body: SafeArea(
           child: FadeTransition(
             opacity: _fade,
@@ -336,9 +336,9 @@ class _ReceiptCard extends StatelessWidget {
       return Container(
         padding: const EdgeInsets.all(AppSpacing.lg),
         decoration: BoxDecoration(
-          color: Colors.white,
+          color: AppTheme.surface(context),
           borderRadius: BorderRadius.circular(AppRadius.lg),
-          border: Border.all(color: AppColors.border),
+          border: Border.all(color: AppTheme.border(context)),
         ),
         child: const Row(
           children: [
@@ -356,9 +356,9 @@ class _ReceiptCard extends StatelessWidget {
 
     return Container(
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: AppTheme.surface(context),
         borderRadius: BorderRadius.circular(AppRadius.lg),
-        border: Border.all(color: AppColors.border),
+        border: Border.all(color: AppTheme.border(context)),
         boxShadow: AppShadow.card,
       ),
       clipBehavior: Clip.antiAlias,
@@ -371,10 +371,10 @@ class _ReceiptCard extends StatelessWidget {
               children: [
                 Row(
                   children: [
-                    const Icon(
+                    Icon(
                       Icons.confirmation_number_rounded,
                       size: 16,
-                      color: AppColors.textSecondary,
+                      color: AppTheme.mutedText(context),
                     ),
                     const SizedBox(width: 6),
                     Text(
@@ -473,10 +473,10 @@ class _ReceiptCard extends StatelessWidget {
                         ),
                         Text(
                           MoneyVnd.format(item.subtotal),
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontWeight: FontWeight.w700,
                             fontSize: 12,
-                            color: AppColors.textPrimary,
+                            color: AppTheme.ink(context),
                           ),
                         ),
                       ],
@@ -501,12 +501,12 @@ class _ReceiptCard extends StatelessWidget {
             padding: const EdgeInsets.all(AppSpacing.md),
             child: Row(
               children: [
-                const Text(
+                Text(
                   'Tổng thanh toán',
                   style: TextStyle(
                     fontWeight: FontWeight.w700,
                     fontSize: 14,
-                    color: AppColors.textPrimary,
+                    color: AppTheme.ink(context),
                   ),
                 ),
                 const Spacer(),
@@ -548,20 +548,20 @@ class _NextSteps extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Row(
+          Row(
             children: [
-              Icon(
+              const Icon(
                 Icons.notifications_active_rounded,
                 size: 16,
                 color: AppColors.goldenYellow,
               ),
-              SizedBox(width: 6),
+              const SizedBox(width: 6),
               Text(
                 'Tiếp theo',
                 style: TextStyle(
                   fontWeight: FontWeight.w800,
                   fontSize: 13,
-                  color: AppColors.textPrimary,
+                  color: AppTheme.ink(context),
                 ),
               ),
             ],
@@ -572,9 +572,9 @@ class _NextSteps extends StatelessWidget {
               padding: const EdgeInsets.symmetric(vertical: 2),
               child: Text(
                 h,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 12.5,
-                  color: AppColors.textSecondary,
+                  color: AppTheme.mutedText(context),
                   height: 1.45,
                 ),
               ),

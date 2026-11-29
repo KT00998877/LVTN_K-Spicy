@@ -182,6 +182,11 @@ class AuthController extends StateNotifier<AuthState> {
     await _persistAndApply(result, isStaff: result.user.role.isStaff);
   });
 
+  Future<void> loginWithGoogleTicket(String ticket, String nonce) => _run(() async {
+    final result = await _repo.exchangeGoogleTicket(ticket, nonce);
+    await _persistAndApply(result, isStaff: false);
+  });
+
   Future<void> registerCustomer({
     required String name,
     required String passwordConfirmation,

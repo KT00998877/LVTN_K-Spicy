@@ -204,7 +204,7 @@ class _VNPayReturnScreenState extends ConsumerState<VNPayReturnScreen> {
         if (!didPop) _goToOrder();
       },
       child: Scaffold(
-        backgroundColor: AppColors.cream,
+        backgroundColor: AppTheme.background(context),
         appBar: AppBar(
           title: const Text('Kết quả thanh toán'),
           leading: IconButton(
@@ -378,7 +378,7 @@ class _ReceiptCard extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(AppSpacing.md),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: AppTheme.surface(context),
         borderRadius: BorderRadius.circular(AppRadius.lg),
         border: Border.all(color: AppColors.border),
       ),

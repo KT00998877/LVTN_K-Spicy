@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:micay_app/app/theme.dart';
 import 'package:micay_app/features/auth/data/auth_repository.dart';
 import 'package:micay_app/features/auth/presentation/auth_controller.dart';
 import 'package:micay_app/features/live_chat/data/live_chat_repository.dart';
@@ -76,6 +77,28 @@ class _Reverb extends ReverbClient {
 }
 
 void main() {
+  testWidgets('notification text stays readable in dark mode', (tester) async {
+    await tester.pumpWidget(ProviderScope(
+      overrides: [
+        authControllerProvider.overrideWith(
+          (_) => AuthController(AuthRepository(Dio()), bootstrap: false)
+            ..debugSetAuthenticated(),
+        ),
+        customerNotificationsRepositoryProvider.overrideWithValue(_Repository()),
+      ],
+      child: MaterialApp(
+        theme: AppTheme.dark(),
+        home: const CustomerNotificationsScreen(),
+      ),
+    ));
+    await tester.pumpAndSettle();
+
+    final card = tester.widget<Card>(find.byType(Card).first);
+    final title = tester.widget<Text>(find.text('Ưu đãi giờ vàng'));
+    expect(card.color, isNot(Colors.white));
+    expect(title.style?.color, AppTheme.dark().colorScheme.onSurface);
+  });
+
   test('Flash Sale và combo dùng đúng tìm kiếm của thực đơn mobile', () {
     final url = Uri(
       path: '/thuc-don',
