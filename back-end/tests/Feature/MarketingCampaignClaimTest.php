@@ -138,6 +138,27 @@ class MarketingCampaignClaimTest extends TestCase
         $this->assertDatabaseCount('notifications', 0);
     }
 
+    public function test_featured_promotions_exclude_expired_vouchers_before_limiting_results(): void
+    {
+        $activeCampaign = $this->campaign([]);
+        $voucher = $activeCampaign->voucher;
+
+        $voucher->replicate()->fill(['code' => 'NOEXPIRY', 'ends_at' => null])->save();
+        $noExpiryCampaign = $activeCampaign->replicate()->fill(['voucher_code' => 'NOEXPIRY']);
+        $noExpiryCampaign->save();
+
+        $voucher->replicate()->fill(['code' => 'EXPIRED', 'ends_at' => now()->subMinute()])->save();
+        for ($i = 0; $i < 10; $i++) {
+            $activeCampaign->replicate()->fill(['voucher_code' => 'EXPIRED'])->save();
+        }
+
+        $this->getJson('/api/promotions/featured')
+            ->assertOk()
+            ->assertJsonCount(2, 'data')
+            ->assertJsonPath('data.0.id', $noExpiryCampaign->id)
+            ->assertJsonPath('data.1.id', $activeCampaign->id);
+    }
+
     public function test_due_campaign_does_not_wait_for_old_time_window(): void
     {
         $campaign = $this->campaign([2]);

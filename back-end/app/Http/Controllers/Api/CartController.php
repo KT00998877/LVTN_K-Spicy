@@ -108,7 +108,7 @@ class CartController extends Controller
             $this->cartService->addItem($user, $data['main']);
             $this->cartService->addItem($user, [
                 'menu_item_id' => (int) $suggestion->suggested_item_id,
-                'quantity' => 1,
+                'quantity' => (int) $data['main']['quantity'],
                 'spicy_level' => 0,
                 'note' => '',
                 'topping_ids' => [],
@@ -166,6 +166,16 @@ class CartController extends Controller
                 'data' => $this->cartService->formatCart($cart),
             ]);
         });
+    }
+
+    public function destroyCombo(Request $request): JsonResponse
+    {
+        $data = $request->validate(['item_ids' => ['required', 'array', 'min:2'], 'item_ids.*' => ['required', 'integer', 'distinct']]);
+        /** @var User $user */
+        $user = $request->user();
+        $this->cartService->removeCombo($user, $data['item_ids']);
+        $cart = $this->cartService->getOrCreateCart($user);
+        return response()->json(['success' => true, 'data' => $this->cartService->formatCart($cart)]);
     }
 
     /**
@@ -235,11 +245,13 @@ class CartController extends Controller
             'points_redeemed' => ['sometimes', 'integer', 'min:0'],
             'voucher_code'    => ['nullable', 'string', 'max:50'],
             'note'            => ['nullable', 'string', 'max:500'],
+            'selected_item_ids' => ['sometimes', 'array', 'min:1'],
+            'selected_item_ids.*' => ['required', 'integer', 'distinct'],
         ]);
 
         /** @var User $user */
         $user = $request->user();
-        $order = $this->cartService->checkout($user, $data['order_type'], $data['payment_method'], $data['note'] ?? null, strtolower($data['idempotency_key']), (int) $data['cart_version'], collect($data)->only(['recipient_name', 'recipient_phone', 'delivery_address', 'delivery_latitude', 'delivery_longitude', 'points_redeemed', 'voucher_code'])->all());
+        $order = $this->cartService->checkout($user, $data['order_type'], $data['payment_method'], $data['note'] ?? null, strtolower($data['idempotency_key']), (int) $data['cart_version'], collect($data)->only(['recipient_name', 'recipient_phone', 'delivery_address', 'delivery_latitude', 'delivery_longitude', 'points_redeemed', 'voucher_code'])->all(), $data['selected_item_ids'] ?? null);
 
         return response()->json([
             'success' => true,

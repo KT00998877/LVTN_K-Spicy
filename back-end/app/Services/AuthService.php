@@ -292,6 +292,13 @@ class AuthService
      */
     public function logout(User $user, Request $request): void
     {
+        $sessions = \App\Models\LiveChatSession::where('user_id', $user->id)->active()->get();
+        foreach ($sessions as $session) {
+            $session->update(['status' => 'closed', 'closed_at' => now()]);
+            app(\App\Services\LiveChatBroadcaster::class)->dispatch(
+                new \App\Events\LiveChatSessionUpdated($session)
+            );
+        }
         $user->currentAccessToken()->delete();
         $this->log($user, 'logout', $user->email, $request, true);
     }

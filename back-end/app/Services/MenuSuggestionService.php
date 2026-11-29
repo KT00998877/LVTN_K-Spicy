@@ -48,6 +48,7 @@ class MenuSuggestionService
         return [...$combo, 'main_item' => [
             'id' => (int) $row->menuItem->id,
             'name' => $row->menuItem->name,
+            'slug' => $row->menuItem->slug,
             'image_url' => $row->menuItem->image_url,
         ]];
     }

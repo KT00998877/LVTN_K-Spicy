@@ -38,6 +38,7 @@ class SupplierPriceSnapshotTest extends TestCase
 
         $service = app(PurchaseOrderService::class);
         $service->send($order, $manager);
+        $service->confirmHandover($order, $manager, null);
         $this->assertEquals(120000, $item->fresh()->purchase_unit_price);
 
         DB::table('ingredients')->where('id', $ingredient->id)->update(['supplier_price' => 150000]);

@@ -27,12 +27,18 @@ class AuthController extends Controller
 
     public function googleStart(Request $request): RedirectResponse
     {
-        $data = $request->validate(['nonce' => ['required', 'string', 'size:64', 'regex:/\A[a-f0-9]{64}\z/']]);
+        $data = $request->validate([
+            'nonce' => ['required', 'string', 'size:64', 'regex:/\A[a-f0-9]{64}\z/'],
+            'platform' => ['sometimes', 'in:mobile'],
+        ]);
         $google = config('services.google');
         abort_unless($google['client_id'] && $google['client_secret'] && $google['redirect_uri'], 503, 'Đăng nhập Google chưa được cấu hình.');
 
         $state = Str::random(64);
-        Cache::put('auth:google:state:' . $state, hash('sha256', $data['nonce']), now()->addMinutes(10));
+        Cache::put('auth:google:state:' . $state, [
+            'nonce_hash' => hash('sha256', $data['nonce']),
+            'platform' => $data['platform'] ?? 'web',
+        ], now()->addMinutes(10));
         $query = http_build_query([
             'client_id' => $google['client_id'],
             'redirect_uri' => $google['redirect_uri'],
@@ -47,9 +53,12 @@ class AuthController extends Controller
 
     public function googleCallback(Request $request): RedirectResponse
     {
-        $frontend = rtrim((string) config('services.google.frontend_url'), '/') . '/dang-nhap/google/callback';
         $state = $request->query('state');
-        $nonceHash = is_string($state) ? Cache::pull('auth:google:state:' . $state) : null;
+        $stored = is_string($state) ? Cache::pull('auth:google:state:' . $state) : null;
+        $nonceHash = is_array($stored) ? ($stored['nonce_hash'] ?? null) : $stored;
+        $frontend = is_array($stored) && ($stored['platform'] ?? '') === 'mobile'
+            ? 'micay://auth/google/callback'
+            : rtrim((string) config('services.google.frontend_url'), '/') . '/dang-nhap/google/callback';
         if (!is_string($nonceHash)) {
             return redirect()->away($frontend . '?error=invalid_state');
         }

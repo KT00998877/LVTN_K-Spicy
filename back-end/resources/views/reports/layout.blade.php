@@ -4,108 +4,65 @@
     <meta charset="UTF-8">
     <title>@yield('title', 'Báo cáo')</title>
     <style>
-        @page { margin: 18mm 12mm; }
-        body {
-            font-family: DejaVu Sans, Arial, sans-serif;
-            color: #111;
-            font-size: 11px;
-            line-height: 1.4;
+        @page { margin: 15mm; }
+        body { margin: 0; color: #241d1c; font: 9.5pt/1.45 "DejaVu Sans", sans-serif; }
+        p, h1, h2 { margin: 0; }
+        .report-header { padding-bottom: 12pt; border-bottom: 2px solid #861923; page-break-inside: avoid; }
+        .report-brand { width: 100%; table-layout: fixed; border-collapse: collapse; }
+        .report-brand td { vertical-align: top; }
+        .report-brand .identity { padding-left: 6pt; }
+        .report-brand .identity strong { font-size: 11pt; }
+        .report-title { margin-top: 11pt; color: #861923; font-size: 20pt; line-height: 1.2; }
+        .report-meta { margin-top: 4pt; }
+        .report-meta strong { color: #241d1c; }
+        small, .muted { color: #625550; font-size: 8.25pt; }
+        .report-summary { padding: 9pt 0; margin: 13pt 0 14pt; border-bottom: 1px solid #ded5d1; page-break-inside: avoid; }
+        .report-summary table { width: 100%; border-collapse: collapse; }
+        .summary-card { padding: 2pt 7pt; vertical-align: top; }
+        .summary-card:first-child { padding-left: 0; }
+        .summary-card + .summary-card { border-left: 1px solid #ded5d1; }
+        .summary-card .label { color: #625550; font-size: 8pt; }
+        .summary-card .value { margin-top: 3pt; color: #861923; font-size: 12pt; font-weight: bold; }
+        h2.section-title { margin: 13pt 0 5pt; font-size: 11pt; page-break-after: avoid; }
+        .data-table { width: 100%; border-collapse: collapse; margin-bottom: 12pt; }
+        .data-table thead { display: table-header-group; }
+        .data-table tfoot { display: table-row-group; }
+        .data-table tr { page-break-inside: avoid; }
+        .data-table th { background: #f7f1ee; color: #861923; text-align: left; font-size: 8pt; }
+        .data-table th, .data-table td {
+            padding: 5pt 4pt;
+            border-bottom: 1px solid #ded5d1;
+            vertical-align: top;
+            word-wrap: break-word;
         }
-        .report-header {
-            background: #D71920;
-            color: white;
-            padding: 12px 16px;
-            margin-bottom: 8px;
-            border-radius: 4px;
-        }
-        .report-title { font-size: 18px; font-weight: 800; margin: 0; }
-        .report-meta { font-size: 10px; color: rgba(255,255,255,0.85); margin-top: 4px; }
-        .report-summary {
-            background: #FDF8F0;
-            border: 1px solid #f59e0b;
-            border-radius: 4px;
-            padding: 10px 14px;
-            margin: 12px 0;
-            display: table;
-            width: 100%;
-            box-sizing: border-box;
-        }
-        .report-summary table { width: 100%; }
-        .summary-card {
-            display: inline-block;
-            text-align: center;
-            padding: 6px 12px;
-            min-width: 120px;
-        }
-        .summary-card .label { font-size: 10px; color: #555; text-transform: uppercase; letter-spacing: 0.5px; }
-        .summary-card .value { font-family: DejaVu Sans, sans-serif; font-size: 16px; font-weight: 700; color: #D71920; }
-        h2.section-title {
-            font-size: 13px;
-            color: #1F2937;
-            font-weight: 700;
-            margin: 14px 0 6px;
-            padding-bottom: 4px;
-            border-bottom: 2px solid #D71920;
-        }
-        table.data-table {
-            width: 100%;
-            border-collapse: collapse;
-            margin-bottom: 10px;
-        }
-        table.data-table th {
-            background: #1F2937;
-            color: white;
-            padding: 8px 6px;
-            text-align: left;
-            font-size: 10px;
-            font-weight: 700;
-        }
-        table.data-table td {
-            padding: 6px;
-            border-bottom: 1px solid #e5e7eb;
-            font-size: 10px;
-        }
-        table.data-table tr:nth-child(even) { background: #f9fafb; }
-        table.data-table tfoot td {
-            font-weight: 700;
-            background: #fef3c7;
-            border-top: 2px solid #D71920;
-        }
-        .text-right { text-align: right; }
-        .text-center { text-align: center; }
-        .footer {
-            margin-top: 20px;
-            padding-top: 8px;
-            border-top: 1px solid #e5e7eb;
-            font-size: 9px;
-            color: #888;
-            text-align: center;
-        }
-        .pill {
-            display: inline-block;
-            padding: 2px 8px;
-            border-radius: 999px;
-            font-size: 9px;
-            font-weight: 700;
-            background: #f3f4f6;
-            color: #1F2937;
-        }
+        .data-table tfoot td { font-weight: bold; border-top: 1px solid #625550; }
+        .data-table .text-right { text-align: right; }
+        .data-table .text-center { text-align: center; }
+        .pill { color: #625550; font-size: 8.25pt; }
+        .footer { margin-top: 14pt; padding-top: 6pt; border-top: 1px solid #ded5d1; page-break-inside: avoid; }
     </style>
 </head>
 <body>
-    <div class="report-header">
-        <h1 class="report-title">@yield('title')</h1>
-        <div class="report-meta">
-            Từ ngày <strong>{{ $fromDate }}</strong> đến ngày <strong>{{ $toDate }}</strong>
-            · Xuất bởi <strong>{{ $generatedBy ?? 'Hệ thống' }}</strong>
-            · Xuất lúc {{ now()->format('d/m/Y H:i') }}
-        </div>
-    </div>
+    <header class="report-header">
+        <table class="report-brand">
+            <tr>
+                <td style="width: 10%"><img width="48" height="48" alt="K-SPICY" src="data:image/png;base64,{{ base64_encode(file_get_contents($logoPath)) }}"></td>
+                <td class="identity" style="width: 90%">
+                    <strong>{{ $restaurant['name'] }}</strong>
+                    <p class="muted">{{ $restaurant['address'] }}</p>
+                    <p class="muted">Hotline {{ $restaurant['phone'] }}</p>
+                </td>
+            </tr>
+        </table>
+        <h1 class="report-title">@yield('title', 'Báo cáo')</h1>
+        <p class="report-meta muted">{{ $period }}</p>
+    </header>
 
     @yield('content')
 
-    <div class="footer">
-        Mì Cay Hàn Quốc - Korean Spice House · Báo cáo được tạo tự động bởi hệ thống.
-    </div>
+    <footer class="footer muted">
+        Người xuất <strong>{{ $generatedBy ?? 'Hệ thống' }}</strong>
+        &nbsp; · &nbsp; Xuất lúc <strong>{{ $generatedAt }}</strong>
+    </footer>
 </body>
 </html>

@@ -9,6 +9,15 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
 
 class Order extends Model
 {
+    protected static function booted(): void
+    {
+        static::updated(function (self $order): void {
+            if ($order->wasChanged('status') && $order->customer_id) {
+                \App\Events\CustomerOrderUpdated::dispatch((int) $order->customer_id, (int) $order->id);
+            }
+        });
+    }
+
     protected $table = 'orders';
 
     protected $fillable = [

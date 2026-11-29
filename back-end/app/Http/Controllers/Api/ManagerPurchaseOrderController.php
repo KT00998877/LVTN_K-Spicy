@@ -108,6 +108,16 @@ class ManagerPurchaseOrderController extends Controller
         return response()->json(['data' => $this->purchaseOrders->present($order, true)]);
     }
 
+    public function confirmHandover(Request $request, int $id): JsonResponse
+    {
+        $data = $request->validate(['note' => ['nullable', 'string', 'max:1000']]);
+        $order = $this->purchaseOrders->confirmHandover(
+            PurchaseOrder::findOrFail($id), $request->user(), $data['note'] ?? null,
+        );
+
+        return response()->json(['data' => $this->purchaseOrders->present($order, true)]);
+    }
+
     public function createReceipt(Request $request, int $id): JsonResponse
     {
         $order = $this->receipts->createDraft(PurchaseOrder::findOrFail($id), $request->user());

@@ -2,8 +2,10 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Exports\SalesInvoiceExport;
 use App\Http\Controllers\Controller;
 use App\Models\Order;
+use App\Services\HomeService;
 use App\Services\StaffOrderService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -29,24 +31,55 @@ class StaffInvoiceController extends Controller
         $invoice = DB::table('invoices')->find($id);
         abort_unless($invoice, 404, 'Không tìm thấy hóa đơn.');
         $order = Order::with(['tableSession.table', 'waiter', 'customer'])->find($invoice->order_id);
-        $data = $this->formatInvoice($invoice, $order, DB::table('payments')->where('invoice_id', $id)->get());
-        $data['items'] = app(StaffOrderService::class)->getOrderDetail($invoice->order_id)['items'];
-        return response()->json(['success' => true, 'data' => $data]);
+        return response()->json(['success' => true, 'data' => $this->invoiceDetail($invoice, $order)]);
     }
 
-    public function exportOrder(int $orderId)
+    private function invoiceDetail($invoice, ?Order $order): array
     {
-        return DB::transaction(function () use ($orderId) {
+        $data = $this->formatInvoice($invoice, $order, DB::table('payments')->where('invoice_id', $invoice->id)->get());
+        $data['items'] = app(StaffOrderService::class)->getOrderDetail($invoice->order_id)['items'];
+        $restaurant = app(HomeService::class)->getRestaurantInfo();
+        $data['restaurant'] = [
+            'name' => $restaurant['name'],
+            'address' => $restaurant['address'],
+            'phone' => $restaurant['phone'],
+        ];
+        return $data;
+    }
+
+    public function exportOrder(Request $request, int $orderId)
+    {
+        $format = $request->validate(['format' => ['sometimes', 'required', 'in:pdf,xlsx']])['format'] ?? null;
+        return DB::transaction(function () use ($orderId, $format, $request) {
             $order = Order::lockForUpdate()->findOrFail($orderId);
             $invoice = DB::table('invoices')->where('order_id', $orderId)->where('status', 'PAID')->first();
-            if (!$invoice || $order->status !== 'COMPLETED') {
+            if (!$invoice) {
                 throw ValidationException::withMessages(['order' => ['Vui lòng hoàn tất thanh toán trước khi xuất hóa đơn.']]);
+            }
+            if (!in_array($order->status, ['DELIVERED', 'COMPLETED'], true)) {
+                throw ValidationException::withMessages(['order' => ['Vui lòng hoàn tất phục vụ hoặc giao hàng trước khi xuất hóa đơn.']]);
             }
             if (!$order->invoice_exported_at) {
                 $order->invoice_exported_at = now();
                 $order->save();
             }
-            return $this->show($invoice->id);
+
+            $order->load(['tableSession.table', 'waiter', 'customer']);
+            $data = $this->invoiceDetail($invoice, $order);
+            if ($format === null) {
+                return response()->json(['success' => true, 'data' => $data]);
+            }
+
+            $user = $request->user();
+            $export = new SalesInvoiceExport($data, [
+                'restaurant' => $data['restaurant'],
+                'logoPath' => resource_path('images/restaurant-logo.png'),
+                'period' => $data['code'].' · Đã thanh toán',
+                'generatedBy' => trim($user->full_name ?? '') ?: $user->name,
+                'generatedAt' => now('Asia/Ho_Chi_Minh')->format('H:i d/m/Y'),
+            ]);
+            $filename = 'Hoa-don-'.preg_replace('/[^A-Za-z0-9_-]+/', '-', $data['code']).'.'.$format;
+            return $format === 'pdf' ? $export->downloadPdf($filename) : $export->downloadResponse($filename);
         });
     }
 
@@ -318,6 +351,7 @@ class StaffInvoiceController extends Controller
             'waiter_name' => $order?->waiter?->name,
             'subtotal' => (float) $i->subtotal,
             'discount' => (float) $i->discount_amount,
+            'shipping_fee' => (float) ($order?->shipping_fee ?? 0),
             'tax' => (float) $i->tax_amount,
             'total' => (float) $i->total_amount,
             'paid' => (float) $i->paid_amount,

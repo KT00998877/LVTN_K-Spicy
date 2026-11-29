@@ -39,6 +39,14 @@ class ManagerPurchaseOrderReceiptTest extends TestCase
         $this->postJson($order.'/send')->assertOk()->assertJsonPath('data.status', 'SENT');
         $this->getJson('/api/staff/manager/sidebar-counts')->assertOk()
             ->assertJsonPath('data.purchase_orders', 1);
+        $this->postJson($order.'/receipt')->assertUnprocessable();
+        $this->postJson($order.'/confirm-handover', ['note' => 'Thiếu một kiện hàng'])
+            ->assertOk()->assertJsonPath('data.handover_by', $manager->id)
+            ->assertJsonPath('data.handover_note', 'Thiếu một kiện hàng');
+        $this->postJson($order.'/confirm-handover', ['note' => 'Ghi chú khác'])
+            ->assertOk()->assertJsonPath('data.handover_note', 'Thiếu một kiện hàng');
+        $this->postJson($order.'/cancel')->assertUnprocessable();
+        $this->assertSame($stockBefore, $ingredient->fresh()->quantity_in_stock);
         $this->postJson($order.'/receipt')->assertCreated()
             ->assertJsonPath('data.stock_import.items.0.delivered_purchase_quantity', 3);
 

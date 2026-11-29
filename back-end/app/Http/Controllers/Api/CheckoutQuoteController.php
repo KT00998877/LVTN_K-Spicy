@@ -22,9 +22,12 @@ class CheckoutQuoteController extends Controller
             'delivery_longitude' => ['required_if:order_type,ONLINE', 'nullable', 'numeric', 'between:-180,180'],
             'points_redeemed' => ['sometimes', 'integer', 'min:0'],
             'voucher_code' => ['nullable', 'string', 'max:50'],
+            'selected_item_ids' => ['sometimes', 'array', 'min:1'],
+            'selected_item_ids.*' => ['required', 'integer', 'distinct'],
         ]);
         $cart = \App\Models\Cart::where('user_id', $request->user()->id)
             ->with(['items.menuItem', 'items.menuItem.category', 'items.toppingRelations.topping'])->first();
+        if ($cart) $cart->setRelation('items', app(\App\Services\CartService::class)->selectedCartItems($cart->items, $data['selected_item_ids'] ?? null));
         $subtotal = 0;
         $lines = [];
         foreach ($cart?->items ?? [] as $item) {

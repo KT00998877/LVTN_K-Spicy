@@ -231,6 +231,7 @@ class MenuSuggestionTest extends TestCase
         $combo = app(MenuSuggestionService::class)->featuredCombos(1)[0];
         $this->assertSame(9000, $combo['saving']);
         $this->assertSame($main->id, $combo['main_item']['id']);
+        $this->assertSame($main->slug, $combo['main_item']['slug']);
         $this->assertDatabaseCount('notifications', 1);
         $this->assertSame('COMBO_PROMOTION', json_decode(\DB::table('notifications')->value('data'), true)['event']);
 
@@ -279,7 +280,7 @@ class MenuSuggestionTest extends TestCase
             'combo_price' => 80000,
         ]);
         $payload = ['suggestion_id' => $suggestion->id, 'main' => [
-            'menu_item_id' => $main->id, 'quantity' => 1, 'spicy_level' => 0, 'topping_ids' => [],
+            'menu_item_id' => $main->id, 'quantity' => 2, 'spicy_level' => 0, 'topping_ids' => [],
         ]];
 
         \DB::statement("CREATE TRIGGER reject_combo_drink BEFORE INSERT ON cart_items WHEN NEW.menu_item_id = {$drink->id} BEGIN SELECT RAISE(ABORT, 'blocked'); END");
@@ -289,10 +290,30 @@ class MenuSuggestionTest extends TestCase
 
         $this->postJson('/api/cart/combo', $payload)->assertCreated();
         $this->assertDatabaseCount('cart_items', 2);
+        $this->assertDatabaseHas('cart_items', ['menu_item_id' => $main->id, 'quantity' => 2]);
+        $this->assertDatabaseHas('cart_items', ['menu_item_id' => $drink->id, 'quantity' => 2]);
+        $this->getJson('/api/cart')->assertOk()->assertJsonPath('data.combo_discount', 18000);
 
         $drink->update(['is_available' => false]);
         $this->postJson('/api/cart/combo', $payload)->assertUnprocessable();
         $this->assertDatabaseCount('cart_items', 2);
+    }
+
+    public function test_combo_cannot_be_changed_separately_and_can_be_removed_together(): void
+    {
+        $customer = User::create(['name' => 'Khách', 'email' => 'grouped@example.com', 'password' => 'secret123', 'is_active' => true]);
+        Sanctum::actingAs($customer);
+        $main = $this->menuItem('Mì cay bò', 69000);
+        $drink = $this->menuItem('7-Up', 20000);
+        $suggestion = MenuItemSuggestion::create(['menu_item_id' => $main->id, 'suggested_item_id' => $drink->id, 'combo_price' => 80000]);
+        $this->postJson('/api/cart/combo', ['suggestion_id' => $suggestion->id, 'main' => [
+            'menu_item_id' => $main->id, 'quantity' => 1, 'spicy_level' => 0, 'topping_ids' => [],
+        ]])->assertCreated();
+        $items = \App\Models\CartItem::whereIn('menu_item_id', [$main->id, $drink->id])->pluck('id')->all();
+        $this->putJson("/api/cart/items/{$items[0]}", ['quantity' => 2])->assertUnprocessable();
+        $this->deleteJson("/api/cart/items/{$items[1]}")->assertUnprocessable();
+        $this->deleteJson('/api/cart/combo', ['item_ids' => $items])->assertOk();
+        $this->assertDatabaseCount('cart_items', 0);
     }
 
     public function test_quan_ly_xem_danh_sach_goi_y(): void

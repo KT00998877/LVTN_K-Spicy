@@ -108,16 +108,15 @@ class PurchaseOrderFlowTest extends TestCase
     public function test_cancelled_order_cannot_be_received(): void
     {
         [$manager, , , $ingredientId] = $this->fixture();
-        [$orderId] = $this->sentOrder($manager);
+        [$orderId] = $this->sentOrder($manager, false);
         $endpoint = "/api/staff/manager/purchase-orders/{$orderId}";
 
-        $this->postJson($endpoint.'/receipt')->assertCreated();
+        $this->postJson($endpoint.'/receipt')->assertUnprocessable();
         $this->postJson($endpoint.'/cancel')->assertOk()
-            ->assertJsonPath('data.status', 'CANCELLED')
-            ->assertJsonPath('data.stock_import.status', 'CANCELLED');
+            ->assertJsonPath('data.status', 'CANCELLED');
         $this->postJson($endpoint.'/receive', [
             'received_at' => now('Asia/Ho_Chi_Minh')->subSecond()->format('Y-m-d H:i:s'),
-        ])->assertUnprocessable();
+        ])->assertNotFound();
 
         $this->assertSame(50_000, (int) DB::table('ingredients')->where('id', $ingredientId)->value('quantity_in_stock'));
         $this->assertDatabaseCount('inventory_transactions', 0);
@@ -138,6 +137,7 @@ class PurchaseOrderFlowTest extends TestCase
             ]],
         ])->assertForbidden();
         $this->getJson("/api/staff/manager/purchase-orders/{$orderId}")->assertForbidden();
+        $this->postJson("/api/staff/manager/purchase-orders/{$orderId}/confirm-handover")->assertForbidden();
         $this->postJson("/api/staff/manager/purchase-orders/{$orderId}/receipt")->assertForbidden();
     }
 
@@ -481,10 +481,14 @@ class PurchaseOrderFlowTest extends TestCase
         return [(int) $response->json('data.id'), (int) $response->json('data.items.0.id')];
     }
 
-    private function sentOrder(User $manager): array
+    private function sentOrder(User $manager, bool $confirmHandover = true): array
     {
         [$orderId, $itemId] = $this->draftOrder($manager);
         $this->postJson("/api/staff/manager/purchase-orders/{$orderId}/send")->assertOk();
+        if ($confirmHandover) {
+            $this->postJson("/api/staff/manager/purchase-orders/{$orderId}/confirm-handover")
+                ->assertOk()->assertJsonPath('data.handover_by', $manager->id);
+        }
 
         return [$orderId, $itemId];
     }

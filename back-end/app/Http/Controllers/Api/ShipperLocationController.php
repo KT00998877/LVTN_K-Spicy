@@ -153,13 +153,18 @@ class ShipperLocationController extends Controller
 
         abort_unless($order->order_type === 'ONLINE', 422, 'Đơn này không phải đơn giao hàng.');
 
-        $location = $this->dispatch->locationForOrder($order);
+        $location = $order->status === 'DELIVERING'
+            ? $this->dispatch->locationForOrder($order)
+            : null;
 
         if (! $location) {
             return response()->json([
                 'success' => true,
+                'status'  => $order->status,
                 'data'    => null,
-                'message' => 'Shipper chưa cập nhật vị trí.',
+                'message' => $order->status === 'DELIVERING'
+                    ? 'Shipper chưa cập nhật vị trí.'
+                    : 'Vị trí chỉ được chia sẻ khi đơn đang giao.',
             ]);
         }
 
@@ -177,6 +182,7 @@ class ShipperLocationController extends Controller
 
         return response()->json([
             'success' => true,
+            'status'  => $order->status,
             'data'    => array_merge($location, [
                 'remaining_distance_km' => $remaining,
                 'status'                => $order->status,

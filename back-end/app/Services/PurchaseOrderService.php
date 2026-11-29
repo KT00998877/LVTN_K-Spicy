@@ -83,8 +83,8 @@ class PurchaseOrderService
     {
         return DB::transaction(function () use ($order, $actor) {
             $order = PurchaseOrder::lockForUpdate()->findOrFail($order->id);
-            if (! in_array($order->status, [PurchaseOrder::STATUS_DRAFT, PurchaseOrder::STATUS_SENT], true)) {
-                throw ValidationException::withMessages(['status' => 'Chỉ được hủy yêu cầu DRAFT hoặc SENT.']);
+            if ($order->handover_at || ! in_array($order->status, [PurchaseOrder::STATUS_DRAFT, PurchaseOrder::STATUS_SENT], true)) {
+                throw ValidationException::withMessages(['status' => 'Chỉ được hủy yêu cầu nháp hoặc đã gửi nhưng chưa nhận hàng.']);
             }
 
             $cancelledAt = now();
@@ -105,9 +105,29 @@ class PurchaseOrderService
         });
     }
 
+    public function confirmHandover(PurchaseOrder $order, User $actor, ?string $note): PurchaseOrder
+    {
+        return DB::transaction(function () use ($order, $actor, $note) {
+            $order = PurchaseOrder::lockForUpdate()->findOrFail($order->id);
+            if ($order->handover_at) {
+                return $this->load($order);
+            }
+            if (! $order->canReceive()) {
+                throw ValidationException::withMessages(['status' => 'Yêu cầu chưa thể xác nhận đã nhận hàng.']);
+            }
+            $order->update([
+                'handover_by' => $actor->id,
+                'handover_at' => now(),
+                'handover_note' => $note,
+            ]);
+
+            return $this->load($order);
+        });
+    }
+
     public function present(PurchaseOrder $order, bool $includeReceipt = false): array
     {
-        $order->loadMissing(['supplier', 'creator', 'items.ingredient', 'items.packaging']);
+        $order->loadMissing(['supplier', 'creator', 'handoverActor', 'items.ingredient', 'items.packaging']);
         if ($includeReceipt) {
             $order->loadMissing([
                 'stockImport.items.ingredient',
@@ -137,6 +157,10 @@ class PurchaseOrderService
             'supplier_responded_at' => $order->supplier_responded_at?->toIso8601String(),
             'shipped_by' => $order->shipped_by ? (int) $order->shipped_by : null,
             'shipped_at' => $order->shipped_at?->toIso8601String(),
+            'handover_by' => $order->handover_by ? (int) $order->handover_by : null,
+            'handover_by_name' => $order->handoverActor?->name,
+            'handover_at' => $order->handover_at?->toIso8601String(),
+            'handover_note' => $order->handover_note,
             'received_by' => $order->received_by ? (int) $order->received_by : null,
             'received_at' => $order->received_at?->toIso8601String(),
             'cancelled_by' => $order->cancelled_by ? (int) $order->cancelled_by : null,

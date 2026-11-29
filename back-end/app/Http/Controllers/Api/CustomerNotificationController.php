@@ -87,6 +87,9 @@ class CustomerNotificationController extends Controller
     public function featuredPromotions(Request $request): JsonResponse
     {
         $campaigns = MarketingCampaign::live()
+            ->whereHas('voucher', fn ($query) => $query
+                ->whereNull('ends_at')
+                ->orWhere('ends_at', '>=', now()))
             ->with('voucher')
             ->limit(10)
             ->get()

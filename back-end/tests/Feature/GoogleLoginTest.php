@@ -65,6 +65,22 @@ class GoogleLoginTest extends TestCase
         $this->assertSame('CUSTOMER', User::where('email', 'customer@example.com')->firstOrFail()->roles()->firstOrFail()->code);
     }
 
+    public function test_mobile_google_login_returns_ticket_to_app(): void
+    {
+        $this->fakeGoogle();
+        $location = $this->get('/api/auth/google/start?nonce=' . self::NONCE . '&platform=mobile')
+            ->assertRedirect()->headers->get('Location');
+        parse_str((string) parse_url($location, PHP_URL_QUERY), $query);
+        $callback = $this->get('/auth/google/callback?state=' . $query['state'] . '&code=google-code')
+            ->assertRedirect();
+        $returnUrl = $callback->headers->get('Location');
+        $this->assertStringStartsWith('micay://auth/google/callback?ticket=', $returnUrl);
+        parse_str((string) parse_url($returnUrl, PHP_URL_QUERY), $returnQuery);
+        $this->postJson('/api/auth/google/exchange', [
+            'ticket' => $returnQuery['ticket'], 'nonce' => self::NONCE,
+        ])->assertOk()->assertJsonPath('data.user.email', 'customer@example.com');
+    }
+
     public function test_unverified_email_is_rejected(): void
     {
         $this->fakeGoogle(verified: false);

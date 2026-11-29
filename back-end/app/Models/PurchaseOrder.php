@@ -31,6 +31,7 @@ class PurchaseOrder extends Model
         'manager_note', 'supplier_note', 'rejection_reason', 'supplier_document_code',
         'sent_by', 'sent_at', 'supplier_responded_by', 'supplier_responded_at',
         'shipped_by', 'shipped_at', 'received_by', 'received_at',
+        'handover_by', 'handover_at', 'handover_note',
         'cancelled_by', 'cancelled_at',
     ];
 
@@ -42,6 +43,7 @@ class PurchaseOrder extends Model
             'sent_at' => 'datetime',
             'supplier_responded_at' => 'datetime',
             'shipped_at' => 'datetime',
+            'handover_at' => 'datetime',
             'received_at' => 'datetime',
             'cancelled_at' => 'datetime',
         ];
@@ -60,6 +62,11 @@ class PurchaseOrder extends Model
     public function creator(): BelongsTo
     {
         return $this->belongsTo(User::class, 'created_by');
+    }
+
+    public function handoverActor(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'handover_by');
     }
 
     public function items(): HasMany

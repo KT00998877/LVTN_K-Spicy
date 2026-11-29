@@ -68,6 +68,11 @@ $reviewController = \App\Http\Controllers\Api\ReviewController::class;
 // Public: lấy reviews đã approved + summary rating cho 1 món
 Route::get('/menu-items/{id}/reviews',         [$reviewController, 'indexForMenuItem'])->whereNumber('id');
 Route::get('/menu-items/{id}/reviews/summary', [$reviewController, 'summaryForMenuItem'])->whereNumber('id');
+Route::get('/combos/{id}/reviews', [\App\Http\Controllers\Api\ComboReviewController::class, 'index'])->whereNumber('id');
+Route::middleware('auth:sanctum')->group(function () {
+    Route::get('/combos/{id}/reviews/eligibility', [\App\Http\Controllers\Api\ComboReviewController::class, 'eligibility'])->whereNumber('id');
+    Route::post('/combos/{id}/reviews', [\App\Http\Controllers\Api\ComboReviewController::class, 'save'])->whereNumber('id');
+});
 
 // Customer endpoints
 Route::middleware('auth:sanctum')->group(function () use ($reviewController) {
@@ -82,6 +87,8 @@ Route::middleware('auth:sanctum')->group(function () use ($reviewController) {
 Route::middleware(['auth:sanctum', 'staff:MANAGER'])->prefix('reviews')->group(function () use ($reviewController) {
     Route::get('/',          [$reviewController, 'adminIndex']);
     Route::patch('/{id}/hide', [$reviewController, 'hide'])->whereNumber('id');
+    Route::put('/{id}/reply', [$reviewController, 'reply'])->whereNumber('id');
+    Route::post('/{id}/suggest-reply', [$reviewController, 'suggestReply'])->whereNumber('id')->middleware('throttle:20,1');
 });
 
 /*
@@ -214,6 +221,7 @@ Route::middleware('auth:sanctum')->prefix('cart')->group(function () {
     Route::get('/',             [CartController::class, 'index']);
     Route::post('/',            [CartController::class, 'store']);
     Route::post('/combo',        [CartController::class, 'storeCombo']);
+    Route::delete('/combo',      [CartController::class, 'destroyCombo']);
     Route::delete('/',          [CartController::class, 'clear']);
     Route::get('/count',        [CartController::class, 'count']);
     Route::get('/toppings',     [CartController::class, 'toppings']);
@@ -380,6 +388,7 @@ Route::prefix('staff')->group(function () {
             Route::get('/{id}', [$controller, 'show'])->whereNumber('id');
             Route::patch('/{id}', [$controller, 'update'])->whereNumber('id');
             Route::post('/{id}/send', [$controller, 'send'])->whereNumber('id');
+            Route::post('/{id}/confirm-handover', [$controller, 'confirmHandover'])->whereNumber('id');
             Route::post('/{id}/cancel', [$controller, 'cancel'])->whereNumber('id');
             Route::post('/{id}/receipt', [$controller, 'createReceipt'])->whereNumber('id');
             Route::patch('/{id}/receipt', [$controller, 'updateReceipt'])->whereNumber('id');

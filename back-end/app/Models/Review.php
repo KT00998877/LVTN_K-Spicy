@@ -24,6 +24,7 @@ class Review extends Model
         'rating', 'comment',
         'is_approved', 'is_hidden',
         'approved_at', 'approved_by',
+        'manager_reply', 'manager_replied_at', 'manager_replied_by',
     ];
 
     protected function casts(): array
@@ -33,6 +34,7 @@ class Review extends Model
             'is_approved' => 'boolean',
             'is_hidden'   => 'boolean',
             'approved_at' => 'datetime',
+            'manager_replied_at' => 'datetime',
         ];
     }
 

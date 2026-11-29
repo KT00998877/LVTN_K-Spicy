@@ -380,16 +380,26 @@ class ShipperDispatchTest extends TestCase
 
         $response->assertOk()
             ->assertJsonPath('data.shipper_id', $shipper->id)
-            ->assertJsonPath('data.is_fresh', true);
+            ->assertJsonPath('data.is_fresh', true)
+            ->assertJsonPath('status', 'DELIVERING');
 
         $this->assertNotNull($response->json('data.remaining_distance_km'));
+
+        foreach (['READY_NOTIFY_SHIPPER', 'DELIVERED', 'COMPLETED', 'CANCELLED'] as $status) {
+            $order->forceFill(['status' => $status])->save();
+
+            $this->getJson("/api/orders/me/{$order->id}/shipper-location")
+                ->assertOk()
+                ->assertJsonPath('status', $status)
+                ->assertJsonPath('data', null);
+        }
     }
 
     public function test_khach_khong_xem_duoc_vi_tri_shipper_cua_don_nguoi_khac(): void
     {
         $shipper = $this->shipper('s1@example.com');
         $order = $this->onlineOrder('HD-003');
-        $order->forceFill(['shipper_id' => $shipper->id])->save();
+        $order->forceFill(['shipper_id' => $shipper->id, 'status' => 'DELIVERING'])->save();
 
         $other = $this->customer('other@example.com');
         Sanctum::actingAs($other);
@@ -406,7 +416,7 @@ class ShipperDispatchTest extends TestCase
             'code'        => 'HD-004',
             'customer_id' => $customer->id,
             'order_type'  => 'ONLINE',
-            'status'      => 'CONFIRMED',
+            'status'      => 'DELIVERING',
         ]);
         $order->forceFill(['shipper_id' => $shipper->id])->save();
 

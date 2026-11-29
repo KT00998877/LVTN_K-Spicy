@@ -290,6 +290,8 @@ class ReviewService
             'rating'       => (int) $r->rating,
             'comment'      => $r->comment,
             'is_hidden'    => (bool) $r->is_hidden,
+            'manager_reply' => $r->manager_reply,
+            'manager_replied_at' => $r->manager_replied_at?->toIso8601String(),
             'created_at'   => $r->created_at?->toIso8601String(),
             'updated_at'   => $r->updated_at?->toIso8601String(),
             'photos'       => $r->photos->map(fn (ReviewPhoto $p) => [

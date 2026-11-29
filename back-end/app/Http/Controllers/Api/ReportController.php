@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Exports\{BaseSpreadsheetExport, InventoryExport, OrderExport, RevenueExport, ShiftExport, TopMenuExport};
 use App\Http\Controllers\Controller;
+use App\Services\HomeService;
 use App\Services\ReportService;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\Request;
@@ -53,10 +54,20 @@ class ReportController extends Controller
         $payload = $this->buildPayload($params['type'], $range, $params);
         $fileBase = $this->makeFilename($params['type'], $range['from_date'], $range['to_date']);
 
+        $metadata = [
+            'restaurant' => app(HomeService::class)->getRestaurantInfo(),
+            'logoPath' => resource_path('images/restaurant-logo.png'),
+            'period' => $params['type'] === 'inventory'
+                ? 'Tồn kho tại thời điểm xuất'
+                : 'Kỳ báo cáo '.$range['from']->format('d/m/Y').' – '.$range['to']->format('d/m/Y'),
+            'generatedBy' => trim($user->full_name ?? '') ?: $user->name,
+            'generatedAt' => now('Asia/Ho_Chi_Minh')->format('H:i d/m/Y'),
+        ];
+
         if ($params['format'] === 'xlsx') {
-            return $this->exportExcel($params['type'], $payload, $range, $user->name ?? null, $fileBase);
+            return $this->exportExcel($params['type'], $payload, $metadata, $fileBase);
         }
-        return $this->exportPdf($params['type'], $payload, $range, $user->name ?? null, $fileBase);
+        return $this->exportPdf($params['type'], $payload, $metadata, $fileBase);
     }
 
     /**
@@ -96,30 +107,17 @@ class ReportController extends Controller
         return sprintf('%s_%s_%s', $type, $from, $to);
     }
 
-    private function exportExcel(string $type, array $payload, array $range, ?string $user, string $filenameBase): StreamedResponse
+    private function exportExcel(string $type, array $payload, array $metadata, string $filenameBase): StreamedResponse
     {
         $class = $this->exportClass($type);
         /** @var BaseSpreadsheetExport $export */
-        $export = new $class($payload, $range['from_date'], $range['to_date'], $user);
-        $content = $export->download();
-        $response = new StreamedResponse(function () use ($content) {
-            echo $content;
-        });
-        $response->headers->set('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-        $response->headers->set('Content-Disposition', 'attachment; filename="' . $filenameBase . '.xlsx"');
-        $response->headers->set('Content-Length', (string) strlen($content));
-        $response->headers->set('Cache-Control', 'no-cache, private');
-        return $response;
+        $export = new $class($payload, $metadata);
+        return $export->downloadResponse($filenameBase.'.xlsx');
     }
 
-    private function exportPdf(string $type, array $payload, array $range, ?string $user, string $filenameBase)
+    private function exportPdf(string $type, array $payload, array $metadata, string $filenameBase)
     {
-        $pdf = Pdf::loadView($this->pdfView($type), [
-            'payload' => $payload,
-            'fromDate' => $range['from_date'],
-            'toDate' => $range['to_date'],
-            'generatedBy' => $user,
-        ])->setPaper('a4', 'portrait');
+        $pdf = Pdf::loadView($this->pdfView($type), ['payload' => $payload] + $metadata)->setPaper('a4', 'portrait');
         return $pdf->download($filenameBase . '.pdf');
     }
 }

@@ -43,6 +43,7 @@ class HomeService
             'suggested_image_url' => $combo['suggested_item']['image_url'],
             'suggested_item_name' => $combo['suggested_item']['name'],
             'menu_item_name' => $combo['main_item']['name'],
+            'menu_item_slug' => $combo['main_item']['slug'],
         ];
     }
 

@@ -48,4 +48,6 @@ Thumbs.db
 !/tests/Feature/CartRemovalTest.php
 !/tests/Feature/ShipperAssignmentVisibilityTest.php
 !/tests/Feature/ProfitLedgerTest.php
+!/tests/Feature/ReportExportTest.php
 !/tests/Feature/ReservationNotificationsTest.php
+!/tests/Feature/ManagerReviewReplyTest.php

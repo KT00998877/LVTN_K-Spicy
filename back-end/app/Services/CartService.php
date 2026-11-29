@@ -180,6 +180,7 @@ class CartService
                     'cart_item_id' => 'Món không tồn tại trong giỏ hàng.',
                 ]);
             }
+            $this->assertNotComboItem($cart, $cartItem);
             if (isset($data['quantity'])) {
                 $cartItem->quantity = max(1, min(99, (int) $data['quantity']));
             }
@@ -227,6 +228,8 @@ class CartService
     {
         DB::transaction(function () use ($user, $cartItemId) {
             $cart = $this->lockCart($user);
+            $item = $cart->items()->whereKey($cartItemId)->first();
+            if ($item) $this->assertNotComboItem($cart, $item);
             $deleted = CartItem::where('id', $cartItemId)
                 ->where('cart_id', $cart->id)
                 ->delete();
@@ -236,6 +239,36 @@ class CartService
                     'cart_item_id' => 'Món không tồn tại trong giỏ hàng.',
                 ]);
             }
+            $cart->increment('version');
+        });
+    }
+
+    private function assertNotComboItem(Cart $cart, CartItem $item): void
+    {
+        $quantities = [];
+        foreach ($cart->items as $cartItem) {
+            $id = (int) $cartItem->menu_item_id;
+            $quantities[$id] = ($quantities[$id] ?? 0) + (int) $cartItem->quantity;
+        }
+        foreach (app(MenuSuggestionService::class)->comboDiscountForCart($quantities)['lines'] as $line) {
+            if (in_array((int) $item->menu_item_id, [$line['menu_item_id'], $line['suggested_item_id']], true)) {
+                throw ValidationException::withMessages(['cart_item_id' => 'Món thuộc combo cần được thay đổi cùng cả combo.']);
+            }
+        }
+    }
+
+    public function removeCombo(User $user, array $itemIds): void
+    {
+        DB::transaction(function () use ($user, $itemIds) {
+            $cart = $this->lockCart($user);
+            $items = $cart->items()->lockForUpdate()->get();
+            $selected = $this->selectedCartItems($items, $itemIds);
+            $quantities = [];
+            foreach ($selected as $item) $quantities[$item->menu_item_id] = ($quantities[$item->menu_item_id] ?? 0) + $item->quantity;
+            if (!app(MenuSuggestionService::class)->comboDiscountForCart($quantities)['lines']) {
+                throw ValidationException::withMessages(['item_ids' => 'Combo không còn trong giỏ hàng.']);
+            }
+            $cart->items()->whereIn('id', $selected->pluck('id'))->delete();
             $cart->increment('version');
         });
     }
@@ -282,10 +315,10 @@ class CartService
      * Checkout: chuyển cart thành order.
      * Trả về Order vừa tạo.
      */
-    public function checkout(User $user, string $orderType, string $paymentMethod, ?string $note, string $key, int $version, array $delivery = []): Order
+    public function checkout(User $user, string $orderType, string $paymentMethod, ?string $note, string $key, int $version, array $delivery = [], ?array $selectedItemIds = null): Order
     {
-        $hash = hash('sha256', json_encode([$orderType, $paymentMethod, $note, $version, $delivery], JSON_THROW_ON_ERROR));
-        return DB::transaction(function () use ($user, $orderType, $paymentMethod, $note, $key, $version, $hash, $delivery) {
+        $hash = hash('sha256', json_encode([$orderType, $paymentMethod, $note, $version, $delivery, $selectedItemIds], JSON_THROW_ON_ERROR));
+        return DB::transaction(function () use ($user, $orderType, $paymentMethod, $note, $key, $version, $hash, $delivery, $selectedItemIds) {
             $cart = $this->lockCart($user);
             $previous = DB::table('checkout_requests')->where('user_id', $user->id)
                 ->where('idempotency_key', $key)->lockForUpdate()->first();
@@ -302,6 +335,7 @@ class CartService
                 'items.toppingRelations' => fn ($q) => $q->lockForUpdate(),
                 'items.toppingRelations.topping' => fn ($q) => $q->lockForUpdate(),
             ]);
+            $cart->setRelation('items', $this->selectedCartItems($cart->items, $selectedItemIds));
 
             if ($cart->items->isEmpty()) {
                 throw ValidationException::withMessages([
@@ -471,7 +505,7 @@ class CartService
             }
 
             // Xóa cart sau khi checkout
-            CartItem::where('cart_id', $cart->id)->delete();
+            CartItem::where('cart_id', $cart->id)->whereIn('id', $cart->items->pluck('id'))->delete();
             $cart->increment('version');
             DB::table('checkout_requests')->insert([
                 'user_id' => $user->id, 'idempotency_key' => $key,
@@ -482,6 +516,28 @@ class CartService
             app(StaffNotificationService::class)->orderCreated($order);
             return $order;
         });
+    }
+
+    public function selectedCartItems(\Illuminate\Support\Collection $items, ?array $selectedItemIds): \Illuminate\Support\Collection
+    {
+        if ($selectedItemIds === null) return $items;
+        $ids = array_values(array_unique(array_map('intval', $selectedItemIds)));
+        $selected = $items->filter(fn (CartItem $item) => in_array((int) $item->id, $ids, true))->values();
+        if (!$ids || $selected->count() !== count($ids)) {
+            throw ValidationException::withMessages(['selected_item_ids' => 'Hãy chọn ít nhất một món hợp lệ trong giỏ.']);
+        }
+
+        $quantities = [];
+        foreach ($items as $item) $quantities[(int) $item->menu_item_id] = ($quantities[(int) $item->menu_item_id] ?? 0) + (int) $item->quantity;
+        $comboLines = app(MenuSuggestionService::class)->comboDiscountForCart($quantities)['lines'];
+        foreach ($comboLines as $line) {
+            $mainSelected = $selected->contains(fn (CartItem $item) => (int) $item->menu_item_id === $line['menu_item_id']);
+            $sideSelected = $selected->contains(fn (CartItem $item) => (int) $item->menu_item_id === $line['suggested_item_id']);
+            if ($mainSelected !== $sideSelected) {
+                throw ValidationException::withMessages(['selected_item_ids' => 'Combo phải được chọn cùng cả món và nước.']);
+            }
+        }
+        return $selected;
     }
 
     /**

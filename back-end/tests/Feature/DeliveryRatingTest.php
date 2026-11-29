@@ -6,9 +6,11 @@ use App\Models\{Order, User};
 use App\Services\DeliveryRatingService;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\Schema;
 use Laravel\Sanctum\Sanctum;
+use PHPUnit\Framework\Attributes\TestWith;
 use Tests\TestCase;
 
 /**
@@ -87,6 +89,7 @@ class DeliveryRatingTest extends TestCase
             $table->timestamp('arrived_at')->nullable();
             $table->timestamp('delivered_at')->nullable();
             $table->timestamp('customer_received_at')->nullable();
+            $table->timestamp('invoice_exported_at')->nullable();
             $table->text('delivery_issue')->nullable();
             $table->unsignedTinyInteger('delivery_rating')->nullable();
             $table->text('delivery_comment')->nullable();
@@ -152,9 +155,25 @@ class DeliveryRatingTest extends TestCase
             $table->foreignId('order_id')->constrained('orders')->cascadeOnDelete();
             $table->string('code', 40);
             $table->string('status', 20)->default('UNPAID');
+            $table->decimal('subtotal', 14, 2)->default(0);
+            $table->decimal('discount_amount', 14, 2)->default(0);
+            $table->decimal('tax_amount', 14, 2)->default(0);
             $table->decimal('total_amount', 14, 2)->default(0);
             $table->decimal('paid_amount', 14, 2)->default(0);
+            $table->timestamp('issued_at')->nullable();
+            $table->timestamp('paid_at')->nullable();
             $table->timestamps();
+        });
+
+        Schema::create('invoice_adjustments', function (Blueprint $table) {
+            $table->id();
+            $table->foreignId('invoice_id');
+            $table->string('field_name');
+            $table->text('old_value')->nullable();
+            $table->text('new_value')->nullable();
+            $table->string('reason');
+            $table->foreignId('adjusted_by')->nullable();
+            $table->timestamp('adjusted_at');
         });
 
         Schema::create('payments', function (Blueprint $table) {
@@ -323,6 +342,54 @@ class DeliveryRatingTest extends TestCase
         $this->postJson("/api/orders/me/{$order->id}/delivery-rating", ['rating' => 5])
             ->assertStatus(422)
             ->assertJsonValidationErrors('order_id');
+    }
+
+    #[TestWith(['DELIVERED', 'PAID', 200])]
+    #[TestWith(['COMPLETED', 'PAID', 200])]
+    #[TestWith(['DELIVERING', 'PAID', 422])]
+    #[TestWith(['DELIVERED', 'UNPAID', 422])]
+    #[TestWith(['DELIVERED', 'PAID', 200, 'pdf'])]
+    #[TestWith(['DELIVERED', 'PAID', 200, 'xlsx'])]
+    public function test_xuat_hoa_don_theo_trang_thai_giao_hang_va_thanh_toan(
+        string $orderStatus, string $invoiceStatus, int $httpStatus, ?string $format = null
+    ): void {
+        $order = $this->onlineOrder($this->customer(), $orderStatus);
+        DB::table('order_items')->insert([
+            'order_id' => $order->id,
+            'item_name' => 'Mì cay bạch tuộc nhỏ',
+            'unit_price' => 100000,
+            'quantity' => 1,
+            'subtotal' => 100000,
+        ]);
+        DB::table('invoices')->insert([
+            'order_id' => $order->id,
+            'code' => 'HD-TEST',
+            'status' => $invoiceStatus,
+            'subtotal' => 100000,
+            'total_amount' => 100000,
+            'paid_amount' => $invoiceStatus === 'PAID' ? 100000 : 0,
+        ]);
+        Sanctum::actingAs($this->manager());
+
+        $response = $this->postJson(
+            "/api/staff/invoices/export-order/{$order->id}", $format ? ['format' => $format] : []
+        )->assertStatus($httpStatus);
+        if ($httpStatus !== 200) {
+            $response->assertJsonValidationErrors('order');
+        } elseif ($format === 'pdf') {
+            $response->assertDownload('Hoa-don-HD-TEST.pdf');
+            $this->assertStringStartsWith('%PDF-', $response->getContent());
+        } elseif ($format === 'xlsx') {
+            $response->assertDownload('Hoa-don-HD-TEST.xlsx');
+            $this->assertStringStartsWith('PK', $response->streamedContent());
+        } else {
+            $response->assertJsonPath('data.code', 'HD-TEST');
+        }
+
+        $order->refresh();
+        $this->assertSame($orderStatus, $order->status);
+        $this->assertNull($order->customer_received_at);
+        $this->assertSame($httpStatus === 200, $order->invoice_exported_at !== null);
     }
 
     public function test_khong_danh_gia_duoc_don_khong_phai_giao_hang(): void

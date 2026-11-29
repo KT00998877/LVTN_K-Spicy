@@ -22,6 +22,9 @@ class PurchaseOrderReceiptService
                 return $this->load($order);
             }
             $this->assertReceivable($order);
+            if (! $order->handover_at) {
+                throw ValidationException::withMessages(['status' => 'Cần xác nhận đã nhận hàng trước khi mở kiểm nhận.']);
+            }
 
             if ($order->supplier_document_code) {
                 $duplicateDocument = StockImport::where('supplier_id', $order->supplier_id)
