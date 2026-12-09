@@ -110,6 +110,10 @@ def main() -> None:
         env = os.environ.copy()
         env["LARAVEL_API_URL"] = "http://127.0.0.1:8000"
         env["PYTHONIOENCODING"] = "utf-8"
+        if name == "laravel":
+            env["PHP_INI_SCAN_DIR"] = os.pathsep.join(
+                (env.get("PHP_INI_SCAN_DIR", ""), str(ROOT / "scripts" / "php-dev"))
+            )
         process = subprocess.Popen(
             command,
             cwd=ROOT / folder,
@@ -124,7 +128,7 @@ def main() -> None:
         return process
 
     try:
-        business = start("laravel", [php, "artisan", "serve", "--host=0.0.0.0", "--port=8000"], "back-end")
+        business = start("laravel", [php, "artisan", "serve", "--host=0.0.0.0", "--port=8000", "--no-reload"], "back-end")
         wait_for_http(business, "http://127.0.0.1:8000/up", "Laravel API")
 
         gateway = start("chat-gateway", [php, "artisan", "serve", "--host=0.0.0.0", "--port=8002"], "back-end")

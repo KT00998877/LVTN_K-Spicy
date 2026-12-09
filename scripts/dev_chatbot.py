@@ -38,7 +38,7 @@ def main():
     # questions failed with 503 after ~20s). The AI Service still calls the
     # business API over loopback, which is idle while the gateway waits.
     services = [
-        ("business", [php, "artisan", "serve", "--host=0.0.0.0", "--port=8000", "--tries=1"], "back-end", "http://127.0.0.1:8000/up"),
+        ("business", [php, "artisan", "serve", "--host=0.0.0.0", "--port=8000", "--tries=1", "--no-reload"], "back-end", "http://127.0.0.1:8000/up"),
         ("chat-gateway", [php, "artisan", "serve", "--host=0.0.0.0", "--port=8002", "--tries=1"], "back-end", "http://127.0.0.1:8002/up"),
         ("ai", [str(python), "app.py"], "AI-service", "http://127.0.0.1:8001/api/v1/ready"),
         ("frontend", [node, str(vite), "--host", "127.0.0.1", "--strictPort"], "front-end", "http://127.0.0.1:5173"),
@@ -51,11 +51,15 @@ def main():
         ("queue", [php, "artisan", "queue:work", "--tries=3", "--sleep=1"], "back-end", None),
         ("scheduler", [php, "artisan", "schedule:work"], "back-end", None),
     ]
+    business_env = {**env, "PHP_INI_SCAN_DIR": os.pathsep.join(
+        (env.get("PHP_INI_SCAN_DIR", ""), str(ROOT / "scripts" / "php-dev"))
+    )}
     try:
         for name, command, folder, url in services:
             log = (LOGS / f"chatbot-dev-{name}.log").open("w", encoding="utf-8")
             logs.append(log)
-            process = subprocess.Popen(command, cwd=ROOT / folder, env=env, stdout=log, stderr=subprocess.STDOUT,
+            process = subprocess.Popen(command, cwd=ROOT / folder, env=business_env if name == "business" else env,
+                                       stdout=log, stderr=subprocess.STDOUT,
                                        creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0)
             processes.append(process)
             deadline = time.monotonic() + 40
