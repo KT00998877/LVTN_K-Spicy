@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
@@ -22,6 +24,7 @@ class OrderRepository {
     int orderId, {
     required int rating,
     String? comment,
+    List<int>? keepPhotoIds,
     List<XFile> photos = const [],
   }) async {
     try {
@@ -29,15 +32,21 @@ class OrderRepository {
         'rating': rating,
         if (comment != null && comment.trim().isNotEmpty)
           'comment': comment.trim(),
-        'photos[]': [
-          for (final photo in photos)
-            await MultipartFile.fromFile(photo.path, filename: photo.name),
-        ],
+        if (keepPhotoIds != null) 'keep_photo_ids': jsonEncode(keepPhotoIds),
       });
+      for (final photo in photos) {
+        form.files.add(MapEntry(
+          'photos[]',
+          MultipartFile.fromBytes(await photo.readAsBytes(), filename: photo.name),
+        ));
+      }
       await _dio.post(
         '/orders/me/$orderId/delivery-rating',
         data: form,
-        options: Options(contentType: 'multipart/form-data'),
+        options: Options(
+          contentType: 'multipart/form-data',
+          sendTimeout: photos.isEmpty ? null : const Duration(seconds: 60),
+        ),
       );
     } on DioException catch (e) {
       throw apiExceptionFromDio(e);

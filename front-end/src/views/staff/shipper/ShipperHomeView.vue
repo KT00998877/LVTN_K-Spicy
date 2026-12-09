@@ -39,13 +39,25 @@ const { session } = storeToRefs(staffStore)
 const { hasFix, watching, lastError: locationError, permissionDenied, lastSentAt } = storeToRefs(locationStore)
 
 const toast = useToast()
-const tab = ref<'nearby' | 'assigned' | 'active' | 'awaiting' | 'recent'>('active')
+const tab = ref<'nearby' | 'assigned' | 'active' | 'awaiting' | 'failed' | 'recent'>('active')
+const expandedOrderId = ref<number | null>(null)
 const issueOrder = ref<{ id: number; code: string } | null>(null)
+const issueChoice = ref('')
 const issueReason = ref('')
+const issueReasons = [
+    'Không liên lạc được với khách hàng.',
+    'Khách hàng cung cấp sai địa chỉ giao.',
+    'Khách hàng không có mặt tại điểm giao.',
+    'Khách hàng từ chối nhận đơn.',
+    'Không thể tiếp cận địa điểm giao.',
+    'Phương tiện gặp sự cố trên đường giao.',
+]
 
 /** Đơn ONLINE đang chờ shipper nhận (Phase 2) — xếp theo khoảng cách. */
 const nearbyJobs = ref<NearbyJob[]>([])
 const nearbyLoading = ref(false)
+const nearbyLoaded = ref(false)
+const nearbyError = ref(false)
 const acceptingId = ref<number | null>(null)
 
 /** Modal chỉ đường — mở sau khi bấm "Đã lấy món từ bếp". */
@@ -59,14 +71,30 @@ const { list, loading, busyId, error } = storeToRefs(deliveriesStore)
 const active = computed(() => list.value.filter(o => o.status === 'DELIVERING'))
 const awaiting = computed(() => list.value.filter(o => o.status === 'DELIVERED'))
 const recent = computed(() => list.value.filter(o => o.status === 'COMPLETED'))
+const failed = computed(() => list.value.filter(o => o.status === 'CANCELLED' && o.delivery_issue_status === 'FAILED'))
 
 const assigned = computed(() => list.value.filter(order => (order.order_type === 'TAKEAWAY' || order.shipper_accepted_at) && ['CONFIRMED', 'PREPARING', 'READY', 'READY_NOTIFY_SHIPPER'].includes(order.status)))
 const route = useNotificationOrderTarget(() => list.value, order => {
+    expandedOrderId.value = order.id
     if (['CONFIRMED', 'PREPARING', 'READY', 'READY_NOTIFY_SHIPPER'].includes(order.status)) tab.value = order.order_type === 'TAKEAWAY' || order.shipper_accepted_at ? 'assigned' : 'nearby'
     else if (order.status === 'DELIVERING') tab.value = 'active'
     else if (order.status === 'DELIVERED') tab.value = 'awaiting'
+    else if (order.delivery_issue_status === 'FAILED') tab.value = 'failed'
     else tab.value = 'recent'
 })
+watch(() => route.query.order_id, id => {
+    const orderId = Number(id)
+    if (orderId) expandedOrderId.value = orderId
+}, { immediate: true })
+
+function nextStep(order: DeliveryOrder): string {
+    if (order.delivery_issue_status === 'OPEN') return 'Chờ quản lý xử lý sự cố'
+    if (order.delivery_issue_status === 'FAILED') return order.picked_up_at && !order.delivery_returned_at ? 'Cần trả hàng về quán' : 'Đã kết thúc giao hàng'
+    if (order.status === 'READY_NOTIFY_SHIPPER') return order.shipper_arrived_restaurant_at ? 'Chờ bàn giao món' : 'Đến nhà hàng lấy món'
+    if (order.status === 'DELIVERING') return !order.picked_up_at ? 'Xác nhận đã lấy món' : order.order_type === 'ONLINE' && !order.arrived_at ? 'Di chuyển đến điểm giao' : 'Giao món cho khách'
+    if (order.status === 'DELIVERED') return 'Chờ khách xác nhận'
+    return 'Đã hoàn tất'
+}
 
 async function refresh() {
     if (busyId.value !== null) return
@@ -76,6 +104,7 @@ async function refresh() {
 async function handlePickup(id: number) {
     const ok = await deliveriesStore.pickup(id)
     if (ok) {
+        expandedOrderId.value = id
         toast.success('Đã xác nhận lấy món từ bếp.')
         // Sau khi lấy món, shipper chọn dẫn đường xe máy từ thẻ đơn.
         const order = list.value.find(o => o.id === id)
@@ -156,13 +185,18 @@ function durationText(seconds: number): string {
 
 async function handleArrived(id: number) {
     const ok = await deliveriesStore.arrived(id)
-    if (ok) toast.success('Đã xác nhận đã tới điểm giao.')
+    if (ok) {
+        expandedOrderId.value = id
+        toast.success('Đã xác nhận đã tới điểm giao.')
+    }
     else if (error.value) toast.error(error.value)
 }
 
 async function handleComplete(id: number, paymentMethod: string) {
     const ok = await deliveriesStore.complete(id)
     if (ok) {
+        tab.value = 'awaiting'
+        expandedOrderId.value = id
         if (paymentMethod === 'COD') {
             toast.success('Đã thu COD và xác nhận giao xong. Đang chờ khách xác nhận đã nhận.')
         } else {
@@ -173,22 +207,30 @@ async function handleComplete(id: number, paymentMethod: string) {
 
 function openIssue(id: number, code: string) {
     issueOrder.value = { id, code }
+    issueChoice.value = ''
     issueReason.value = ''
 }
 
 async function submitIssue() {
     if (!issueOrder.value) return
-    if (!issueReason.value.trim()) {
-        toast.warning('Vui lòng nhập lý do sự cố để manager theo dõi.')
+    const reason = issueChoice.value === 'other' ? issueReason.value.trim() : issueChoice.value
+    if (!reason) {
+        toast.warning(issueChoice.value === 'other' ? 'Vui lòng mô tả lý do khác.' : 'Vui lòng chọn lý do sự cố.')
         return
     }
-    const ok = await deliveriesStore.reportIssue(issueOrder.value.id, issueReason.value.trim())
+    const ok = await deliveriesStore.reportIssue(issueOrder.value.id, reason)
     if (ok) {
-        toast.success('Đã báo cáo sự cố giao hàng.')
+        toast.success('Đã báo cáo sự cố. Đơn tạm dừng giao và đang chờ quản lý xử lý.')
         issueOrder.value = null
     } else if (error.value) {
         toast.error(error.value)
     }
+}
+
+async function handleReturn(id: number) {
+    const ok = await deliveriesStore.confirmReturn(id)
+    if (ok) toast.success('Đã ghi nhận bạn bàn giao hàng về nhà hàng. Quản lý sẽ đối soát hàng và tiền.')
+    else if (error.value) toast.error(error.value)
 }
 
 function pillFor(status: string): { label: string; cls: string } {
@@ -247,12 +289,16 @@ onUnmounted(() => {
 
 /** Tải danh sách đơn đang chờ shipper nhận, xếp theo khoảng cách. */
 async function loadNearbyJobs() {
-    nearbyLoading.value = true
+    if (!nearbyLoaded.value) nearbyLoading.value = true
     try {
-        nearbyJobs.value = await deliveriesDeliveryApi.nearbyJobs()
+        const jobs = await deliveriesDeliveryApi.nearbyJobs()
+        if (JSON.stringify(jobs) !== JSON.stringify(nearbyJobs.value)) nearbyJobs.value = jobs
+        nearbyError.value = false
     } catch {
-        nearbyJobs.value = []
+        // Giữ danh sách hiện tại nếu lần cập nhật nền mất kết nối.
+        nearbyError.value = true
     } finally {
+        nearbyLoaded.value = true
         nearbyLoading.value = false
     }
 }
@@ -267,6 +313,7 @@ async function handleAccept(job: NearbyJob) {
         await loadNearbyJobs()
         await refresh()
         tab.value = 'assigned'
+        expandedOrderId.value = job.id
     } catch (e) {
         const err = e as { response?: { status?: number; data?: { message?: string } } }
         toast.error(err.response?.data?.message ?? 'Đơn này đã có shipper khác nhận.')
@@ -292,29 +339,16 @@ useStaffLiveRefresh(async () => {
     <section class="shipper-home">
         <header class="page-head">
             <div>
-                <span class="eyebrow">NHÂN VIÊN GIAO HÀNG</span>
-                <h1>Xin chào, {{ session?.name }}</h1>
-                <p class="subtitle">Theo dõi đơn được bàn giao và xác nhận từng bước giao hàng.</p>
+                <span class="eyebrow">K-SPICY · GIAO HÀNG</span>
+                <h1>Đơn của {{ session?.name }}</h1>
+                <p class="subtitle">Chọn đơn cần xử lý, sau đó xác nhận đúng bước giao.</p>
             </div>
         </header>
 
-        <div class="summary">
-            <div class="card card-orange">
-                <span>Đang giao</span>
-                <strong>{{ active.length }}</strong>
-            </div>
-            <div class="card card-cyan">
-                <span>Chờ khách xác nhận</span>
-                <strong>{{ awaiting.length }}</strong>
-            </div>
-            <div class="card card-green">
-                <span>Đã hoàn tất (gần đây)</span>
-                <strong>{{ recent.length }}</strong>
-            </div>
-            <div class="card card-blue">
-                <span>Thời gian</span>
-                <strong>{{ formatTime(new Date().toISOString()) }}</strong>
-            </div>
+        <div class="workload" aria-label="Tổng quan đơn cần xử lý">
+            <span><strong>{{ active.length }}</strong> đang giao</span>
+            <span><strong>{{ active.filter(o => o.delivery_issue_status === 'OPEN').length }}</strong> chờ xử lý sự cố</span>
+            <span><strong>{{ failed.filter(o => o.picked_up_at && !o.delivery_returned_at).length }}</strong> cần trả hàng</span>
         </div>
 
         <!-- Phase 2 — Trạng thái chia sẻ vị trí -->
@@ -336,19 +370,22 @@ useStaffLiveRefresh(async () => {
         </div>
 
         <nav class="tabs" aria-label="Lọc trạng thái đơn">
-            <button :class="{ active: tab === 'nearby' }" @click="tab = 'nearby'; void loadNearbyJobs()">
+            <button type="button" :class="{ active: tab === 'nearby' }" :aria-pressed="tab === 'nearby'" @click="tab = 'nearby'; expandedOrderId = null; void loadNearbyJobs()">
                 Được phân công ({{ nearbyJobs.length }})
             </button>
-            <button :class="{ active: tab === 'assigned' }" @click="tab = 'assigned'">
+            <button type="button" :class="{ active: tab === 'assigned' }" :aria-pressed="tab === 'assigned'" @click="tab = 'assigned'; expandedOrderId = null">
                 Đơn đã nhận ({{ assigned.length }})
             </button>
-            <button :class="{ active: tab === 'active' }" @click="tab = 'active'">
+            <button type="button" :class="{ active: tab === 'active' }" :aria-pressed="tab === 'active'" @click="tab = 'active'; expandedOrderId = null">
                 Đang giao ({{ active.length }})
             </button>
-            <button :class="{ active: tab === 'awaiting' }" @click="tab = 'awaiting'">
+            <button type="button" :class="{ active: tab === 'awaiting' }" :aria-pressed="tab === 'awaiting'" @click="tab = 'awaiting'; expandedOrderId = null">
                 Chờ khách xác nhận ({{ awaiting.length }})
             </button>
-            <button :class="{ active: tab === 'recent' }" @click="tab = 'recent'">
+            <button type="button" :class="{ active: tab === 'failed' }" :aria-pressed="tab === 'failed'" @click="tab = 'failed'; expandedOrderId = null">
+                Giao thất bại ({{ failed.length }})
+            </button>
+            <button type="button" :class="{ active: tab === 'recent' }" :aria-pressed="tab === 'recent'" @click="tab = 'recent'; expandedOrderId = null">
                 Đã hoàn tất ({{ recent.length }})
             </button>
         </nav>
@@ -358,7 +395,9 @@ useStaffLiveRefresh(async () => {
 
         <!-- Phase 2 — Danh sách đơn đang chờ shipper nhận, xếp theo khoảng cách -->
         <div v-if="tab === 'nearby'">
+            <p v-if="nearbyError && nearbyJobs.length" class="sync-note" role="status">Đang hiển thị danh sách đã tải trước đó. <button type="button" @click="loadNearbyJobs">Tải lại</button></p>
             <p v-if="nearbyLoading" class="empty">Đang tải đơn được phân công…</p>
+            <p v-else-if="nearbyError && !nearbyJobs.length" class="alert error" role="alert">Chưa tải được đơn được phân công. <button type="button" @click="loadNearbyJobs">Thử lại</button></p>
             <div v-else-if="!nearbyJobs.length" class="empty">
                 <p>Chưa có đơn nào được phân công đang chờ bạn nhận.</p>
             </div>
@@ -399,25 +438,29 @@ useStaffLiveRefresh(async () => {
             <p>Chưa có đơn giao thành công nào trong danh sách gần đây.</p>
         </div>
 
+        <div v-else-if="tab === 'failed' && !failed.length" class="empty"><p>Chưa có đơn giao thất bại.</p></div>
+
         <div v-else class="orders">
             <article
-                v-for="o in (tab === 'assigned' ? assigned : tab === 'active' ? active : tab === 'awaiting' ? awaiting : recent)"
+                v-for="o in (tab === 'assigned' ? assigned : tab === 'active' ? active : tab === 'awaiting' ? awaiting : tab === 'failed' ? failed : recent)"
                 :key="o.id"
                 class="order-card" :id="`staff-order-${o.id}`" tabindex="-1"
-                :class="{ linked: Number(route.query.order_id) === o.id, 'order-done': o.status === 'COMPLETED', 'order-awaiting': o.status === 'DELIVERED' }"
+                :class="{ linked: Number(route.query.order_id) === o.id, 'order-awaiting': o.status === 'DELIVERED' }"
             >
-                <header class="order-head">
-                    <div>
+                <button class="order-toggle" type="button" :aria-expanded="expandedOrderId === o.id" :aria-controls="expandedOrderId === o.id ? `order-detail-${o.id}` : undefined" @click="expandedOrderId = expandedOrderId === o.id ? null : o.id">
+                    <span class="order-primary">
                         <span class="order-code">{{ o.code }}</span>
-                        <span :class="pillFor(o.status).cls">{{ pillFor(o.status).label }}</span>
-                        <span :class="typeBadgeCls(o.order_type)">{{ typeLabel(o.order_type) }}</span>
-                        <span class="pill pill-purple">{{ paymentMethodLabel(o.payment_method) }}</span>
-                        <span v-if="o.delivery_issue" class="pill pill-amber">Sự cố</span>
-                    </div>
-                    <div class="amount">
-                        {{ formatVND(o.total_amount) }}
-                    </div>
-                </header>
+                        <span :class="o.delivery_issue_status === 'OPEN' ? 'pill pill-amber' : o.delivery_issue_status === 'FAILED' ? 'pill pill-red' : pillFor(o.status).cls">{{ o.delivery_issue_status === 'OPEN' ? 'Chờ xử lý sự cố' : o.delivery_issue_status === 'FAILED' ? 'Giao thất bại' : pillFor(o.status).label }}</span>
+                        <span class="order-step">{{ nextStep(o) }}</span>
+                    </span>
+                    <span class="order-toggle-end"><strong>{{ formatVND(o.total_amount) }}</strong><span aria-hidden="true">{{ expandedOrderId === o.id ? 'Thu gọn ↑' : 'Chi tiết ↓' }}</span></span>
+                </button>
+                <div class="order-glance">
+                    <span><strong>{{ o.recipient_name || 'Khách hàng' }}</strong> · {{ typeLabel(o.order_type) }} · {{ paymentMethodLabel(o.payment_method) }}</span>
+                    <span v-if="o.order_type === 'ONLINE'">{{ o.delivery_address || 'Chưa có địa chỉ giao' }}</span>
+                </div>
+
+                <div v-if="expandedOrderId === o.id" :id="`order-detail-${o.id}`" class="order-detail">
 
                 <!-- Timeline 3 bước (chỉ hiển thị khi còn đang xử lý) -->
                 <section v-if="o.status === 'DELIVERING'" class="ship-steps">
@@ -511,13 +554,15 @@ useStaffLiveRefresh(async () => {
                 </section>
 
                 <section v-if="o.delivery_issue" class="issue">
-                    Sự cố: {{ o.delivery_issue }}
+                    <strong>{{ o.delivery_issue_status === 'OPEN' ? 'Tạm dừng giao · chờ quản lý xử lý' : 'Sự cố đã xử lý' }}</strong><br />
+                    {{ o.delivery_issue }}
                 </section>
 
                 <footer class="meta">
                     <span>Bàn giao: {{ formatDateTime(o.handed_over_at) }}</span>
                     <span v-if="o.delivered_at">Giao lúc: {{ formatDateTime(o.delivered_at) }}</span>
                 </footer>
+                </div>
 
                 <footer v-if="o.order_type === 'ONLINE' && o.status === 'READY_NOTIFY_SHIPPER'" class="actions">
                     <span v-if="o.shipper_arrived_restaurant_at" class="done-label">Đã đến nhà hàng lúc {{ formatTime(o.shipper_arrived_restaurant_at) }} · Chờ bàn giao món</span>
@@ -528,8 +573,9 @@ useStaffLiveRefresh(async () => {
 
                 <!-- Actions: 3 bước -->
                 <footer v-if="o.status === 'DELIVERING'" class="actions">
+                    <span v-if="o.delivery_issue_status === 'OPEN'" class="note-info">Không xác nhận giao thành công khi sự cố chưa được xử lý. Hãy chờ quản lý liên hệ.</span>
                     <!-- Chưa lấy món -->
-                    <template v-if="!o.picked_up_at">
+                    <template v-else-if="!o.picked_up_at">
                         <button class="btn-ghost" :disabled="busyId === o.id" @click="openIssue(o.id, o.code)">
                             Báo cáo sự cố
                         </button>
@@ -570,6 +616,11 @@ useStaffLiveRefresh(async () => {
                        Đơn đã giao xong
                     </span>
                 </footer>
+                <footer v-else-if="o.delivery_issue_status === 'FAILED'" class="actions">
+                    <span v-if="!o.picked_up_at" class="done-label">Đơn đã kết thúc trước khi bạn lấy hàng.</span>
+                    <span v-else-if="o.delivery_returned_at" class="done-label">Đã xác nhận bàn giao hàng về nhà hàng lúc {{ formatDateTime(o.delivery_returned_at) }}.</span>
+                    <button v-else class="btn-primary" :disabled="busyId === o.id" @click="handleReturn(o.id)">Xác nhận đã trả hàng về quán</button>
+                </footer>
             </article>
         </div>
 
@@ -577,18 +628,19 @@ useStaffLiveRefresh(async () => {
             <div v-if="issueOrder" class="modal-layer" @click.self="issueOrder = null">
                 <form class="modal" @submit.prevent="submitIssue">
                     <h3>Báo cáo sự cố - {{ issueOrder.code }}</h3>
-                    <p class="modal-sub">Mô tả ngắn gọn để quản lý theo dõi và hỗ trợ (tối đa 500 ký tự).</p>
-                    <textarea
-                        v-model="issueReason"
-                        rows="4"
-                        maxlength="500"
-                        placeholder="VD: Khách không nghe máy, sai địa chỉ, đóng cửa không nhận..."
-                        required
-                    />
-                    <p class="counter">{{ issueReason.length }}/500</p>
+                    <p class="modal-sub">Chọn lý do phù hợp để quản lý theo dõi và hỗ trợ.</p>
+                    <fieldset class="issue-options"><legend>Lý do sự cố</legend>
+                        <label v-for="reason in issueReasons" :key="reason" class="issue-option" :class="{ selected: issueChoice === reason }"><input v-model="issueChoice" type="radio" name="issue-reason" :value="reason" />{{ reason }}</label>
+                        <label class="issue-option" :class="{ selected: issueChoice === 'other' }"><input v-model="issueChoice" type="radio" name="issue-reason" value="other" />Lý do khác</label>
+                    </fieldset>
+                    <div v-if="issueChoice === 'other'" class="issue-other">
+                        <label for="issue-other-reason">Mô tả lý do khác</label>
+                        <textarea id="issue-other-reason" v-model="issueReason" rows="3" maxlength="500" placeholder="Mô tả ngắn gọn sự cố để quản lý hỗ trợ" required />
+                        <p class="counter">{{ issueReason.length }}/500</p>
+                    </div>
                     <footer class="modal-actions">
                         <button type="button" class="btn-ghost" @click="issueOrder = null">Hủy</button>
-                        <button type="submit" class="btn-primary" :disabled="busyId !== null">Gửi báo cáo</button>
+                        <button type="submit" class="btn-primary" :disabled="busyId !== null || !issueChoice || (issueChoice === 'other' && !issueReason.trim())">Gửi báo cáo</button>
                     </footer>
                 </form>
             </div>
@@ -676,24 +728,20 @@ useStaffLiveRefresh(async () => {
 
 <style scoped>
 .order-card.linked { outline: 3px solid var(--color-spicy-2, #ff7a00); outline-offset: 3px; }
-.shipper-home { padding: 24px; max-width: 1200px; margin: 0 auto; }
-.page-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; margin-bottom: 24px; flex-wrap: wrap; }
+.shipper-home { padding: 24px; max-width: 920px; margin: 0 auto; }
+.page-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; margin-bottom: 18px; flex-wrap: wrap; }
 .page-head h1 { margin: 4px 0; font-size: 28px; color: var(--color-charcoal-black, #222); }
 .eyebrow { display: inline-block; font-size: 11px; letter-spacing: .12em; color: var(--color-chili-red, #d71920); font-weight: 700; }
 .subtitle { margin: 0; color: var(--color-gray-600, #555); font-size: 14px; }
 
-.summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 14px; margin-bottom: 24px; }
-.card { background: white; border-radius: 12px; padding: 18px; border: 1px solid var(--color-gray-200, #eee); display: flex; flex-direction: column; gap: 4px; }
-.card span { font-size: 13px; color: var(--color-gray-600, #555); }
-.card strong { font-size: 26px; color: var(--color-charcoal-black, #222); }
-.card-orange { border-top: 4px solid #f59e0b; }
-.card-cyan { border-top: 4px solid #06b6d4; }
-.card-green { border-top: 4px solid #10b981; }
-.card-blue { border-top: 4px solid #3b82f6; }
+.workload { display: flex; flex-wrap: wrap; gap: 8px 20px; padding: 14px 18px; margin-bottom: 14px; background: #fff; border: 1px solid #ecd9d2; border-radius: 12px; color: #604b48; font-size: 13px; }
+.workload span { display: inline-flex; align-items: baseline; gap: 5px; }
+.workload strong { color: #8b1722; font-size: 20px; font-variant-numeric: tabular-nums; }
 
-.tabs { display: flex; gap: 8px; margin-bottom: 16px; border-bottom: 2px solid var(--color-gray-200, #eee); flex-wrap: wrap; }
-.tabs button { padding: 12px 20px; border: none; background: none; cursor: pointer; font-weight: 600; color: var(--color-gray-600, #555); border-bottom: 3px solid transparent; margin-bottom: -2px; }
+.tabs { display: flex; gap: 4px; margin-bottom: 16px; border-bottom: 1px solid #eadbd6; overflow-x: auto; scrollbar-width: thin; }
+.tabs button { flex: 0 0 auto; padding: 11px 14px; border: none; background: none; cursor: pointer; font-weight: 600; color: #604b48; border-bottom: 3px solid transparent; margin-bottom: -1px; white-space: nowrap; }
 .tabs button.active { color: var(--color-chili-red, #d71920); border-bottom-color: var(--color-chili-red, #d71920); }
+.tabs button:focus-visible, .order-toggle:focus-visible, .actions button:focus-visible { outline: 3px solid #d71920; outline-offset: 2px; }
 
 /* Phase 2 — Thanh trạng thái chia sẻ vị trí */
 .location-bar {
@@ -715,7 +763,7 @@ useStaffLiveRefresh(async () => {
 .location-text--warn { color: #b45309; }
 
 /* Phase 2 — Danh sách đơn gần nhất */
-.nearby-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 12px; }
+.nearby-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
 .nearby-item {
     display: flex;
     align-items: center;
@@ -736,16 +784,26 @@ useStaffLiveRefresh(async () => {
 
 .alert { padding: 12px 16px; border-radius: 8px; }
 .alert.error { background: #fee2e2; color: #991b1b; border: 1px solid #fecaca; }
+.sync-note { margin: 0 0 10px; color: #755b4b; font-size: 13px; }
+.sync-note button { border: 0; background: transparent; color: #aa1822; font: inherit; font-weight: 700; cursor: pointer; text-decoration: underline; }
 .empty { text-align: center; padding: 48px 24px; color: var(--color-gray-500, #777); }
 
-.orders { display: grid; grid-template-columns: repeat(auto-fill, minmax(400px, 1fr)); gap: 16px; }
-.order-card { background: white; border-radius: 12px; padding: 18px; border: 1px solid var(--color-gray-200, #eee); display: flex; flex-direction: column; gap: 14px; }
-.order-card.order-done { opacity: .85; background: #f9fafb; }
-.order-card.order-awaiting { border-color: #67e8f9; background: linear-gradient(180deg, #ecfeff 0%, #ffffff 60%); }
-.order-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
-.order-head > div { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.orders { display: grid; gap: 10px; }
+.order-card { background: #fff; border-radius: 14px; border: 1px solid #eadbd6; display: flex; flex-direction: column; overflow: hidden; }
+.order-card.linked { outline-color: #d71920; }
+.order-card.order-awaiting { border-color: #b8ddd9; }
+.order-toggle { width: 100%; display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; padding: 15px 18px 9px; border: 0; background: transparent; color: #251719; cursor: pointer; text-align: left; font: inherit; }
+.order-toggle:hover { background: #fff7f5; }
+.order-primary { display: flex; align-items: center; flex-wrap: wrap; gap: 7px 10px; min-width: 0; }
+.order-step { flex-basis: 100%; color: #624f4b; font-size: 13px; }
+.order-toggle-end { display: grid; gap: 4px; flex: 0 0 auto; text-align: right; }
+.order-toggle-end strong { color: #a71620; font-size: 16px; font-variant-numeric: tabular-nums; }
+.order-toggle-end > span { color: #725b56; font-size: 12px; }
+.order-glance { display: grid; gap: 3px; padding: 0 18px 13px; color: #65514d; font-size: 13px; }
+.order-glance > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.order-detail { display: grid; gap: 13px; padding: 16px 18px; border-top: 1px solid #f0e2dd; background: #fffaf8; }
+.order-code { font-variant-numeric: tabular-nums; }
 .order-code { font-weight: 700; font-size: 15px; }
-.amount { font-size: 18px; font-weight: 700; color: var(--color-chili-red, #d71920); }
 
 /* 3-step timeline */
 .ship-steps {
@@ -811,17 +869,24 @@ useStaffLiveRefresh(async () => {
 
 .meta { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; font-size: 12px; color: var(--color-gray-500, #777); }
 
-.actions { display: flex; gap: 8px; }
+.actions { display: flex; gap: 8px; padding: 12px 18px 14px; border-top: 1px solid #f0e2dd; }
 .done-label { font-size: 13px; color: #065f46; background: #d1fae5; padding: 10px 14px; border-radius: 8px; font-weight: 600; }
-.btn-ghost, .btn-primary { flex: 1; padding: 10px; border-radius: 8px; font-weight: 600; cursor: pointer; border: 1px solid var(--color-gray-200, #eee); background: white; }
+.btn-ghost, .btn-primary { flex: 1; min-height: 42px; padding: 10px; border-radius: 8px; font-weight: 600; cursor: pointer; border: 1px solid #e2ccc5; background: white; }
 .btn-primary { background: var(--color-chili-red, #d71920); color: white; border-color: var(--color-chili-red, #d71920); }
 .btn-primary:disabled, .btn-ghost:disabled { opacity: .6; cursor: not-allowed; }
 
-.modal-layer { position: fixed; inset: 0; background: rgba(0, 0, 0, .45); display: flex; align-items: center; justify-content: center; z-index: 1000; }
-.modal { background: white; border-radius: 12px; padding: 24px; max-width: 480px; width: 90%; }
+.modal-layer { position: fixed; inset: 0; padding: 16px; background: rgba(0, 0, 0, .45); display: flex; align-items: center; justify-content: center; z-index: 1000; }
+.modal { max-height: calc(100dvh - 32px); overflow-y: auto; background: white; border-radius: 12px; padding: 24px; max-width: 480px; width: 90%; }
 .modal h3 { margin: 0 0 8px; }
 .modal-sub { color: var(--color-gray-600, #555); font-size: 13px; margin: 0 0 12px; }
 .modal textarea { width: 100%; padding: 10px; border-radius: 8px; border: 1px solid var(--color-gray-200, #eee); font: inherit; resize: vertical; box-sizing: border-box; }
+.issue-options { display: grid; gap: 7px; margin: 0; padding: 0; border: 0; }
+.issue-options legend { margin-bottom: 8px; font-size: 13px; font-weight: 700; }
+.issue-option { display: flex; align-items: center; gap: 10px; min-height: 42px; padding: 8px 11px; border: 1px solid #e8d5cf; border-radius: 9px; font-size: 13px; cursor: pointer; }
+.issue-option.selected { border-color: #b52f2e; background: #fff3ee; }
+.issue-option input { accent-color: #b52f2e; }
+.issue-other { display: grid; gap: 7px; margin-top: 12px; font-size: 13px; font-weight: 700; }
+.issue-option:focus-within, .issue-other textarea:focus-visible { outline: 3px solid #cf6b55; outline-offset: 2px; }
 .counter { text-align: right; font-size: 12px; color: var(--color-gray-500, #888); margin: 4px 0 0; }
 .modal-actions { display: flex; gap: 8px; margin-top: 16px; justify-content: flex-end; }
 
@@ -862,7 +927,11 @@ useStaffLiveRefresh(async () => {
 @media (max-width: 640px) {
     .shipper-home { padding: 16px; }
     .page-head h1 { font-size: 22px; }
-    .orders { grid-template-columns: 1fr; }
+    .order-toggle { padding: 14px 14px 8px; }
+    .order-glance { padding: 0 14px 12px; }
+    .order-detail { padding: 14px; }
+    .actions { padding: 12px 14px; flex-wrap: wrap; }
+    .actions > button { min-width: 150px; }
     .ship-steps { gap: 0; }
     .step { min-width: 60px; }
 }

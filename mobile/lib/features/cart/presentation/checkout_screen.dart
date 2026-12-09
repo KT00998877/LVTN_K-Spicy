@@ -28,7 +28,6 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
   final _address = TextEditingController();
   final _note = TextEditingController();
   final _points = TextEditingController(text: '0');
-  String _type = 'ONLINE';
   String _method = 'COD';
   DeliveryPoint? _point;
   CheckoutQuote? _quote;
@@ -48,11 +47,21 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
   void initState() {
     super.initState();
     final user = ref.read(authControllerProvider).user;
+    if (user?.codBlocked == true) _method = 'PREPAID';
     _name.text = user?.name ?? '';
     _phone.text = user?.phone ?? '';
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted) return;
       await ref.read(cartControllerProvider.notifier).refresh();
+      if (!mounted) return;
+      try {
+        await ref.read(authControllerProvider.notifier).refreshCurrentUser();
+      } on ApiException {
+        // Checkout still validates COD permissions on the server.
+      }
+      if (mounted && ref.read(authControllerProvider).user?.codBlocked == true) {
+        if (_method == 'COD') setState(() => _method = 'PREPAID');
+      }
       if (mounted) _scheduleQuote();
     });
   }
@@ -68,11 +77,13 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
   }
 
   Map<String, dynamic> get _pricingInput => {
-    'order_type': _type,
+    'order_type': 'ONLINE',
+    'payment_method': _method == 'COD' ? 'COD' : 'PREPAID',
+    if (_method == 'PAYPAL') 'payment_provider': 'paypal',
     'selected_item_ids': ref.read(cartControllerProvider).selectedIds.toList()
       ..sort(),
     'points_redeemed': int.tryParse(_points.text) ?? 0,
-    if (_type == 'ONLINE' && _point != null) ...{
+    if (_point != null) ...{
       'delivery_latitude': _point!.latitude,
       'delivery_longitude': _point!.longitude,
     },
@@ -108,7 +119,7 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
     if (cart.isEmpty ||
         cart.selectedIds.isEmpty ||
         cart.pendingCheckout != null ||
-        (_type == 'ONLINE' && _point == null)) {
+        _point == null) {
       return;
     }
     if (int.tryParse(_points.text) == null || int.parse(_points.text) < 0) {
@@ -143,7 +154,7 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
       } on ApiException catch (e) {
         if (!mounted || revision != _revision) return;
         setState(() {
-          _error = e.message;
+          _error = e.errors?['cart']?.firstOrNull ?? e.message;
           _fieldErrors = e.errors ?? {};
         });
       } catch (_) {
@@ -203,14 +214,15 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
         return;
       }
       if (!_form.currentState!.validate()) return;
-      if (_type == 'ONLINE' && _point == null) {
+      if (_point == null) {
         setState(() => _error = 'Vui lòng chọn vị trí giao hàng trên bản đồ.');
         return;
       }
       if (_quote == null ||
           _quoting ||
           _quote!.voucherError != null ||
-          _quotedVersion != state.cart?.version) {
+          _quotedVersion != state.cart?.version ||
+          (_method == 'PAYPAL' && (_quote!.paypalSandboxAmount ?? 0) <= 0)) {
         setState(
           () => _error =
               'Chưa tính được tổng tiền. Vui lòng kiểm tra ưu đãi, điểm sử dụng và vị trí giao hàng.',
@@ -224,10 +236,10 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
     });
     final result = await ref.read(cartControllerProvider.notifier).checkout({
       ..._pricingInput,
-      'payment_method': _method,
+      if (_quote != null) 'quoted_total': _quote!.amount('total'),
       'recipient_name': _name.text.trim(),
       'recipient_phone': _phone.text.trim(),
-      if (_type == 'ONLINE') 'delivery_address': _address.text.trim(),
+      'delivery_address': _address.text.trim(),
       if (_note.text.trim().isNotEmpty) 'note': _note.text.trim(),
     });
     if (!mounted) return;
@@ -238,7 +250,8 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
     }
     ref.invalidate(orderListControllerProvider);
     if (result.paymentMethod == 'PREPAID') {
-      context.go('/orders/${result.orderId}/payment');
+      final paymentProvider = result.paymentProvider == 'paypal' ? 'paypal' : 'vnpay';
+      context.go('/orders/${result.orderId}/payment?provider=$paymentProvider');
     } else {
       // COD / success: qua màn ăn mừng trước, từ đó mới tới OrderDetail
       context.go('/orders/${result.orderId}/success');
@@ -320,26 +333,6 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          _heading('Hình thức nhận món'),
-                          SegmentedButton<String>(
-                            segments: const [
-                              ButtonSegment(
-                                value: 'ONLINE',
-                                label: Text('Giao hàng'),
-                                icon: Icon(Icons.delivery_dining),
-                              ),
-                              ButtonSegment(
-                                value: 'TAKEAWAY',
-                                label: Text('Mang đi'),
-                                icon: Icon(Icons.shopping_bag_outlined),
-                              ),
-                            ],
-                            selected: {_type},
-                            onSelectionChanged: (v) {
-                              setState(() => _type = v.first);
-                              _scheduleQuote();
-                            },
-                          ),
                           _heading('Ưu đãi'),
                           VoucherPickerField(
                             appliedCode: _voucherPreview?.code,
@@ -392,61 +385,70 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
                             ),
                             validator: Validators.vietnamPhone,
                           ),
-                          if (_type == 'ONLINE') ...[
-                            const SizedBox(height: 12),
-                            TextFormField(
-                              controller: _address,
-                              maxLength: 500,
-                              maxLines: 2,
-                              decoration: const InputDecoration(
-                                labelText: 'Địa chỉ giao hàng',
-                              ),
-                              validator: Validators.deliveryAddress,
+                          const SizedBox(height: 12),
+                          TextFormField(
+                            controller: _address,
+                            maxLength: 500,
+                            maxLines: 2,
+                            decoration: const InputDecoration(
+                              labelText: 'Địa chỉ giao hàng',
                             ),
-                            OutlinedButton.icon(
-                              onPressed: _openingMap
-                                  ? null
-                                  : () => _pickPoint(),
-                              icon: const Icon(Icons.map_outlined),
-                              label: Text(
-                                _point == null
-                                    ? 'Chọn vị trí giao hàng (bắt buộc)'
-                                    : 'Đã ghim vị trí • Thay đổi',
-                              ),
+                            validator: Validators.deliveryAddress,
+                          ),
+                          OutlinedButton.icon(
+                            onPressed: _openingMap
+                                ? null
+                                : () => _pickPoint(),
+                            icon: const Icon(Icons.map_outlined),
+                            label: Text(
+                              _point == null
+                                  ? 'Chọn vị trí giao hàng (bắt buộc)'
+                                  : 'Đã ghim vị trí • Thay đổi',
                             ),
-                            TextButton.icon(
-                              onPressed: _openingMap
-                                  ? null
-                                  : () => _pickPoint(useCurrentLocation: true),
-                              icon: const Icon(Icons.my_location_rounded),
-                              label: Text(
-                                _openingMap
-                                    ? 'Đang mở bản đồ…'
-                                    : 'Dùng vị trí hiện tại của tôi',
-                              ),
+                          ),
+                          TextButton.icon(
+                            onPressed: _openingMap
+                                ? null
+                                : () => _pickPoint(useCurrentLocation: true),
+                            icon: const Icon(Icons.my_location_rounded),
+                            label: Text(
+                              _openingMap
+                                  ? 'Đang mở bản đồ…'
+                                  : 'Dùng vị trí hiện tại của tôi',
                             ),
-                          ],
+                          ),
                           _heading('Thanh toán'),
                           SegmentedButton<String>(
-                            segments: const [
+                            segments: [
                               ButtonSegment(
                                 value: 'COD',
-                                label: Text('Khi nhận món'),
+                                label: const Text('Khi nhận món'),
+                                enabled: ref.watch(authControllerProvider).user?.codBlocked != true,
                               ),
-                              ButtonSegment(
+                              const ButtonSegment(
                                 value: 'PREPAID',
                                 label: Text('VNPay'),
                               ),
+                              const ButtonSegment(
+                                value: 'PAYPAL',
+                                label: Text('PayPal'),
+                              ),
                             ],
                             selected: {_method},
-                            onSelectionChanged: (v) =>
-                                setState(() => _method = v.first),
+                            onSelectionChanged: (v) {
+                              setState(() => _method = v.first);
+                              _scheduleQuote();
+                            },
                           ),
+                          if (ref.watch(authControllerProvider).user?.codBlocked == true)
+                            const Text('COD đã bị khóa sau lần từ chối nhận hàng. Vui lòng chọn thanh toán trước.'),
                           const SizedBox(height: 8),
                           Text(
-                            _method == 'PREPAID'
-                                ? 'Thanh toán qua ngân hàng / QR trên VNPay Sandbox.'
-                                : 'Trả tiền khi nhận món hoặc đến quán lấy.',
+                            switch (_method) {
+                              'PREPAID' => 'Thanh toán trước qua VNPay. Nếu từ chối nhận hàng, khoản đã thanh toán không được hoàn lại.',
+                              'PAYPAL' => 'Thanh toán trước qua PayPal Sandbox. Nếu từ chối nhận hàng, khoản đã thanh toán không được hoàn lại.',
+                              _ => 'Trả tiền khi nhận món. Nếu từ chối nhận, COD bị khóa đến khi quản lý mở lại và trừ điểm tương ứng đơn.',
+                            },
                           ),
                           _heading('Ghi chú (tùy chọn)'),
                           TextFormField(
@@ -483,6 +485,8 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
                           -_quote!.amount('combo_discount'),
                         ),
                       _money('Phí giao hàng', _quote!.amount('shipping_fee')),
+                      if (_quote!.amount('cod_penalty_fee') > 0)
+                        _money('Phụ phí do đơn COD trước bị từ chối nhận (chỉ thu một lần)', _quote!.amount('cod_penalty_fee')),
                       _money(
                         'Giảm voucher',
                         -_quote!.amount('voucher_discount'),
@@ -493,6 +497,12 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
                       ),
                       const Divider(),
                       _money('Tổng thanh toán', _quote!.amount('total')),
+                      if (_method == 'PAYPAL')
+                        Text(
+                          (_quote!.paypalSandboxAmount ?? 0) > 0
+                              ? 'PayPal Sandbox: ${_quote!.paypalSandboxAmount!.toStringAsFixed(2)} USD'
+                              : 'PayPal Sandbox chưa khả dụng cho đơn này. Vui lòng chọn cách thanh toán khác.',
+                        ),
                     ],
                     if (_error != null)
                       Padding(
@@ -514,14 +524,15 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
                           ],
                         ),
                       ),
-                    if (_type == 'ONLINE' && _point == null)
+                    if (_point == null)
                       const Text(
                         'Chọn vị trí trên bản đồ để tính phí giao hàng.',
                       ),
                     FilledButton(
                       onPressed:
                           locked || state.isLoading || state.selectedIds.isEmpty ||
-                              (_quote == null && !_quoting) || _quoting
+                              _quote == null || _quoting ||
+                              (_method == 'PAYPAL' && (_quote!.paypalSandboxAmount ?? 0) <= 0)
                           ? null
                           : _submit,
                       child: Text(

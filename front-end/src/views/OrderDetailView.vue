@@ -13,12 +13,12 @@ import { useRealtimeRefresh } from '@/composables/useRealtimeRefresh'
  * Không dùng icon — chỉ text + badge màu.
  */
 
-import { ref, computed, watch, onUnmounted } from 'vue'
+import { nextTick, ref, computed, watch, onUnmounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { storeToRefs } from 'pinia'
 import { useOrderStore } from '@/stores/orders'
 import type { OrderItemStatus, OrderStatus } from '@/types/orders'
-import { createVNPay } from '@/api/payments'
+import { createPayPal, createVNPay } from '@/api/payments'
 import { useAuthStore } from '@/stores/auth'
 import { getOrderRoute, reorderMyOrder, type ReorderResult } from '@/api/orders'
 import { useShipperTracking } from '@/composables/useShipperTracking'
@@ -28,7 +28,6 @@ import ShipperRouteMap from '@/components/ShipperRouteMap.vue'
 
 import NavbarHome from '@/components/home/NavbarHome.vue'
 import FooterHome from '@/components/home/FooterHome.vue'
-import ReviewSection from '@/components/review/ReviewSection.vue'
 import ReviewFormModal from '@/components/review/ReviewFormModal.vue'
 import DeliveryRatingSection from '@/components/review/DeliveryRatingSection.vue'
 import { fetchReviewEligibility } from '@/api/review'
@@ -64,6 +63,21 @@ async function reorder(): Promise<void> {
 }
 const { current, loadingDetail, loadingPayment, loadingCancel, error } = storeToRefs(orderStore)
 const canReorder = computed(() => current.value?.status === 'COMPLETED' || current.value?.status === 'CANCELLED')
+const feedbackPanel = ref<HTMLElement | null>(null)
+const feedbackFoodItems = computed(() => {
+    if (!current.value) return []
+    const comboQuantities = new Map<number, number>()
+    for (const combo of current.value.combos ?? []) {
+        for (const id of [combo.main_item_id, combo.suggested_item_id]) {
+            comboQuantities.set(id, (comboQuantities.get(id) ?? 0) + combo.quantity)
+        }
+    }
+    return current.value.items.map(item => {
+        const covered = Math.min(item.quantity, comboQuantities.get(item.menu_item_id) ?? 0)
+        comboQuantities.set(item.menu_item_id, (comboQuantities.get(item.menu_item_id) ?? 0) - covered)
+        return { ...item, quantity: item.quantity - covered }
+    }).filter(item => item.quantity > 0)
+})
 
 /* ---------------- Status maps ---------------- */
 
@@ -94,7 +108,10 @@ const TYPE_LABELS = {
     ONLINE: 'Giao hàng (Online)',
 } as const
 
-const PAYMENT_METHOD_OPTIONS = [{ value: 'VNPAY', label: 'VNPay', desc: 'Thanh toán qua ngân hàng / QR trên VNPay Sandbox.' }]
+const PAYMENT_METHOD_OPTIONS = [
+    { value: 'VNPAY', label: 'VNPay', desc: 'Thanh toán qua ngân hàng / QR trên VNPay Sandbox.' },
+    { value: 'PAYPAL', label: 'PayPal', desc: 'Thanh toán bằng USD với tài khoản PayPal Sandbox.' },
+]
 
 /* ---------------- Data fetching ---------------- */
 
@@ -179,9 +196,9 @@ function backToList() {
 }
 
 const canCancelOrder = computed(() => isDeliveryOrder.value && (['PENDING', 'CONFIRMED'].includes(current.value?.status ?? '') || !!current.value?.can_request_cancellation))
-const needsManagerApproval = computed(() => current.value?.status === 'CONFIRMED' || !!current.value?.can_request_cancellation || isPaidVnpayOrder.value)
+const needsManagerApproval = computed(() => current.value?.status === 'CONFIRMED' || !!current.value?.can_request_cancellation || isPaidGatewayOrder.value)
 const hasCancellationRequest = computed(() => !!current.value?.cancellation_request)
-const isPaidVnpayOrder = computed(() => current.value?.payment_method === 'PREPAID'
+const isPaidGatewayOrder = computed(() => current.value?.payment_method === 'PREPAID'
     && current.value?.payment?.status === 'PAID'
     && !current.value?.payment?.is_simulated)
 const cancelError = ref('')
@@ -215,6 +232,11 @@ async function cancelOrder(): Promise<void> {
 
 const paymentModalOpen = ref(false)
 const chosenMethod = ref('VNPAY')
+const paymentStartError = computed(() => {
+    if (route.query.payment_error !== '1') return ''
+    const message = window.history.state?.paymentStartError
+    return typeof message === 'string' ? message : 'Chưa mở được trang thanh toán. Bạn có thể thử lại trên đơn này.'
+})
 
 const needsPayment = computed(() => {
     const order = current.value
@@ -226,6 +248,8 @@ const needsPayment = computed(() => {
 })
 
 function openPaymentModal() {
+    const provider = current.value?.payment?.provider ?? route.query.payment_provider
+    chosenMethod.value = provider === 'paypal' && current.value?.order_type === 'ONLINE' ? 'PAYPAL' : 'VNPAY'
     paymentModalOpen.value = true
 }
 function closePaymentModal() {
@@ -240,10 +264,11 @@ async function confirmPayment() {
     orderStore.loadingPayment = true
     orderStore.error = null
     try {
-        const payment = await createVNPay(current.value.id)
+        const createPayment = chosenMethod.value === 'PAYPAL' ? createPayPal : createVNPay
+        const payment = await createPayment(current.value.id)
         if (auth.isCurrentSession(revision, token)) window.location.assign(payment.payment_url)
     } catch (e) {
-        if (auth.isCurrentSession(revision, token)) orderStore.error = (e as { response?: { data?: { message?: string } } }).response?.data?.message ?? 'Không tạo được thanh toán VNPay. Vui lòng thử lại.'
+        if (auth.isCurrentSession(revision, token)) orderStore.error = (e as { response?: { data?: { message?: string } } }).response?.data?.message ?? 'Không tạo được giao dịch. Vui lòng thử lại.'
     } finally { if (auth.isCurrentSession(revision, token)) orderStore.loadingPayment = false }
 }
 
@@ -410,6 +435,9 @@ async function submitReceiptConfirmation() {
             totalPoints: res.totalPoints,
         }
         closeReceiptModal()
+        await loadReviewEligibilityForItems()
+        await nextTick()
+        feedbackPanel.value?.scrollIntoView({ behavior: 'smooth', block: 'start' })
         // Tự đóng toast sau 6 giây
         setTimeout(() => {
             if (lastReceiptSummary.value
@@ -430,6 +458,9 @@ const eventLabels: Record<string, string> = {
     HANDED_OVER: 'Bàn giao cho shipper',
     DELIVERED: 'Shipper xác nhận đã giao xong',
     DELIVERY_ISSUE: 'Báo cáo sự cố',
+    DELIVERY_RETRY: 'Nhà hàng cho phép giao tiếp',
+    DELIVERY_FAILED: 'Giao hàng không thành công',
+    DELIVERY_RETURNED: 'Shipper đã trả hàng về nhà hàng',
     REJECTED: 'Cửa hàng từ chối',
     CUSTOMER_RECEIVED: 'Khách xác nhận đã nhận hàng',
     POINTS_AWARDED: 'Cộng điểm thưởng',
@@ -503,10 +534,8 @@ useRealtimeRefresh(() => orderStore.fetchDetail(orderId.value, true), () => !!or
     <NavbarHome />
 
     <main class="order-detail-page">
-        <p v-if="route.query.payment_error === '1' && needsPayment" role="alert">
-            Đơn hàng đã được tạo nhưng chưa mở được VNPAY. Bạn có thể thanh toán lại cho đơn này; không cần đặt đơn mới.
-        </p>
         <div style="max-width: 880px; margin: 0 auto;">
+            <p v-if="paymentStartError && needsPayment" role="alert">{{ paymentStartError }}</p>
             <button type="button" class="back-link" @click="backToList">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6" /></svg>
                 <span>Quay lại đơn hàng của tôi</span>
@@ -561,12 +590,12 @@ useRealtimeRefresh(() => orderStore.fetchDetail(orderId.value, true), () => !!or
                         <span class="refund-kicker">YÊU CẦU HỦY ĐƠN</span>
                         <h2 id="refund-progress-title">
                             <template v-if="current.cancellation_request.status === 'PENDING'">Đang chờ quản lý duyệt</template>
-                            <template v-else-if="current.cancellation_request.status === 'APPROVED'">{{ isPaidVnpayOrder ? 'Đã duyệt hủy, đang chờ hoàn tiền' : 'Đã duyệt hủy đơn' }}</template>
+                            <template v-else-if="current.cancellation_request.status === 'APPROVED'">{{ isPaidGatewayOrder ? 'Đã duyệt hủy, đang chờ hoàn tiền' : 'Đã duyệt hủy đơn' }}</template>
                             <template v-else>Đã hủy đơn</template>
                         </h2>
                         <p>
                             <template v-if="current.cancellation_request.status === 'PENDING'">Nhà hàng đã nhận yêu cầu và sẽ phản hồi ngay trên tài khoản của bạn.</template>
-                            <template v-else-if="current.cancellation_request.status === 'APPROVED'">{{ isPaidVnpayOrder ? 'Quản lý đã hủy đơn và đang xác nhận hoàn tiền trên VNPay Sandbox.' : 'Quản lý đã hủy đơn theo yêu cầu của bạn.' }}</template>
+                            <template v-else-if="current.cancellation_request.status === 'APPROVED'">{{ isPaidGatewayOrder ? 'Quản lý đã hủy đơn và đang xử lý hoàn tiền qua cổng đã thanh toán.' : 'Quản lý đã hủy đơn theo yêu cầu của bạn.' }}</template>
                             <template v-else>Yêu cầu hủy đã được quản lý xử lý.</template>
                         </p>
                         <p class="refund-reason"><strong>Lý do:</strong> {{ current.cancellation_request.reason }}</p>
@@ -574,8 +603,17 @@ useRealtimeRefresh(() => orderStore.fetchDetail(orderId.value, true), () => !!or
                     <ol class="refund-steps" aria-label="Tiến trình hủy đơn">
                         <li class="done"><span>1</span>Đã gửi yêu cầu</li>
                         <li :class="{ done: current.cancellation_request.status !== 'PENDING' }"><span>2</span>Quản lý duyệt hủy</li>
-                        <li v-if="isPaidVnpayOrder" :class="{ done: current.cancellation_request.status === 'REFUNDED' }"><span>3</span>Hoàn tiền</li>
+                        <li v-if="isPaidGatewayOrder" :class="{ done: current.cancellation_request.status === 'REFUNDED' }"><span>3</span>Hoàn tiền</li>
                     </ol>
+                </section>
+
+                <section v-if="current.delivery_issue_status === 'OPEN'" class="detail-card" role="status">
+                    <h2 class="card-title">Đơn đang được hỗ trợ giao hàng</h2>
+                    <p>Shipper đã báo sự cố: {{ current.delivery_issue }}. Nhà hàng đang liên hệ để xác minh và sẽ cập nhật quyết định giao tiếp hoặc kết thúc đơn.</p>
+                </section>
+                <section v-else-if="current.delivery_issue_status === 'FAILED'" class="detail-card" role="status">
+                    <h2 class="card-title">Giao hàng không thành công</h2>
+                    <p>Đơn đã được kết thúc vì: {{ current.delivery_issue }}. {{ current.delivery_issue === 'Khách hàng từ chối nhận đơn.' ? current.payment_method === 'COD' ? 'COD đã bị khóa đến khi quản lý mở lại; điểm tương ứng đơn đã được trừ nếu còn số dư. Đơn đặt tiếp theo có phụ phí 20.000đ.' : 'Khoản thanh toán online không được hoàn lại; tài khoản không bị phạt thêm.' : current.cancellation_request?.status === 'APPROVED' ? 'Khoản thanh toán trước đang chờ xác nhận hoàn tiền.' : 'Vui lòng liên hệ nhà hàng nếu bạn cần hỗ trợ.' }}</p>
                 </section>
 
                 <!-- ====== Payment banner (chỉ cho ONLINE/TAKEAWAY chưa hủy) ====== -->
@@ -690,6 +728,43 @@ useRealtimeRefresh(() => orderStore.fetchDetail(orderId.value, true), () => !!or
                     </div>
                 </section>
 
+                <section v-if="current.status === 'COMPLETED' && authStore.isAuthenticated" ref="feedbackPanel" class="order-feedback" aria-labelledby="order-feedback-title">
+                    <div class="order-feedback-head">
+                        <span class="order-feedback-eyebrow">ĐƠN HÀNG ĐÃ HOÀN THÀNH</span>
+                        <h2 id="order-feedback-title">Bữa ăn của bạn thế nào?</h2>
+                        <p>K-SPICY rất mong nghe cảm nhận của bạn về món ăn và trải nghiệm giao hàng. Bạn có thể đánh giá từng phần khi thuận tiện.</p>
+                    </div>
+                    <div class="order-feedback-body">
+                        <section class="feedback-food" aria-labelledby="feedback-food-title">
+                            <div class="feedback-section-heading"><span aria-hidden="true">01</span><div><h3 id="feedback-food-title">Món ăn & combo</h3><p>Chọn món hoặc combo bạn muốn nhận xét.</p></div></div>
+                            <div class="feedback-choices">
+                                <div v-for="item in feedbackFoodItems" :key="'dish-' + item.id" class="feedback-choice">
+                                    <div><strong>{{ item.name }}</strong><small>Món ăn · × {{ item.quantity }}</small></div>
+                                    <button v-if="reviewEligibilityMap[item.menu_item_id]?.has_reviewed" type="button" class="feedback-action" @click="openReviewFor(item.menu_item_id, item.name, null)">Sửa đánh giá</button>
+                                    <button v-else-if="reviewEligibilityMap[item.menu_item_id]?.can_review" type="button" class="feedback-action primary" @click="openReviewFor(item.menu_item_id, item.name, null)">Viết đánh giá</button>
+                                    <span v-else class="feedback-pending">{{ reviewEligibilityMap[item.menu_item_id] ? 'Chưa thể đánh giá' : 'Đang kiểm tra…' }}</span>
+                                </div>
+                                <div v-for="combo in current.combos || []" :key="'combo-' + combo.suggestion_id" class="feedback-choice">
+                                    <div><strong>{{ combo.main_item_name }} + {{ combo.suggested_item_name }}</strong><small>Combo · × {{ combo.quantity }}</small></div>
+                                    <RouterLink class="feedback-action primary" :to="{ name: 'menu-item-detail', params: { slug: combo.main_item_slug }, query: { combo: combo.suggestion_id, review: '1' } }">Đánh giá combo</RouterLink>
+                                </div>
+                            </div>
+                        </section>
+                        <section v-if="current.order_type === 'ONLINE'" class="feedback-delivery" aria-label="Đánh giá giao hàng">
+                            <div class="feedback-section-heading"><span aria-hidden="true">02</span><div><h3>Dịch vụ giao hàng</h3><p>Chia sẻ cảm nhận về thời gian giao và cách phục vụ.</p></div></div>
+                            <DeliveryRatingSection
+                                :order-id="current.id"
+                                :rating="current.delivery_rating"
+                                :comment="current.delivery_comment"
+                                :rated-at="current.delivery_rated_at"
+                                :photos="current.delivery_photos"
+                                :shipper-name="current.shipper_name"
+                                @submitted="onDeliveryRated"
+                            />
+                        </section>
+                    </div>
+                </section>
+
                 <!-- ====== Thông tin giao hàng / người nhận ====== -->
                 <section v-if="isDeliveryOrder" class="detail-card">
                     <h2 class="card-title">
@@ -794,7 +869,7 @@ useRealtimeRefresh(() => orderStore.fetchDetail(orderId.value, true), () => !!or
 
                                 <div v-if="item.toppings && item.toppings.length > 0" class="item-meta-row">
                                     <span class="topping-chip">
-                                        Topping: {{ item.toppings.map(t => t.name).join(', ') }}
+                                        {{ item.toppings.map(t => `${t.name ?? 'Topping'} +${formatCurrency(t.subtotal)}`).join(' · ') }}
                                     </span>
                                 </div>
 
@@ -804,59 +879,17 @@ useRealtimeRefresh(() => orderStore.fetchDetail(orderId.value, true), () => !!or
                                 </div>
                                 
 
-                                <!-- Review button per item -->
-                                <div v-if="current.status === 'COMPLETED' && authStore.isAuthenticated" class="item-review-row">
-                                    <button
-                                        v-if="reviewEligibilityMap[item.menu_item_id]?.has_reviewed"
-                                        type="button"
-                                        class="btn-review btn-review-edit"
-                                        @click="openReviewFor(item.menu_item_id, item.name, null)"
-                                    >
-                                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"></path><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path></svg>
-                                        Sửa đánh giá ({{ reviewEligibilityMap[item.menu_item_id]?.existing_review?.rating }}★)
-                                    </button>
-                                    <button
-                                        v-else-if="reviewEligibilityMap[item.menu_item_id]?.can_review"
-                                        type="button"
-                                        class="btn-review btn-review-create"
-                                        @click="openReviewFor(item.menu_item_id, item.name, null)"
-                                    >
-                                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon></svg>
-                                        Đánh giá món này
-                                    </button>
-                                    <span v-else-if="!reviewEligibilityMap[item.menu_item_id]" class="btn-review btn-review-disabled">Đang kiểm tra…</span>
-                                </div>
                             </div>
                             <div class="item-price">
-                                <div>{{ formatCurrency(item.unit_price) }}</div>
-                                <div style="color: var(--hp-muted); font-size: 13px;">
-                                    = {{ formatCurrency(item.subtotal) }}
+                                <div v-if="item.quantity > 1 || item.toppings?.length" style="color: var(--hp-muted); font-size: 13px;">
+                                    {{ item.quantity }} × {{ formatCurrency(item.unit_price) }}
+                                </div>
+                                <div>
+                                    <span v-if="item.quantity > 1 || item.toppings?.length">Thành tiền </span>{{ formatCurrency(item.subtotal) }}
                                 </div>
                             </div>
                         </article>
                     </div>
-                </section>
-
-                <!-- ====== Phase 4: Đánh giá dịch vụ giao hàng (chỉ đơn ONLINE đã hoàn thành) ====== -->
-                <section v-if="current.status === 'COMPLETED' && current.order_type === 'ONLINE'" class="detail-card detail-card-flush">
-                    <DeliveryRatingSection
-                        :order-id="current.id"
-                        :rating="current.delivery_rating"
-                        :comment="current.delivery_comment"
-                        :rated-at="current.delivery_rated_at"
-                        :photos="current.delivery_photos"
-                        :shipper-name="current.shipper_name"
-                        @submitted="onDeliveryRated"
-                    />
-                </section>
-
-                <!-- ====== Review Section (chỉ đơn COMPLETED) ====== -->
-                <section v-if="current.status === 'COMPLETED'" class="detail-card">
-                    <ReviewSection
-                        v-if="current.items.length > 0 && current.items[0]"
-                        :menu-item="{ id: current.items[0]!.menu_item_id, name: current.items[0]!.name }"
-                        @changed="onReviewSubmitted"
-                    />
                 </section>
 
                 <!-- ====== Tổng tiền ====== -->
@@ -874,6 +907,10 @@ useRealtimeRefresh(() => orderStore.fetchDetail(orderId.value, true), () => !!or
                         <div v-if="isOnlineOrder && current.shipping_fee" class="total-row">
                             <span>Phí giao hàng</span>
                             <span>{{ formatCurrency(current.shipping_fee) }}</span>
+                        </div>
+                        <div v-if="current.cod_penalty_fee" class="total-row">
+                            <span>Phụ phí do đơn COD trước bị từ chối nhận</span>
+                            <span>{{ formatCurrency(current.cod_penalty_fee) }}</span>
                         </div>
                         <div class="total-row total-final">
                             <span>Tổng cộng</span>
@@ -899,13 +936,13 @@ useRealtimeRefresh(() => orderStore.fetchDetail(orderId.value, true), () => !!or
                         Đơn <strong>#{{ current?.code }}</strong> ·
                         Tổng <strong style="color:#e63946;">{{ current?.payment ? formatCurrency(current.payment.total) : formatCurrency((current?.total_amount ?? 0)) }}</strong>
                         <br />
-                        Bạn sẽ được chuyển đến VNPay Sandbox để thanh toán. Kết quả được xác nhận bởi VNPay trước khi nhà hàng ghi nhận đã thanh toán.
+                        Bạn sẽ được chuyển đến cổng đã chọn để thanh toán.
                     </p>
 
                     <fieldset class="method-list">
                         <legend class="visually-hidden">Phương thức</legend>
-                        <label v-for="opt in PAYMENT_METHOD_OPTIONS" :key="opt.value" class="method-card" :class="{ active: chosenMethod === opt.value }">
-                            <input type="radio" name="pm-method" :value="opt.value" v-model="chosenMethod" />
+                        <label v-for="opt in PAYMENT_METHOD_OPTIONS.filter(option => isOnlineOrder || option.value === 'VNPAY')" :key="opt.value" class="method-card" :class="{ active: chosenMethod === opt.value }">
+                            <input type="radio" name="pm-method" :value="opt.value" v-model="chosenMethod" :disabled="loadingPayment" />
                             <span class="method-meta">
                                 <strong>{{ opt.label }}</strong>
                                 <span>{{ opt.desc }}</span>
@@ -1480,7 +1517,7 @@ useRealtimeRefresh(() => orderStore.fetchDetail(orderId.value, true), () => !!or
 .tracking-head strong { color: #9a3412; font-size: 15px; }
 .tracking-note { color: #7c2d12; }
 .tracking-btn {
-    background: var(--color-brand-ink, #861923); color: white;
+    background: #861923; color: #fff;
     min-height: 44px;
     border: 0; padding: 8px 14px;
     border-radius: 8px; font-weight: 600; cursor: pointer;
@@ -1488,7 +1525,7 @@ useRealtimeRefresh(() => orderStore.fetchDetail(orderId.value, true), () => !!or
 }
 .tracking-btn:hover { background: var(--color-brand-dark, #611119); }
 .tracking-btn:focus-visible, .route-modal button:focus-visible {
-    outline: 2px solid var(--color-brand-ink, #861923); outline-offset: 2px;
+    outline: 2px solid #861923; outline-offset: 2px;
 }
 .tracking-note { margin: 0; }
 
@@ -1555,45 +1592,27 @@ useRealtimeRefresh(() => orderStore.fetchDetail(orderId.value, true), () => !!or
     .refund-progress { grid-template-columns: 1fr; padding: 18px; }
 }
 
-/* ===== Per-item review button ===== */
-.item-review-row {
-    margin-top: 8px;
-    display: flex;
-    gap: 8px;
-}
-.btn-review {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    padding: 6px 12px;
-    border-radius: 999px;
-    font-size: 12px;
-    font-weight: 700;
-    cursor: pointer;
-    border: 1px solid var(--color-gray-200, #eee);
-    background: var(--color-surface);
-    color: var(--color-text);
-    transition: all 0.15s ease;
-}
-.btn-review:hover {
-    border-color: var(--color-chili-red, #d71920);
-    color: var(--color-brand-ink);
-}
-.btn-review-create {
-    background: rgba(215, 25, 32, 0.06);
-    border-color: rgba(215, 25, 32, 0.2);
-    color: var(--color-brand-ink);
-}
-.btn-review-edit {
-    background: rgba(255, 176, 0, 0.08);
-    border-color: rgba(255, 176, 0, 0.3);
-    color: var(--status-warning-text);
-}
-.btn-review-disabled {
-    opacity: 0.6;
-    cursor: default;
-    color: var(--hp-muted);
-    border-color: transparent;
-    background: transparent;
-}
+.order-feedback { margin: 24px 0; overflow: hidden; border: 1px solid var(--color-border); border-radius: 20px; background: var(--color-surface); color: var(--color-text); scroll-margin-top: 96px; }
+.order-feedback-head { padding: 25px 28px; background: #7f1f29; color: #fffaf8; }
+.order-feedback-eyebrow { color: #ffd9cf; font-size: 11px; font-weight: 800; letter-spacing: .12em; }
+.order-feedback-head h2 { margin: 7px 0; font-size: clamp(22px, 3vw, 30px); line-height: 1.2; }
+.order-feedback-head p { max-width: 65ch; margin: 0; color: #ffe6df; font-size: 14px; line-height: 1.55; }
+.order-feedback-body { display: grid; gap: 22px; padding: 24px 28px; }
+.feedback-section-heading { display: flex; align-items: flex-start; gap: 12px; margin-bottom: 16px; }
+.feedback-section-heading > span { display: grid; flex: none; place-items: center; width: 32px; height: 32px; border-radius: 9px; background: color-mix(in srgb, var(--color-brand-action) 12%, var(--color-surface)); color: var(--color-brand-action); font-size: 12px; font-weight: 800; }
+.feedback-section-heading h3 { margin: 2px 0 4px; font-size: 17px; }
+.feedback-section-heading p { margin: 0; color: var(--color-text-muted); font-size: 13px; }
+.feedback-choices { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.feedback-choice { display: flex; align-items: center; justify-content: space-between; gap: 14px; min-width: 0; padding: 15px; border: 1px solid var(--color-border); border-radius: 12px; background: var(--color-background); }
+.feedback-choice strong, .feedback-choice small { display: block; }
+.feedback-choice strong { overflow-wrap: anywhere; font-size: 14px; }
+.feedback-choice small { margin-top: 4px; color: var(--color-text-muted); font-size: 12px; }
+.feedback-action { flex: none; display: inline-flex; align-items: center; justify-content: center; min-height: 40px; padding: 8px 12px; border: 1px solid var(--color-border-strong); border-radius: 9px; background: var(--color-surface); color: var(--color-text); font: inherit; font-size: 12px; font-weight: 700; text-decoration: none; cursor: pointer; }
+.feedback-action.primary { border-color: var(--color-brand-action); background: var(--color-brand-action); color: #fff; }
+.feedback-action:hover { filter: brightness(.94); }
+.feedback-action:focus-visible { outline: 3px solid var(--color-brand-action); outline-offset: 2px; }
+.feedback-pending { color: var(--color-text-muted); font-size: 12px; }
+.feedback-delivery { padding-top: 22px; border-top: 1px solid var(--color-border); }
+@media (max-width: 760px) { .feedback-choices { grid-template-columns: 1fr; } }
+@media (max-width: 600px) { .order-feedback-head, .order-feedback-body { padding-inline: 18px; } .feedback-choice { align-items: flex-start; flex-direction: column; } }
 </style>

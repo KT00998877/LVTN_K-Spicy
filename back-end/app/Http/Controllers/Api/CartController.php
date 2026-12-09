@@ -222,9 +222,8 @@ class CartController extends Controller
     /**
      * POST /api/cart/checkout — tạo Order từ cart.
      *
-     * Hỗ trợ 2 luồng:
-     *  - ONLINE: giao tận nơi — cần recipient_name + recipient_phone + delivery_address
-     *  - TAKEAWAY: khách tự đến lấy — chỉ cần recipient_name + recipient_phone
+     * Đơn mới được giao tận nơi. Yêu cầu cũ cho đơn mang đi chỉ dùng để
+     * nhận lại kết quả đã lưu theo idempotency_key.
      *
      * Thanh toán:
      *  - COD (mặc định): hóa đơn UNPAID, shipper thu tiền khi giao
@@ -235,7 +234,8 @@ class CartController extends Controller
         $data = $request->validate([
             'idempotency_key'  => ['required', 'uuid'],
             'cart_version'     => ['required', 'integer', 'min:0'],
-            'order_type'      => ['required', Rule::in(['ONLINE', 'TAKEAWAY'])],
+            'quoted_total'     => ['sometimes', 'numeric', 'min:0'],
+            'order_type'       => ['required', Rule::in(['ONLINE', 'TAKEAWAY'])],
             'payment_method'  => ['required', Rule::in(['COD', 'PREPAID'])],
             'recipient_name'  => ['required', 'string', 'max:100'],
             'recipient_phone' => ['required', 'string', 'regex:/^(0[0-9]{9}|\+84[0-9]{9})$/'],
@@ -251,7 +251,7 @@ class CartController extends Controller
 
         /** @var User $user */
         $user = $request->user();
-        $order = $this->cartService->checkout($user, $data['order_type'], $data['payment_method'], $data['note'] ?? null, strtolower($data['idempotency_key']), (int) $data['cart_version'], collect($data)->only(['recipient_name', 'recipient_phone', 'delivery_address', 'delivery_latitude', 'delivery_longitude', 'points_redeemed', 'voucher_code'])->all(), $data['selected_item_ids'] ?? null);
+        $order = $this->cartService->checkout($user, $data['order_type'], $data['payment_method'], $data['note'] ?? null, strtolower($data['idempotency_key']), (int) $data['cart_version'], collect($data)->only(['recipient_name', 'recipient_phone', 'delivery_address', 'delivery_latitude', 'delivery_longitude', 'points_redeemed', 'voucher_code', 'quoted_total'])->all(), $data['selected_item_ids'] ?? null);
 
         return response()->json([
             'success' => true,

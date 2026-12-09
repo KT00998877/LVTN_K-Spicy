@@ -206,6 +206,7 @@ class _ShipperHomeScreenState extends ConsumerState<ShipperHomeScreen> {
             assigned: state.assignedOrders.length,
             delivering: state.deliveringOrders.length,
             awaiting: state.awaitingOrders.length,
+            failed: state.failedOrders.length,
             completed: state.completedOrders.length,
           ),
           onChanged: (tab) => setState(() => _tab = tab),
@@ -250,6 +251,7 @@ class _ShipperHomeScreenState extends ConsumerState<ShipperHomeScreen> {
       ShipperTab.assigned => state.assignedOrders,
       ShipperTab.delivering => state.deliveringOrders,
       ShipperTab.awaiting => state.awaitingOrders,
+      ShipperTab.failed => state.failedOrders,
       ShipperTab.completed => state.completedOrders,
     };
     switch (_tab) {
@@ -288,6 +290,10 @@ class _ShipperHomeScreenState extends ConsumerState<ShipperHomeScreen> {
         emptyTitle = 'Chưa có đơn hoàn tất';
         emptyMessage =
             'Các đơn khách đã xác nhận nhận hàng sẽ xuất hiện ở đây.';
+        break;
+      case ShipperTab.failed:
+        emptyTitle = 'Chưa có đơn giao thất bại';
+        emptyMessage = 'Đơn cần bàn giao hàng về quán sẽ hiển thị tại đây.';
         break;
     }
     if (list.isEmpty) {
@@ -439,6 +445,7 @@ class _TabBar extends StatelessWidget {
     int assigned,
     int delivering,
     int awaiting,
+    int failed,
     int completed,
   })
   counts;
@@ -471,6 +478,7 @@ class _TabBar extends StatelessWidget {
               counts.delivering,
             ),
             _tab(context, ShipperTab.awaiting, 'Chờ XN', counts.awaiting),
+            _tab(context, ShipperTab.failed, 'Giao thất bại', counts.failed),
             _tab(context, ShipperTab.completed, 'Hoàn tất', counts.completed),
           ],
         ),
@@ -658,7 +666,9 @@ class _CardHeader extends StatelessWidget {
                 ),
               ),
               _Pill(
-                text: _statusLabel(order.status),
+                text: order.deliveryIssueStatus == 'FAILED'
+                    ? 'GIAO THẤT BẠI'
+                    : _statusLabel(order.status),
                 color: _statusColor(order.status),
               ),
               _Pill(
@@ -671,7 +681,7 @@ class _CardHeader extends StatelessWidget {
                     ? AppColors.chiliOrange
                     : AppColors.mutedGreen,
               ),
-              if (order.deliveryIssue != null)
+              if (order.deliveryIssueStatus == 'OPEN')
                 const _Pill(text: 'SỰ CỐ', color: AppColors.warning),
             ],
           ),
@@ -1250,7 +1260,37 @@ class _Actions extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (order.status == OrderStatus.delivering) {
+      if (order.deliveryIssueStatus == 'OPEN') {
+        return const Padding(
+          padding: EdgeInsets.all(AppSpacing.sm),
+          child: Text(
+            'Đơn tạm dừng giao. Quản lý đã nhận báo cáo và sẽ quyết định bước tiếp theo. Vui lòng không xác nhận giao xong lúc này.',
+            style: TextStyle(color: AppColors.textPrimary, fontWeight: FontWeight.w600),
+          ),
+        );
+      }
       return _DeliveringActions(order: order, notifier: notifier);
+    }
+    if (order.status == OrderStatus.cancelled && order.deliveryIssueStatus == 'FAILED') {
+      if (order.pickedUpAt == null) {
+        return const Text('Đơn đã kết thúc trước khi bạn lấy hàng.',
+            style: TextStyle(color: AppColors.textPrimary, fontWeight: FontWeight.w600));
+      }
+      if (order.deliveryReturnedAt != null) {
+        return const Text('Đã xác nhận bàn giao hàng về nhà hàng.',
+            style: TextStyle(color: AppColors.textPrimary, fontWeight: FontWeight.w600));
+      }
+      return ElevatedButton(
+        onPressed: notifier.currentState.busyId == order.id ? null : () async {
+          final ok = await notifier.confirmReturn(order.id);
+          if (!context.mounted) return;
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            content: Text(ok ? 'Đã ghi nhận bàn giao hàng về quán. Quản lý sẽ đối soát hàng và tiền.'
+                : notifier.currentState.errorMessage ?? 'Không thể xác nhận. Vui lòng thử lại.'),
+          ));
+        },
+        child: const Text('Xác nhận đã trả hàng về quán'),
+      );
     }
     if (order.status == OrderStatus.delivered) {
       return Container(
@@ -1443,7 +1483,16 @@ class _IssueSheet extends StatefulWidget {
 }
 
 class _IssueSheetState extends State<_IssueSheet> {
+  static const _reasons = [
+    'Không liên lạc được với khách hàng.',
+    'Khách hàng cung cấp sai địa chỉ giao.',
+    'Khách hàng không có mặt tại điểm giao.',
+    'Khách hàng từ chối nhận đơn.',
+    'Không thể tiếp cận địa điểm giao.',
+    'Phương tiện gặp sự cố trên đường giao.',
+  ];
   final _controller = TextEditingController();
+  String? _selectedReason;
   bool _busy = false;
 
   @override
@@ -1453,7 +1502,9 @@ class _IssueSheetState extends State<_IssueSheet> {
   }
 
   Future<void> _submit() async {
-    final reason = _controller.text.trim();
+    final reason = _selectedReason == 'other'
+        ? _controller.text.trim()
+        : _selectedReason ?? '';
     if (reason.isEmpty) return;
     setState(() => _busy = true);
     final ok = await widget.notifier.reportIssue(widget.order.id, reason);
@@ -1462,7 +1513,7 @@ class _IssueSheetState extends State<_IssueSheet> {
     if (ok) {
       Navigator.of(context).pop();
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Đã báo cáo sự cố cho quản lý.')),
+        const SnackBar(content: Text('Đơn tạm dừng giao. Đã chuyển sự cố cho quản lý xử lý.')),
       );
     } else if (widget.notifier.currentState.errorMessage != null) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -1476,9 +1527,14 @@ class _IssueSheetState extends State<_IssueSheet> {
     final viewInsets = MediaQuery.of(context).viewInsets;
     return Padding(
       padding: EdgeInsets.only(bottom: viewInsets.bottom),
-      child: Padding(
-        padding: const EdgeInsets.all(AppSpacing.md),
-        child: Column(
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.sizeOf(context).height * .85 - viewInsets.bottom,
+        ),
+        child: SingleChildScrollView(
+          child: Padding(
+            padding: const EdgeInsets.all(AppSpacing.md),
+            child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -1492,23 +1548,48 @@ class _IssueSheetState extends State<_IssueSheet> {
             ),
             const SizedBox(height: 4),
             Text(
-              'Đơn ${widget.order.code} · tối đa 500 ký tự',
+              'Đơn ${widget.order.code} · chọn lý do để quản lý hỗ trợ',
               style: const TextStyle(
                 fontSize: 12,
                 color: AppColors.textSecondary,
               ),
             ),
             const SizedBox(height: AppSpacing.sm),
-            TextField(
-              controller: _controller,
-              minLines: 3,
-              maxLines: 6,
-              maxLength: 500,
-              decoration: const InputDecoration(
-                hintText:
-                    'VD: Khách không nghe máy, sai địa chỉ, đóng cửa không nhận...',
+            RadioGroup<String>(
+              groupValue: _selectedReason,
+              onChanged: (value) {
+                if (!_busy) setState(() => _selectedReason = value);
+              },
+              child: Column(
+                children: [
+                  for (final reason in _reasons)
+                    RadioListTile<String>(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(reason),
+                      value: reason,
+                    ),
+                  const RadioListTile<String>(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    title: Text('Lý do khác'),
+                    value: 'other',
+                  ),
+                ],
               ),
             ),
+            if (_selectedReason == 'other')
+              TextField(
+                controller: _controller,
+                minLines: 2,
+                maxLines: 4,
+                maxLength: 500,
+                onChanged: (_) => setState(() {}),
+                decoration: const InputDecoration(
+                  labelText: 'Mô tả lý do khác',
+                  hintText: 'Mô tả ngắn gọn sự cố để quản lý hỗ trợ',
+                ),
+              ),
             const SizedBox(height: AppSpacing.sm),
             Row(
               children: [
@@ -1522,13 +1603,17 @@ class _IssueSheetState extends State<_IssueSheet> {
                 Expanded(
                   child: ElevatedButton.icon(
                     icon: const Icon(Icons.send_rounded, size: 18),
-                    onPressed: _busy ? null : _submit,
+                    onPressed: _busy || _selectedReason == null ||
+                            (_selectedReason == 'other' && _controller.text.trim().isEmpty)
+                        ? null : _submit,
                     label: const Text('Gửi báo cáo'),
                   ),
                 ),
               ],
             ),
           ],
+            ),
+          ),
         ),
       ),
     );

@@ -4,7 +4,7 @@ import { useNotificationOrderTarget } from '@/composables/useNotificationOrderTa
 /**
  * ManagerOnlineOrdersView — Trang quản lý đơn giao hàng cho quản lý / thu ngân.
  *
- * Đơn ONLINE/TAKEAWAY đi qua các bước:
+ * Đơn giao hàng đi qua các bước:
  *   PENDING → (cashier xác nhận) → CONFIRMED → (bếp chế biến) →
  *   PREPARING/READY → (bếp bấm "Thông báo shipper") → READY_NOTIFY_SHIPPER →
  *   READY_NOTIFY_SHIPPER → (cashier bàn giao shipper) → DELIVERING →
@@ -35,16 +35,15 @@ const appDialog = useAppDialog()
 const { orders, shippers, loading, busyId, error } = storeToRefs(store)
 const isManager = computed(() => staffStore.hasRole('MANAGER'))
 
-const tab = ref<'pending' | 'preparing' | 'ready' | 'delivering' | 'delivered' | 'done'>('pending')
-const typeFilter = ref<'ALL' | 'ONLINE' | 'TAKEAWAY'>('ALL')
+const tab = ref<'pending' | 'preparing' | 'ready' | 'issues' | 'delivering' | 'delivered' | 'done'>('pending')
 const route = useNotificationOrderTarget(() => orders.value, order => {
     if (order.status === 'PENDING') tab.value = 'pending'
     else if (['CONFIRMED', 'PREPARING', 'READY'].includes(order.status)) tab.value = 'preparing'
     else if (order.status === 'READY_NOTIFY_SHIPPER') tab.value = 'ready'
+    else if (order.delivery_issue_status === 'OPEN') tab.value = 'issues'
     else if (order.status === 'DELIVERING') tab.value = 'delivering'
     else if (order.status === 'DELIVERED') tab.value = 'delivered'
     else tab.value = 'done'
-    typeFilter.value = 'ALL'
 })
 
 
@@ -62,33 +61,50 @@ function nearestDistance(shipperId: number): number | null {
 const rejectTarget = ref<DeliveryOrder | null>(null)
 const rejectReason = ref('')
 
+async function resolveIssue(o: DeliveryOrder, action: 'RETRY' | 'FAIL') {
+    const confirmed = await appDialog.confirm({
+        title: action === 'RETRY' ? `Cho phép giao tiếp đơn ${o.code}?` : `Kết thúc giao thất bại đơn ${o.code}?`,
+        message: action === 'RETRY'
+            ? 'Shipper sẽ được tiếp tục giao đơn này. Hãy xác nhận đã liên hệ khách và shipper trước khi cho giao tiếp.'
+            : o.delivery_issue === 'Khách hàng từ chối nhận đơn.'
+                ? `${o.payment_method === 'COD' ? 'Khách boom đơn COD: khóa COD đến khi quản lý mở, trừ điểm tương ứng đơn và cộng 20.000đ vào đơn đặt tiếp theo.' : 'Khách từ chối đơn đã thanh toán: không hoàn tiền và không phạt thêm.'}${o.picked_up_at ? ' Shipper cần mang hàng về quán.' : ''}`
+            : o.payment_method === 'PREPAID' && !o.payment?.is_simulated
+                ? `Đơn sẽ bị hủy, món đã chế biến không nhập lại kho. Khoản thanh toán thực sẽ chờ xác nhận hoàn tiền riêng.${o.picked_up_at ? ' Yêu cầu shipper mang hàng về quán.' : ''}`
+                : `Đơn sẽ bị hủy, món đã chế biến không nhập lại kho. Khách sẽ được thông báo.${o.picked_up_at ? ' Shipper cần mang hàng về quán.' : ''}`,
+        confirmLabel: action === 'RETRY' ? 'Tiếp tục giao' : 'Xác nhận giao thất bại',
+        cancelLabel: 'Để sau',
+        tone: action === 'FAIL' ? 'danger' : 'default',
+    })
+    if (!confirmed) return
+    const updated = await store.resolveDeliveryIssue(o.id, action)
+    if (updated) toast.success(action === 'RETRY' ? 'Đã cho phép shipper tiếp tục giao.' : 'Đã kết thúc đơn giao thất bại và thông báo cho khách.')
+    else if (error.value) toast.error(error.value)
+}
+
 const handoverTarget = ref<DeliveryOrder | null>(null)
 const handoverShipperId = ref<number | null>(null)
 
-const filteredOrders = computed<DeliveryOrder[]>(() => {
-    if (typeFilter.value === 'ALL') return orders.value
-    return orders.value.filter(o => o.order_type === typeFilter.value)
-})
-
 const visibleOrders = computed<DeliveryOrder[]>(() => {
-    const list = filteredOrders.value
+    const list = orders.value
     switch (tab.value) {
         case 'pending':    return list.filter(o => o.status === 'PENDING')
         case 'preparing':  return list.filter(o => ['CONFIRMED', 'PREPARING', 'READY'].includes(o.status))
         case 'ready':      return list.filter(o => o.status === 'READY_NOTIFY_SHIPPER')
-        case 'delivering': return list.filter(o => o.status === 'DELIVERING')
+        case 'issues':     return list.filter(o => o.delivery_issue_status === 'OPEN')
+        case 'delivering': return list.filter(o => o.status === 'DELIVERING' && o.delivery_issue_status !== 'OPEN')
         case 'delivered':  return list.filter(o => o.status === 'DELIVERED')
         case 'done':       return list.filter(o => ['COMPLETED', 'CANCELLED'].includes(o.status))
     }
 })
 
 const counts = computed(() => {
-    const list = filteredOrders.value
+    const list = orders.value
     return {
         pending:    list.filter(o => o.status === 'PENDING').length,
         preparing:  list.filter(o => ['CONFIRMED', 'PREPARING', 'READY'].includes(o.status)).length,
         ready:     list.filter(o => o.status === 'READY_NOTIFY_SHIPPER').length,
-        delivering: list.filter(o => o.status === 'DELIVERING').length,
+        issues:   list.filter(o => o.delivery_issue_status === 'OPEN').length,
+        delivering: list.filter(o => o.status === 'DELIVERING' && o.delivery_issue_status !== 'OPEN').length,
         delivered: list.filter(o => o.status === 'DELIVERED').length,
         done:      list.filter(o => ['COMPLETED', 'CANCELLED'].includes(o.status)).length,
     }
@@ -121,7 +137,7 @@ async function approveCancellation(o: DeliveryOrder) {
     const confirmed = await appDialog.confirm({
         title: `Duyệt hủy đơn ${o.code}?`,
         message: o.payment_method === 'PREPAID' && !o.payment?.is_simulated
-            ? 'Đơn sẽ chuyển sang Đã hủy. Sau đó bạn cần xác nhận hoàn tiền VNPay Sandbox.'
+            ? 'Đơn sẽ chuyển sang Đã hủy. Sau đó bạn cần xử lý hoàn tiền qua cổng đã thanh toán.'
             : 'Đơn sẽ chuyển sang Đã hủy và khách hàng sẽ được thông báo.',
         confirmLabel: 'Duyệt hủy đơn',
         cancelLabel: 'Giữ đơn',
@@ -139,7 +155,9 @@ async function approveCancellation(o: DeliveryOrder) {
 async function confirmRefund(o: DeliveryOrder) {
     const confirmed = await appDialog.confirm({
         title: `Xác nhận hoàn tiền ${o.code}?`,
-        message: `Xác nhận đã hoàn ${formatVND(o.payment?.paid || o.total_amount)} trên VNPay Sandbox. Khách hàng sẽ nhận được thông báo ngay sau bước này.`,
+        message: o.payment?.provider === 'paypal'
+            ? 'Gửi yêu cầu hoàn toàn bộ giao dịch qua PayPal Sandbox. Khách hàng sẽ nhận thông báo khi hoàn tiền thành công.'
+            : `Xác nhận đã hoàn ${formatVND(o.payment?.paid || o.total_amount)} trên VNPay Sandbox. Khách hàng sẽ nhận được thông báo ngay sau bước này.`,
         confirmLabel: 'Xác nhận hoàn tiền',
         cancelLabel: 'Để sau',
         tone: 'default',
@@ -236,7 +254,7 @@ function paymentMethodLabel(m: string): string {
 }
 
 function typeLabel(t: string): string {
-    return t === 'TAKEAWAY' ? 'MANG ĐI' : 'GIAO TẬN NƠI'
+    return t === 'TAKEAWAY' ? 'MANG ĐI (ĐƠN CŨ)' : 'GIAO TẬN NƠI'
 }
 function typeBadgeCls(t: string): string {
     return t === 'TAKEAWAY' ? 'pill pill-amber' : 'pill pill-blue'
@@ -257,7 +275,7 @@ useStaffLiveRefresh(() => Promise.all([store.fetchOrders(undefined, true), store
     <section class="online-orders">
         <header class="page-head">
             <div>
-                <span class="eyebrow">ĐƠN GIAO HÀNG & MANG ĐI</span>
+                <span class="eyebrow">ĐƠN GIAO HÀNG</span>
                 <h1>Quản lý đơn giao hàng</h1>
                 <p class="subtitle">
                     Xác nhận thanh toán → theo dõi bếp chế biến → bàn giao shipper → theo dõi giao hàng.
@@ -265,12 +283,6 @@ useStaffLiveRefresh(() => Promise.all([store.fetchOrders(undefined, true), store
             </div>
         </header>
 
-        <div class="filter-row">
-            <span class="filter-label">Loại đơn:</span>
-            <button :class="{ active: typeFilter === 'ALL' }" @click="typeFilter = 'ALL'">Tất cả</button>
-            <button :class="{ active: typeFilter === 'ONLINE' }" @click="typeFilter = 'ONLINE'">Giao tận nơi</button>
-            <button :class="{ active: typeFilter === 'TAKEAWAY' }" @click="typeFilter = 'TAKEAWAY'">Mang đi</button>
-        </div>
 
         <nav class="tabs">
             <button :class="{ active: tab === 'pending' }" @click="tab = 'pending'">
@@ -284,6 +296,9 @@ useStaffLiveRefresh(() => Promise.all([store.fetchOrders(undefined, true), store
             </button>
             <button :class="{ active: tab === 'delivering' }" @click="tab = 'delivering'">
                 Đang giao ({{ counts.delivering }})
+            </button>
+            <button :class="{ active: tab === 'issues' }" @click="tab = 'issues'">
+                Cần xử lý sự cố ({{ counts.issues }})
             </button>
             <button :class="{ active: tab === 'delivered' }" @click="tab = 'delivered'">
                 Chờ khách xác nhận ({{ counts.delivered }})
@@ -333,6 +348,20 @@ useStaffLiveRefresh(() => Promise.all([store.fetchOrders(undefined, true), store
                     <div><span>Bàn giao</span><strong>{{ formatTime(o.handed_over_at) }}</strong></div>
                     <div><span>Shipper</span><strong>{{ o.shipper_name || '—' }}</strong></div>
                     <div><span>Sự cố</span><strong style="color:#b91c1c;">{{ o.delivery_issue || '—' }}</strong></div>
+                </section>
+                <section v-if="o.delivery_issue_status === 'OPEN'" class="cancellation-flow" role="status">
+                    <div>
+                        <strong>Shipper báo giao không thành công · Chờ quản lý quyết định</strong>
+                        <p>{{ o.delivery_issue }}</p>
+                        <p>Liên hệ khách và shipper để xác minh trước khi chọn bước tiếp theo. Shipper đang tạm dừng giao.</p>
+                    </div>
+                </section>
+                <section v-else-if="o.delivery_issue_status === 'FAILED'" class="cancellation-flow is-approved" role="status">
+                    <div>
+                        <strong>Giao thất bại · {{ !o.picked_up_at ? 'Chưa lấy hàng từ quán' : o.delivery_returned_at ? 'Shipper đã xác nhận trả hàng' : 'Chờ shipper trả hàng về quán' }}</strong>
+                        <p>{{ o.delivery_issue }}</p>
+                        <p>Quản lý cần đối soát hàng và tiền với shipper{{ o.cancellation_request?.status === 'APPROVED' ? ', sau đó xác nhận hoàn tiền cho khách' : '' }}.</p>
+                    </div>
                 </section>
                 <section v-if="o.delivery_cash_flow" class="info-grid" aria-label="Tiền bàn giao shipper">
                     <div v-if="o.payment_method === 'COD'"><span>Shipper trả quán</span><strong>{{ formatVND(o.delivery_cash_flow.pay_to_restaurant) }}</strong></div>
@@ -389,6 +418,11 @@ useStaffLiveRefresh(() => Promise.all([store.fetchOrders(undefined, true), store
                     </template>
                     <template v-else-if="o.cancellation_request?.status === 'REFUNDED'">
                         <span class="note-info note-info--success">Đã hủy đơn và thông báo cho khách hàng.</span>
+                    </template>
+                    <template v-else-if="o.delivery_issue_status === 'OPEN'">
+                        <button v-if="isManager" class="btn-primary" :disabled="busyId === o.id" @click="resolveIssue(o, 'RETRY')">Tiếp tục giao</button>
+                        <button v-if="isManager" class="btn-danger-solid" :disabled="busyId === o.id" @click="resolveIssue(o, 'FAIL')">Kết thúc giao thất bại</button>
+                        <span v-else class="note-info">Chờ quản lý xử lý sự cố giao hàng.</span>
                     </template>
                     <template v-else-if="o.status === 'PENDING'">
                         <button class="btn-ghost danger" :disabled="busyId === o.id" @click="openReject(o)">
@@ -518,10 +552,6 @@ useStaffLiveRefresh(() => Promise.all([store.fetchOrders(undefined, true), store
 .eyebrow { display: inline-block; font-size: 11px; letter-spacing: .12em; color: var(--color-chili-red, #d71920); font-weight: 700; }
 .subtitle { margin: 0; color: var(--color-gray-600, #555); font-size: 14px; }
 
-.filter-row { display: flex; align-items: center; gap: 8px; margin-bottom: 16px; flex-wrap: wrap; }
-.filter-label { font-size: 13px; color: var(--color-gray-600, #555); margin-right: 4px; }
-.filter-row button { padding: 6px 14px; border: 1px solid var(--color-gray-200, #eee); border-radius: 999px; background: white; cursor: pointer; font-size: 13px; }
-.filter-row button.active { background: var(--color-chili-red, #d71920); color: white; border-color: var(--color-chili-red, #d71920); }
 
 .tabs { display: flex; gap: 4px; margin-bottom: 16px; border-bottom: 2px solid var(--color-gray-200, #eee); overflow-x: auto; }
 .tabs button { padding: 12px 18px; border: none; background: none; cursor: pointer; font-weight: 600; color: var(--color-gray-600, #555); border-bottom: 3px solid transparent; margin-bottom: -2px; white-space: nowrap; }

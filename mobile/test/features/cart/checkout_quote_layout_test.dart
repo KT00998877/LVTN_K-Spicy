@@ -10,6 +10,7 @@ import 'package:micay_app/features/cart/domain/cart_models.dart';
 import 'package:micay_app/features/cart/presentation/cart_controller.dart';
 import 'package:micay_app/features/cart/presentation/checkout_screen.dart';
 import 'package:micay_app/features/checkout/data/checkout_repository.dart';
+import 'package:micay_app/features/checkout/domain/delivery_point.dart';
 import 'package:micay_app/features/voucher/data/voucher_models.dart';
 import 'package:micay_app/features/voucher/presentation/voucher_picker_field.dart';
 import 'package:micay_app/core/utils/money_vnd.dart';
@@ -34,15 +35,27 @@ class _CartController extends CartController {
 class _Quotes extends CheckoutRepository {
   _Quotes() : super(Dio());
   final requestedPoints = <int>[];
+  final requestedProviders = <String?>[];
+
+  @override
+  Future<Map<String, dynamic>> config() async => {
+    'latitude': 10.03,
+    'longitude': 105.78,
+  };
 
   @override
   Future<CheckoutQuote> quote(Map<String, dynamic> input) async {
+    expect(input, containsPair('order_type', 'ONLINE'));
+    expect(input, containsPair('delivery_latitude', 10.03));
+    expect(input, containsPair('delivery_longitude', 105.78));
     final points = input['points_redeemed'] as int;
     requestedPoints.add(points);
+    requestedProviders.add(input['payment_provider'] as String?);
     return CheckoutQuote({
       'total': 100000 - points * 1000,
       'balance': 100, 'max_points': 100,
       'shipping_fee': 0, 'voucher_discount': 0, 'points_discount': points * 1000,
+      'paypal_sandbox_amount': '3.80',
     });
   }
 }
@@ -62,7 +75,15 @@ void main() {
       child: const MaterialApp(home: CheckoutScreen()),
     ));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Mang đi'));
+    expect(find.text('Mang đi'), findsNothing);
+    expect(quotes.requestedPoints, isEmpty);
+    final mapButton = find.text('Chọn vị trí giao hàng (bắt buộc)');
+    await tester.scrollUntilVisible(mapButton, 250, scrollable: find.byType(Scrollable).first);
+    await tester.tap(mapButton);
+    await tester.pump();
+    tester.state<NavigatorState>(find.byType(Navigator)).pop(
+      const DeliveryPoint(latitude: 10.03, longitude: 105.78, address: 'Địa chỉ giao hàng'),
+    );
     await tester.pumpAndSettle();
     expect(quotes.requestedPoints, [0]);
 
@@ -75,6 +96,15 @@ void main() {
     );
     expect(find.text(MoneyVnd.format(95000)), findsWidgets);
     expect(find.text('Cập nhật tổng tiền'), findsNothing);
+    await tester.ensureVisible(find.text('PayPal'));
+    await tester.tap(find.text('PayPal'));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.text('PayPal Sandbox: 3.80 USD'), 250,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(quotes.requestedProviders.last, 'paypal');
+    expect(find.text('PayPal Sandbox: 3.80 USD'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

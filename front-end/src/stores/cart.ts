@@ -2,7 +2,7 @@ import { beginRead } from '@/utils/realtime'
 import { defineStore } from 'pinia'
 import * as cartApi from '@/api/cart'
 import { fetchMenuItemBySlug } from '@/api/menu'
-import type { Cart, CartItem, CartAddPayload, CheckoutPayload } from '@/types/cart'
+import type { Cart, CartItem, CartAddPayload, CheckoutInput, CheckoutPayload } from '@/types/cart'
 import type { MenuSuggestion } from '@/types/menuSuggestion'
 import { useAuthStore } from './auth'
 import { useOrderStore } from './orders'
@@ -29,7 +29,6 @@ type MenuSelection = {
     /** Gợi ý combo nước uống (Phase 3). */
     suggestions?: MenuSuggestion[]
 }
-type CheckoutInput = Omit<CheckoutPayload, 'idempotency_key' | 'cart_version'>
 
 function sessionGuard() {
     const auth = useAuthStore()
@@ -248,9 +247,7 @@ export const useCartStore = defineStore('cart', {
                     this.clearPendingCheckout()
                     await this.fetchCart(true)
                     if (!current()) return null
-                    this.error = status === 409
-                        ? 'Giỏ hàng đã thay đổi. Vui lòng kiểm tra lại và xác nhận đặt hàng.'
-                        : (err as CartError).response?.data?.message ?? 'Vui lòng kiểm tra lại giỏ hàng.'
+                    this.error = cartErrorMessage(err, 'Vui lòng kiểm tra lại giỏ hàng và xác nhận đặt hàng.')
                 } else {
                     this.error = this.pendingCheckout
                         ? 'Chưa xác định được kết quả đặt hàng. Bấm kiểm tra lại để nhận kết quả của lần đặt này.'

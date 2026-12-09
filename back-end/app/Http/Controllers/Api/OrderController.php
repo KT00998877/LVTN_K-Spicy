@@ -8,10 +8,10 @@ use App\Models\OrderItem;
 use App\Models\MenuItem;
 use App\Services\CartService;
 use App\Services\FlashSaleService;
-use App\Services\MenuAvailabilityService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 /**
  * API cho khách hàng đã đăng nhập xem lịch sử & chi tiết đơn hàng của mình.
@@ -32,36 +32,39 @@ class OrderController extends Controller
             $added = [];
             $skipped = [];
             $priceChanges = [];
-            $availability = app(MenuAvailabilityService::class);
             foreach ($order->items as $item) {
                 $menu = MenuItem::with('category')->find($item->menu_item_id);
                 $quantity = (int) $item->quantity;
                 if (!$menu || !$menu->is_active || !$menu->is_available || !$menu->category?->is_active
-                    || !$availability->status($menu, $quantity)['is_available'] || $quantity < 1 || $quantity > 99) {
+                    || $quantity < 1 || $quantity > 99) {
                     $skipped[] = ['name' => $item->item_name, 'reason' => 'Món không còn bán hoặc số lượng không hợp lệ'];
                     continue;
                 }
                 $toppingIds = $item->toppings->pluck('topping_menu_item_id')->map(fn ($id) => (int) $id)->all();
                 $toppings = MenuItem::with('category')->whereIn('id', $toppingIds)->get()->keyBy('id');
-                $invalidTopping = collect($toppingIds)->first(function ($toppingId) use ($toppings, $availability, $quantity) {
+                $invalidTopping = collect($toppingIds)->first(function ($toppingId) use ($toppings) {
                     $topping = $toppings->get($toppingId);
                     return !$topping || !$topping->is_active || !$topping->is_available
-                        || !$topping->category?->is_active || $topping->category->slug !== 'topping-them'
-                        || !$availability->status($topping, $quantity)['is_available'];
+                        || !$topping->category?->is_active || $topping->category->slug !== 'topping-them';
                 });
                 if ($invalidTopping !== null) {
                     $skipped[] = ['name' => $item->item_name, 'reason' => 'Topping đã chọn không còn bán'];
+                    continue;
+                }
+                try {
+                    $cartService->addItem($user, [
+                        'menu_item_id' => $menu->id, 'quantity' => $quantity,
+                        'spicy_level' => max(0, min(7, (int) $item->effective_spicy_level)),
+                        'note' => $item->note, 'topping_ids' => $toppingIds,
+                    ]);
+                } catch (ValidationException $error) {
+                    $skipped[] = ['name' => $item->item_name, 'reason' => $error->getMessage()];
                     continue;
                 }
                 $currentPrice = app(FlashSaleService::class)->priceFor($menu);
                 if ((float) $item->unit_price !== (float) $currentPrice) {
                     $priceChanges[] = ['name' => $item->item_name, 'old_price' => (float) $item->unit_price, 'new_price' => (float) $currentPrice];
                 }
-                $cartService->addItem($user, [
-                    'menu_item_id' => $menu->id, 'quantity' => $quantity,
-                    'spicy_level' => max(0, min(7, (int) $item->effective_spicy_level)),
-                    'note' => $item->note, 'topping_ids' => $toppingIds,
-                ]);
                 $added[] = $item->item_name;
             }
             return ['added' => $added, 'skipped' => $skipped, 'price_changes' => $priceChanges];
@@ -141,6 +144,7 @@ class OrderController extends Controller
                 $order->refresh();
             }
         }
+        $order->loadMissing('deliveryPhotos');
 
         return response()->json([
             'success' => true,
@@ -239,6 +243,12 @@ class OrderController extends Controller
                     'subtotal'  => (float) $t->subtotal,
                 ])->values(),
             ])->values(),
+            'combos' => DB::table('order_combo_discounts as combo')
+                ->join('menu_items as main_item', 'main_item.id', '=', 'combo.main_item_id')
+                ->where('combo.order_id', $order->id)
+                ->whereNotNull('combo.suggestion_id')
+                ->select('combo.suggestion_id', 'combo.main_item_id', 'combo.suggested_item_id', 'combo.main_item_name', 'combo.suggested_item_name', 'combo.quantity', 'main_item.slug as main_item_slug')
+                ->get(),
         ];
     }
 

@@ -126,6 +126,10 @@ class ShipperRepository {
     }
   }
 
+  Future<DeliveryOrder> confirmReturn(int orderId) async {
+    return _postDetail(orderId, '/return');
+  }
+
   /// GET /api/staff/deliveries/{id}/route
   /// Shipper xem chỉ đường từ quán → khách (chỉ ONLINE có toạ độ).
   Future<ShipperRoute> fetchRoute(int orderId) async {

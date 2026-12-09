@@ -3,24 +3,32 @@ import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/api/dio_client.dart';
 
+enum PaymentGateway {
+  vnpay('VNPay'),
+  paypal('PayPal Sandbox');
+
+  const PaymentGateway(this.label);
+  final String label;
+
+  String storageKey(int? userId, int orderId) => '$name:$userId:$orderId';
+
+  static PaymentGateway? fromName(String? name) =>
+      values.where((gateway) => gateway.name == name).firstOrNull;
+}
+
 class PaymentRepository {
   PaymentRepository(this.dio);
   final Dio dio;
 
-  /// POST /payments/vnpay/create
-  /// Platform selects the backend return URL and is persisted per transaction.
-  /// Mobile returns through micay://payment/return and queries backend status.
   Future<Map<String, dynamic>> create(
     int orderId, {
     String platform = 'mobile',
+    PaymentGateway gateway = PaymentGateway.vnpay,
   }) async {
     try {
       return (await dio.post<Map<String, dynamic>>(
-        '/payments/vnpay/create',
-        data: {
-          'order_id': orderId,
-          'platform': platform,
-        },
+        '/payments/${gateway.name}/create',
+        data: {'order_id': orderId, 'platform': platform},
         options: Options(
           headers: {'User-Agent': 'MicayApp/1.0 (Flutter; $platform)'},
         ),
@@ -31,8 +39,18 @@ class PaymentRepository {
     }
   }
 
-  Future<Map<String, dynamic>> status(String code) async {
+  Future<Map<String, dynamic>> status(
+    String code, {
+    PaymentGateway gateway = PaymentGateway.vnpay,
+    bool cancelled = false,
+  }) async {
     try {
+      if (gateway == PaymentGateway.paypal) {
+        return (await dio.post<Map<String, dynamic>>(
+          '/payments/paypal/${Uri.encodeComponent(code)}/resolve',
+          data: {if (cancelled) 'cancelled': true},
+        )).data!;
+      }
       return (await dio.get<Map<String, dynamic>>(
         '/payments/${Uri.encodeComponent(code)}/status',
       )).data!;

@@ -55,8 +55,9 @@ class VNPayService
             abort_unless($invoice->status === 'UNPAID' && Money::minor($invoice->paid_amount) === 0, 409, 'Hóa đơn đã thanh toán hoặc cần đối soát.');
             $amount = Money::minor($invoice->total_amount);
             abort_unless($amount > 0, 422, 'Số tiền thanh toán phải lớn hơn 0.');
-            $pending = Payment::where('invoice_id', $invoice->id)->where('provider', 'vnpay')->where('status', 'PENDING')->latest('id')->first();
+            $pending = Payment::where('invoice_id', $invoice->id)->whereIn('provider', ['vnpay', 'paypal'])->where('status', 'PENDING')->latest('id')->first();
             if ($pending) {
+                abort_unless($pending->provider === 'vnpay', 409, 'Đơn đang có giao dịch PayPal chờ xác nhận.');
                 $pendingPlatform = $pending->raw_response['platform'] ?? 'web';
                 abort_if($pendingPlatform !== $platform, 409, 'A payment is already pending on another platform. Please complete or verify that payment first.');
                 // An expired browser session is not proof that no money was collected.

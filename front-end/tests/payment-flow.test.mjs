@@ -72,9 +72,10 @@ const descendants = n => [n, ...n.children.flatMap(descendants)]
 const descriptor = parse(readFileSync(new URL('../src/views/VNPayResultView.vue', import.meta.url), 'utf8')).descriptor
 const compiled = compileScript(descriptor, { id: 'payment-test', inlineTemplate: true }).content
 
-function mountResult(status, query = { payment_code: 'VNPTEST', vnp_ResponseCode: '00' }) {
-    const route = vue.reactive({ query })
+function mountResult(status, query = { payment_code: 'VNPTEST', vnp_ResponseCode: '00' }, name = 'vnpay-result') {
+    const route = vue.reactive({ query, name })
     let reads = 0, creates = 0
+    const paypalRequests = []
     const listeners = new Map(), redirects = []
     const previousWindow = globalThis.window
     globalThis.window = { addEventListener: (key, fn) => listeners.set(key, fn), removeEventListener: key => listeners.delete(key), location: { assign: url => redirects.push(url) } }
@@ -84,6 +85,11 @@ function mountResult(status, query = { payment_code: 'VNPTEST', vnp_ResponseCode
         '@/api/payments': {
             paymentStatus: async () => { reads++; return { status, order_id: 1, order_code: 'ORD-TEST', order_status: 'CONFIRMED', amount: 20000, paid_at: null, transaction_id: null, can_retry: ['failed', 'cancelled'].includes(status) } },
             createVNPay: async () => { creates++; return { payment_url: 'https://sandbox.vnpayment.vn/test' } },
+            resolvePayPal: async (...request) => {
+                paypalRequests.push(request)
+                return { status, order_id: 1, amount: 20000, sandbox_amount: '0.80', can_retry: status === 'cancelled' }
+            },
+            createPayPal: async () => { creates++; return { payment_url: 'https://www.sandbox.paypal.com/checkoutnow?token=RETRY' } },
         },
         '@/utils/paymentPolling': { createPaymentPoller },
         '@/components/home/NavbarHome.vue': { __esModule: true, default: { render: () => vue.h('nav') } },
@@ -92,9 +98,25 @@ function mountResult(status, query = { payment_code: 'VNPTEST', vnp_ResponseCode
     const app = renderer.createApp(component)
     app.component('RouterLink', { setup: (_, { slots }) => () => vue.h('a', {}, slots.default?.()) })
     const root = node('root'); app.mount(root)
-    return { root, route, auth, redirects, listeners, reads: () => reads, creates: () => creates,
+    return { root, route, auth, redirects, listeners, paypalRequests, reads: () => reads, creates: () => creates,
         stop: () => { app.unmount(); globalThis.window = previousWindow } }
 }
+
+test('PayPal Sandbox resolves with its own token and shows the USD amount for a cancelled payment', async () => {
+    const code = 'PPL' + 'a'.repeat(32)
+    const page = mountResult('cancelled', { payment_code: code, token: 'SHOPPER-ORDER', cancelled: '1' }, 'paypal-result')
+    try {
+        await flush()
+        assert.deepEqual(page.paypalRequests, [[code, 'SHOPPER-ORDER', true]])
+        assert.equal(page.reads(), 0)
+        assert.match(content(page.root), /PayPal Sandbox/)
+        assert.match(content(page.root), /0\.80 USD/)
+        const retry = descendants(page.root).find(n => n.type === 'button' && content(n).includes('Thanh toán lại'))
+        retry.props.onClick()
+        await flush()
+        assert.deepEqual(page.redirects, ['https://www.sandbox.paypal.com/checkoutnow?token=RETRY'])
+    } finally { page.stop() }
+})
 
 for (const status of ['paid', 'pending', 'failed', 'cancelled', 'expired', 'refunded']) {
     test(`Vue renders backend ${status}, never URL success; repeat mount does not create order/payment`, async () => {
@@ -143,12 +165,13 @@ test('checkout retry after reload preserves the original idempotency key and cho
         pinia, '@/utils/realtime': { beginRead: () => () => true }, './auth': { useAuthStore: () => auth },
         './orders': { useOrderStore: () => ({ resetList() {} }) },
         '@/api/cart': { checkout: async data => { requests.push(data); if (fail) throw new Error('lost response'); return { order_id: 1, order_code: 'ORD-TEST' } } },
+        '@/api/menu': { fetchMenuItemBySlug() {} },
     })
     try {
         pinia.setActivePinia(pinia.createPinia())
         let cart = useCartStore()
         cart.cart = { items: [{ id: 1 }], version: 3 }
-        await cart.checkout({ order_type: 'TAKEAWAY', payment_method: 'PREPAID', recipient_name: 'Test', recipient_phone: '0912345678' })
+        await cart.checkout({ order_type: 'ONLINE', payment_method: 'PREPAID', recipient_name: 'Test', recipient_phone: '0912345678', delivery_address: 'Địa chỉ giao hàng', delivery_latitude: 10.03, delivery_longitude: 105.78 })
         assert.ok(cart.pendingCheckout)
         pinia.setActivePinia(pinia.createPinia()); cart = useCartStore(); cart.restoreCheckout()
         fail = false
@@ -163,15 +186,123 @@ test('checkout retry after reload preserves the original idempotency key and cho
 test('checkout GPS initialization cannot discard an uncertain order after refresh', () => {
     const checkout = parse(readFileSync(new URL('../src/views/CheckoutView.vue', import.meta.url), 'utf8')).descriptor.scriptSetup.content
     const ast = ts.createSourceFile('checkout.ts', checkout, ts.ScriptTarget.Latest, true)
-    const fn = ast.statements.find(n => ts.isFunctionDeclaration(n) && n.name?.text === 'autoLocateOnOnline')
+    const fn = ast.statements.find(n => ts.isFunctionDeclaration(n) && n.name?.text === 'autoLocateDelivery')
     assert.ok(fn)
     const code = ts.transpileModule(fn.getText(ast), { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText
     const pending = { idempotency_key: 'original-key' }
     const cartStore = { pendingCheckout: pending, clearPendingCheckout: () => { throw new Error('must preserve checkout') } }
-    new Function('orderType', 'cartStore', 'location', 'navigator', code + ';autoLocateOnOnline();')(
-        { value: 'ONLINE' }, cartStore, { value: null }, { geolocation: { getCurrentPosition: () => { throw new Error('must resolve pending checkout first') } } },
+    new Function('cartStore', 'location', 'navigator', code + ';autoLocateDelivery();')(
+        cartStore, { value: null }, { geolocation: { getCurrentPosition: () => { throw new Error('must resolve pending checkout first') } } },
     )
     assert.equal(cartStore.pendingCheckout, pending)
+})
+
+test('checkout fills the address from the map and explicit GPS, and uses the customer phone', async () => {
+    const compile = path => compileScript(
+        parse(readFileSync(new URL(path, import.meta.url), 'utf8')).descriptor,
+        { id: path, inlineTemplate: true },
+    ).content
+    const gps = []
+    const oldNavigator = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
+    Object.defineProperty(globalThis, 'navigator', {
+        configurable: true, value: { geolocation: { getCurrentPosition: success => gps.push(success) } },
+    })
+    const handlers = new Map()
+    const map = { setView: () => map, on: (event, handler) => handlers.set(event, handler), panTo() {}, remove() {} }
+    const marker = { addTo: () => marker, on() {}, setLatLng() {} }
+    const tile = { addTo: () => tile, on() {} }
+    const leaflet = { map: () => map, marker: () => marker, tileLayer: () => tile, divIcon() {} }
+    const lookups = []
+    const picker = evaluate(compile('../src/components/DeliveryLocationPicker.vue'), {
+        vue, leaflet: { __esModule: true, default: leaflet }, 'leaflet/dist/leaflet.css': {},
+        '@/utils/geocoding': {
+            reverseGeocode: (latitude, longitude, signal) => new Promise(resolve => lookups.push({ latitude, longitude, signal, resolve })),
+        },
+    }).default
+    const auth = vue.reactive({
+        isAuthenticated: true,
+        user: { name: 'Khách', phone: null },
+        async refreshLiveProfile() { this.user = { ...this.user, phone: '0912345678' } },
+    })
+    const cart = vue.reactive({
+        cart: { version: 1, items: [{ id: 1, quantity: 1, subtotal: 50000, menu_item: { name: 'Mì cay' }, toppings: [] }] },
+        async fetchCart() {},
+    })
+    const stub = { render: () => null }
+    const textModel = { mounted: (el, binding) => { el.value = binding.value }, beforeUpdate: (el, binding) => { el.value = binding.value } }
+    const checkout = evaluate(compile('../src/views/CheckoutView.vue'), {
+        vue: { ...vue, vModelText: textModel, vModelRadio: textModel }, pinia: { storeToRefs: vue.toRefs },
+        'vue-router': { useRoute: () => ({ name: 'checkout', query: {} }), useRouter: () => ({}) },
+        '@/api/client': { __esModule: true, default: { get: async () => ({ data: {} }) } },
+        '@/api/payments': {},
+        '@/stores/cart': { useCartStore: () => cart },
+        '@/stores/auth': { useAuthStore: () => auth },
+        '@/components/DeliveryLocationPicker.vue': { __esModule: true, default: picker },
+        '@/components/home/NavbarHome.vue': { __esModule: true, default: stub },
+        '@/components/home/FooterHome.vue': { __esModule: true, default: stub },
+        '@/components/menu/FoodDetailModal.vue': { __esModule: true, default: stub },
+        '@/components/VoucherInput.vue': { __esModule: true, default: stub },
+        '@/composables/useAppDialog': { useAppDialog: () => ({}) },
+        '@/composables/useRealtimeRefresh': { useRealtimeRefresh() {} },
+        '@/utils/image': { imageUrl: value => value },
+    }).default
+    const app = renderer.createApp(checkout)
+    app.component('RouterLink', stub)
+    const root = node('root')
+    const element = id => descendants(root).find(n => n.props.id === id)
+    function type(id, value) {
+        const input = element(id)
+        input.props['onUpdate:modelValue'](value)
+        input.props.onInput()
+    }
+    function point(lat, lng) { handlers.get('click')({ latlng: { lat, lng } }) }
+
+    try {
+        app.mount(root)
+        await flush()
+        assert.equal(element('recipient-phone').value, '0912345678')
+        type('recipient-phone', '0987654321')
+        auth.user.phone = '0933333333'
+        await flush()
+        assert.equal(element('recipient-phone').value, '0987654321')
+
+        type('delivery-address', 'Địa chỉ giao hàng cũ')
+        const gpsButton = descendants(root).find(n => n.type === 'button' && content(n).includes('Dùng vị trí hiện tại của tôi'))
+        gpsButton.props.onClick()
+        gps[0]({ coords: { latitude: 10.01, longitude: 105.76 } })
+        await flush()
+        lookups[0].resolve({ display: 'Địa chỉ tự định vị' })
+        await flush()
+        assert.equal(element('delivery-address').value, 'Địa chỉ giao hàng cũ')
+        gps[1]({ coords: { latitude: 10.04, longitude: 105.79 } })
+        lookups[1].resolve({ display: 'Địa chỉ GPS mới' })
+        await flush()
+        assert.equal(element('delivery-address').value, 'Địa chỉ GPS mới')
+
+        type('delivery-address', 'Địa chỉ nhập trước')
+        point(10.03, 105.78)
+        lookups[2].resolve({ display: 'Địa chỉ từ bản đồ' })
+        await flush()
+        assert.equal(element('delivery-address').value, 'Địa chỉ từ bản đồ')
+
+        point(10.05, 105.80)
+        point(10.06, 105.81)
+        assert.equal(lookups[3].signal.aborted, true)
+        lookups[4].resolve({ display: 'Địa chỉ điểm cuối' })
+        lookups[3].resolve({ display: 'Địa chỉ trả về trễ' })
+        await flush()
+        assert.equal(element('delivery-address').value, 'Địa chỉ điểm cuối')
+
+        point(10.07, 105.82)
+        type('delivery-address', 'Bổ sung địa chỉ khi chờ')
+        lookups[5].resolve({ display: 'Địa chỉ từ bản đồ' })
+        await flush()
+        assert.equal(element('delivery-address').value, 'Bổ sung địa chỉ khi chờ')
+    } finally {
+        app.unmount()
+        if (oldNavigator) Object.defineProperty(globalThis, 'navigator', oldNavigator)
+        else delete globalThis.navigator
+    }
 })
 
 test('cashier invoice payment uses one modal state and preserves invoice details on refresh', () => {
@@ -190,6 +321,6 @@ test('cashier delivery screen does not expose manager-only refund actions', () =
 
     assert.match(source, /const isManager = computed\(\(\) => staffStore\.hasRole\('MANAGER'\)\)/)
     assert.match(source, /v-if="isManager" class="btn-danger-solid"/)
-    assert.match(source, /v-if="isManager" class="btn-primary"[^>]+@click="confirmRefund\(o\)"/)
+    assert.match(source, /v-if="isManager && o\.payment_method === 'PREPAID' && !o\.payment\?\.is_simulated" class="btn-primary"[^>]+@click="confirmRefund\(o\)"/)
     assert.match(source, /if \(isManager\.value\) await loadNearestShippers\(\)/)
 })

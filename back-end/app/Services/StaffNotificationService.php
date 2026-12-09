@@ -37,6 +37,30 @@ class StaffNotificationService
         );
     }
 
+    public function deliveryIssueReported(Order $order): void
+    {
+        $this->sendRole($order, 'MANAGER', 'DELIVERY_ISSUE_REPORTED',
+            "Đơn {$order->code} giao gặp sự cố: {$order->delivery_issue}. Cần chọn giao tiếp hoặc kết thúc giao thất bại.",
+            '/staff/manager/online-orders', (string) now()->timestamp);
+    }
+
+    public function deliveryIssueResolved(Order $order, bool $retry): void
+    {
+        if (!$order->shipper_id) return;
+        $this->send($order, (int) $order->shipper_id,
+            $retry ? 'DELIVERY_RETRY' : 'DELIVERY_FAILED',
+            $retry ? "Quản lý đã cho phép tiếp tục giao đơn {$order->code}."
+                : "Đơn {$order->code} đã kết thúc giao thất bại. Vui lòng bàn giao lại hàng cho nhà hàng.",
+            '/staff/shipper', (string) now()->timestamp);
+    }
+
+    public function deliveryReturned(Order $order): void
+    {
+        $this->sendRole($order, 'MANAGER', 'DELIVERY_RETURNED',
+            "Shipper đã xác nhận bàn giao hàng của đơn {$order->code} về nhà hàng. Cần đối soát hàng và tiền với shipper.",
+            '/staff/manager/online-orders');
+    }
+
     public function kitchenReady(Order $order): void
     {
         if ($order->order_type !== 'ONLINE' || !$order->shipper_id) return;

@@ -10,6 +10,8 @@ class CheckoutQuote {
   int get maxPoints => (json['max_points'] as num?)?.toInt() ?? 0;
   int get balance => (json['balance'] as num?)?.toInt() ?? 0;
   String? get voucherError => json['voucher_error'] as String?;
+  double? get paypalSandboxAmount =>
+      double.tryParse(json['paypal_sandbox_amount'].toString());
 }
 
 class CheckoutRepository {

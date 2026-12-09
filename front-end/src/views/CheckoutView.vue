@@ -1,14 +1,15 @@
 <script setup lang="ts">
 import { ref, onMounted, onBeforeUnmount, computed, watch } from 'vue'
 import api from '@/api/client'
-import { createVNPay } from '@/api/payments'
+import { createPayPal, createVNPay } from '@/api/payments'
 import DeliveryLocationPicker from '@/components/DeliveryLocationPicker.vue'
-import type { CheckoutPayload } from '@/types/cart'
+import type { CheckoutInput } from '@/types/cart'
 import { useRouter, useRoute } from 'vue-router'
 import { storeToRefs } from 'pinia'
 
 import { useCartStore } from '@/stores/cart'
 import { useAppDialog } from '@/composables/useAppDialog'
+import { useRealtimeRefresh } from '@/composables/useRealtimeRefresh'
 import { useAuthStore } from '@/stores/auth'
 import type { CartItem } from '@/types/cart'
 import { imageUrl } from '@/utils/image'
@@ -34,19 +35,23 @@ const {
     error,
 } = storeToRefs(cartStore)
 
-const orderType = ref<'DINE_IN' | 'TAKEAWAY' | 'ONLINE'>('ONLINE')
 const note = ref('')
 const submitting = ref(false)
 const successMessage = ref<string | null>(null)
 
-/** Các trường cần cho đơn ONLINE và TAKEAWAY */
 const recipientName = ref('')
 const recipientPhone = ref('')
+let phoneEdited = false
 const deliveryAddress = ref('')
 const location = ref<{ latitude: number; longitude: number } | null>(null)
+const waitingForAddress = ref(false)
+let fillAddressFromMap = false
 const points = ref(0)
+type PaymentChoice = 'COD' | 'PREPAID' | 'PAYPAL'
+const paymentMethod = ref<PaymentChoice>('COD')
+const orderPaymentMethod = computed(() => paymentMethod.value === 'COD' ? 'COD' : 'PREPAID')
 const checkoutConfig = ref<{ restaurant_address: string; latitude: number; longitude: number } | null>(null)
-const quote = ref<{ shipping_fee: number; distance_km: number; discount: number; total: number; max_points: number; balance: number; combo_discount?: number; voucher?: VoucherPreview | null; voucher_error?: string | null } | null>(null)
+const quote = ref<{ shipping_fee: number; cod_penalty_fee: number; distance_km: number; discount: number; total: number; max_points: number; balance: number; combo_discount?: number; voucher?: VoucherPreview | null; voucher_error?: string | null; paypal_sandbox_amount?: string } | null>(null)
 const otherDiscount = computed(() => Math.max(0, (quote.value?.discount ?? 0) - (quote.value?.combo_discount ?? 0)))
 const quoteLoading = ref(false)
 const quoteError = ref('')
@@ -65,54 +70,55 @@ const checkoutIds = computed(() => {
 })
 let quoteRevision = 0
 let quoteTimer: ReturnType<typeof setTimeout> | undefined
+const quoteReload = ref(0)
 const money = (value: number) => `${value.toLocaleString('vi-VN')}đ`
-watch([isCheckoutStep, orderType, location, points, () => cart.value?.version, voucherCode, checkoutIds], () => {
+watch([isCheckoutStep, paymentMethod, location, points, () => authStore.user?.cod_penalty_pending,
+    () => cart.value?.version, () => cart.value?.subtotal, () => cart.value?.combo_discount,
+    voucherCode, () => checkoutIds.value.join(','), quoteReload], () => {
     const revision = ++quoteRevision
     clearTimeout(quoteTimer)
     quote.value = null
     quoteError.value = ''
     quoteLoading.value = false
-    if (!isCheckoutStep.value || !cart.value?.items.length || (orderType.value === 'ONLINE' && !location.value)) return
+    if (!isCheckoutStep.value || !cart.value?.items.length || !location.value) return
     quoteLoading.value = true
     quoteTimer = setTimeout(async () => {
         try {
             const { data } = await api.post('/checkout/quote', {
-                order_type: orderType.value, points_redeemed: points.value,
+                order_type: 'ONLINE', points_redeemed: points.value,
+                payment_method: orderPaymentMethod.value,
                 delivery_latitude: location.value?.latitude, delivery_longitude: location.value?.longitude,
                 voucher_code: voucherCode.value,
                 selected_item_ids: checkoutIds.value,
             })
             if (revision === quoteRevision) quote.value = data
         } catch (e) {
-            if (revision === quoteRevision) quoteError.value = (e as { response?: { data?: { message?: string } } }).response?.data?.message ?? 'Không lấy được phí giao hàng. Hãy thử lại.'
+            const data = (e as { response?: { data?: { message?: string; errors?: { cart?: string[] } } } }).response?.data
+            if (revision === quoteRevision) quoteError.value = data?.errors?.cart?.[0] ?? data?.message ?? 'Không lấy được phí giao hàng. Hãy thử lại.'
         } finally { if (revision === quoteRevision) quoteLoading.value = false }
     }, 300)
 }, { immediate: true })
 onBeforeUnmount(() => { quoteRevision++; clearTimeout(quoteTimer) })
 
-/**
- * Backend cart checkout hỗ trợ 2 luồng giao hàng:
- *  - ONLINE: giao tận nơi → cần tên + SĐT + địa chỉ
- *  - TAKEAWAY: khách đến quán lấy → chỉ cần tên + SĐT
- * Đơn DINE_IN (tại bàn) được tạo trực tiếp qua giao diện nhân viên phục vụ.
- *
- * Thanh toán:
- *  - COD (mặc định): shipper thu tiền khi giao
- *  - PREPAID: khách thanh toán online trước
- */
-const ORDER_TYPE_OPTIONS = [
-    { value: 'TAKEAWAY', label: 'Mang đi', desc: 'Đóng gói, khách đến quán nhận' },
-    { value: 'ONLINE', label: 'Giao hàng', desc: 'Shipper giao tận nơi theo địa chỉ' },
-] as const
-
-const PAYMENT_METHOD_OPTIONS: { value: 'COD' | 'PREPAID'; label: string; desc: string }[] = [
-    { value: 'COD',     label: 'Thanh toán khi nhận hàng (COD)',  desc: 'Trả tiền mặt cho shipper khi nhận / đến quán lấy.' },
-    { value: 'PREPAID', label: 'VNPay', desc: 'Thanh toán qua ngân hàng / QR trên VNPay Sandbox.' },
+const PAYMENT_METHOD_OPTIONS: { value: PaymentChoice; label: string; desc: string }[] = [
+    { value: 'COD',     label: 'Thanh toán khi nhận hàng (COD)',  desc: 'Nếu từ chối nhận, COD bị khóa đến khi quản lý mở lại; điểm tương ứng đơn sẽ bị trừ.' },
+    { value: 'PREPAID', label: 'VNPay', desc: 'Thanh toán trước. Nếu từ chối nhận, khoản đã thanh toán không được hoàn lại.' },
+    { value: 'PAYPAL', label: 'PayPal', desc: 'Thanh toán bằng tài khoản PayPal.' },
 ]
 
-const paymentMethod = ref<'COD' | 'PREPAID'>('COD')
+watch(() => authStore.user?.cod_blocked, blocked => {
+    if (blocked) paymentMethod.value = 'PREPAID'
+}, { immediate: true })
 
 const phoneOk = computed(() => /^(0[0-9]{9}|\+84[0-9]{9})$/.test(recipientPhone.value.trim()))
+watch(() => authStore.user?.phone, phone => {
+    if (!phoneEdited) recipientPhone.value = phone?.trim() ?? ''
+}, { immediate: true })
+
+function onPhoneInput() {
+    phoneEdited = true
+}
+
 const addressOk = computed(() => deliveryAddress.value.trim().length >= 10)
 const recipientOk = computed(() => recipientName.value.trim().length > 0)
 const isEmpty = computed(() => !cart.value || cart.value.items.length === 0)
@@ -156,18 +162,9 @@ function goToCheckout() {
 const canCheckout = computed(() => {
     if (isEmpty.value || !checkoutIds.value.length) return false
     if (!quote.value || quoteLoading.value || quote.value.voucher_error) return false
-    if (orderType.value === 'ONLINE') {
-        return recipientOk.value && phoneOk.value && addressOk.value
-    }
-    if (orderType.value === 'TAKEAWAY') {
-        return recipientOk.value && phoneOk.value
-    }
-    return false // DINE_IN
+    if (paymentMethod.value === 'PAYPAL' && !Number(quote.value.paypal_sandbox_amount)) return false
+    return recipientOk.value && phoneOk.value && addressOk.value && !!location.value && !waitingForAddress.value
 })
-
-function showAddressField(): boolean {
-    return orderType.value === 'ONLINE'
-}
 
 onMounted(async () => {
     if (!authStore.isAuthenticated) {
@@ -175,13 +172,15 @@ onMounted(async () => {
         return
     }
     await cartStore.fetchCart(true)
+    try { await authStore.refreshLiveProfile() } catch { /* Checkout vẫn được server kiểm tra COD. */ }
     recipientName.value = authStore.user?.name ?? ''
-    if (!recipientPhone.value) recipientPhone.value = authStore.user?.phone ?? ''
     if (isCheckoutStep.value) await startCheckout()
 })
+useRealtimeRefresh(() => cartStore.fetchCart(true, true),
+    () => authStore.isAuthenticated && !cartStore.isLoading && !cartStore.pendingCheckout, 15000)
 
 async function startCheckout() {
-    autoLocateOnOnline()
+    autoLocateDelivery()
     if (checkoutConfig.value) return
     try { checkoutConfig.value = (await api.get('/checkout/config')).data }
     catch {
@@ -193,43 +192,42 @@ watch(isCheckoutStep, isCheckout => {
     if (isCheckout) void startCheckout()
 })
 
-/** Tự động lấy vị trí hiện tại của khách khi chọn chế độ giao hàng lần đầu. */
-function autoLocateOnOnline(): void {
-    if (orderType.value !== 'ONLINE') return
+/** Tự động lấy vị trí hiện tại của khách khi mở thanh toán. */
+function autoLocateDelivery(): void {
     // Preserve an uncertain checkout and its idempotency key across reloads.
     if (cartStore.pendingCheckout) return
     if (location.value) return
     if (!navigator.geolocation) return
     navigator.geolocation.getCurrentPosition(
         position => {
+            if (!isCheckoutStep.value || location.value || cartStore.pendingCheckout || submitting.value) return
             location.value = { latitude: position.coords.latitude, longitude: position.coords.longitude }
         },
         () => { /* Không có quyền → khách vẫn có thể chọn thủ công hoặc dùng nút GPS */ },
         { enableHighAccuracy: true, timeout: 8000, maximumAge: 60000 },
     )
 }
-watch(orderType, () => { if (isCheckoutStep.value) autoLocateOnOnline() })
 
-/** Khi toạ độ thay đổi (GPS / click / kéo ghim). */
-function onLocationChange(point: { latitude: number; longitude: number; address: string }) {
-    location.value = { latitude: point.latitude, longitude: point.longitude }
-    // Không tự điền khi user đang gõ tay vào ô địa chỉ:
-    // chỉ điền nếu ô trống HOẶC user đang xem địa chỉ từ geocode trước đó (tức là không có gì khác).
+function onLocationChange(point: { latitude: number; longitude: number }, fromUser: boolean) {
+    if (submitting.value || cartStore.pendingCheckout) return
+    if (location.value?.latitude !== point.latitude || location.value?.longitude !== point.longitude) {
+        location.value = point
+    }
+    fillAddressFromMap = fromUser || !deliveryAddress.value.trim()
+    waitingForAddress.value = fromUser
 }
 
-/** Khi geocode xong → tự điền địa chỉ vào ô input, nhưng không ghi đè nếu user đã sửa thủ công. */
-function onResolvedAddress(address: string) {
-    // Auto-fill vào ô địa chỉ; chỉ ghi đè khi:
-    //   1. Ô đang trống, hoặc
-    //   2. Ô hiện tại trùng với địa chỉ geocode trước đó (nghĩa là user chưa sửa).
-    const current = deliveryAddress.value.trim()
-    if (!current || lastGeocodedAddress.value === current) {
-        deliveryAddress.value = address
-        lastGeocodedAddress.value = address
+function onResolvedAddress(address: string | null) {
+    waitingForAddress.value = false
+    if (address && fillAddressFromMap && !submitting.value && !cartStore.pendingCheckout) {
+        deliveryAddress.value = address.slice(0, 500)
     }
 }
-// Theo dõi để biết khi user gõ tay địa chỉ → từ đó không bị geocode ghi đè.
-const lastGeocodedAddress = ref('')
+
+function onAddressInput() {
+    fillAddressFromMap = false
+    waitingForAddress.value = false
+}
 
 function onVoucherApplied(preview: VoucherPreview) {
     if (!isVoucherStep.value) return
@@ -241,12 +239,6 @@ function onVoucherCleared() {
     delete query.voucher
     void router.replace({ name: 'checkout-vouchers', query })
 }
-watch(deliveryAddress, value => {
-    if (value.trim() && value.trim() !== lastGeocodedAddress.value) {
-        // User đang sửa tay — đánh dấu là user-controlled từ bây giờ.
-        lastGeocodedAddress.value = '' // reset → lần geocode kế tiếp sẽ ghi đè (user muốn cập nhật vị trí mới).
-    }
-})
 
 function spicyLabel(level: number): string {
     if (level === 0) return 'Không cay'
@@ -290,16 +282,9 @@ async function handleSubmitOrder() {
     if (!isCheckoutStep.value || submitting.value || cartStore.isLoading || (isEmpty.value && !cartStore.pendingCheckout)) return
     if (!canCheckout.value && !cartStore.pendingCheckout) {
         successMessage.value = null
-        if (orderType.value === 'ONLINE') {
-            if (!recipientOk.value) cartStore.error = 'Vui lòng nhập tên người nhận.'
-            else if (!phoneOk.value) cartStore.error = 'Số điện thoại chưa đúng định dạng (vd: 0912345678).'
-            else if (!addressOk.value) cartStore.error = 'Vui lòng nhập địa chỉ giao hàng chi tiết (ít nhất 10 ký tự).'
-        } else if (orderType.value === 'TAKEAWAY') {
-            if (!recipientOk.value) cartStore.error = 'Vui lòng nhập tên người nhận.'
-            else if (!phoneOk.value) cartStore.error = 'Số điện thoại chưa đúng định dạng (vd: 0912345678).'
-        } else {
-            cartStore.error = 'Đơn Tại bàn hiện được phục vụ tạo trực tiếp tại nhà hàng. Hãy liên hệ quán.'
-        }
+        if (!recipientOk.value) cartStore.error = 'Vui lòng nhập tên người nhận.'
+        else if (!phoneOk.value) cartStore.error = 'Số điện thoại chưa đúng định dạng (vd: 0912345678).'
+        else if (!addressOk.value) cartStore.error = 'Vui lòng nhập địa chỉ giao hàng chi tiết (ít nhất 10 ký tự).'
         return
     }
     const revision = authStore.sessionRevision
@@ -307,37 +292,44 @@ async function handleSubmitOrder() {
     submitting.value = true
     successMessage.value = null
 
-    const payload: Omit<CheckoutPayload, 'idempotency_key' | 'cart_version'> = {
-        order_type: orderType.value as 'TAKEAWAY' | 'ONLINE',
-        payment_method: paymentMethod.value,
+    const payload: CheckoutInput = {
+        order_type: 'ONLINE',
+        quoted_total: quote.value?.total,
+        payment_method: orderPaymentMethod.value,
+        ...(paymentMethod.value === 'PAYPAL' ? { payment_provider: 'paypal' as const } : {}),
         points_redeemed: points.value,
         recipient_name: recipientName.value.trim(),
         recipient_phone: recipientPhone.value.trim(),
         note: note.value.trim() || undefined,
         voucher_code: voucherCode.value,
         selected_item_ids: checkoutIds.value,
-    }
-    if (orderType.value === 'ONLINE') {
-        payload.delivery_address = deliveryAddress.value.trim()
-        payload.delivery_latitude = location.value?.latitude
-        payload.delivery_longitude = location.value?.longitude
+        delivery_address: deliveryAddress.value.trim(),
+        delivery_latitude: location.value?.latitude,
+        delivery_longitude: location.value?.longitude,
     }
 
-    const actualMethod = cartStore.pendingCheckout?.payment_method ?? paymentMethod.value
+    const attemptedPayment = cartStore.pendingCheckout ?? payload
     const result = await cartStore.checkout(payload)
 
     submitting.value = false
     if (!authStore.isCurrentSession(revision, token)) return
+    if (!result && !cartStore.pendingCheckout) quoteReload.value++
 
     if (result) {
-        if (actualMethod === 'PREPAID') {
+        if (attemptedPayment.payment_method === 'PREPAID') {
             submitting.value = true
             try {
-                const payment = await createVNPay(result.order_id)
+                const createPayment = attemptedPayment.payment_provider === 'paypal' ? createPayPal : createVNPay
+                const payment = await createPayment(result.order_id)
                 if (authStore.isCurrentSession(revision, token)) window.location.assign(payment.payment_url)
-            } catch {
+            } catch (error) {
                 if (authStore.isCurrentSession(revision, token)) {
-                    await router.push({ name: 'order-detail', params: { id: result.order_id }, query: { payment_error: '1' } })
+                    const message = (error as { response?: { data?: { message?: unknown } } }).response?.data?.message
+                    await router.push({
+                        name: 'order-detail', params: { id: result.order_id },
+                        query: { payment_error: '1', payment_provider: attemptedPayment.payment_provider },
+                        state: { paymentStartError: typeof message === 'string' ? message : null },
+                    })
                 }
             } finally { submitting.value = false }
             return
@@ -493,11 +485,10 @@ function continueShopping() {
                         </div>
 
                     </div>
-                    <p class="cart-selection-summary" aria-live="polite">Đã chọn {{ selectedIds.length }} món để đặt. Các món không chọn vẫn ở trong giỏ.</p>
                     <footer class="cart-actions">
                         <button type="button" class="btn-continue" @click="continueShopping">Tiếp tục chọn món</button>
                         <button v-if="!cartStore.pendingCheckout" type="button" class="btn btn-primary"
-                            :disabled="cartStore.isLoading || !selectedIds.length" @click="goToCheckout">Đặt {{ selectedIds.length }} món đã chọn</button>
+                            :disabled="cartStore.isLoading || !selectedIds.length" @click="goToCheckout">Đặt món</button>
                     </footer>
                 </section>
 
@@ -512,29 +503,6 @@ function continueShopping() {
                 </section>
                 <section v-else class="cart-summary">
                         <h2 class="summary-title">Nhận hàng và thanh toán</h2>
-
-                        <!-- Loại đơn -->
-                        <div class="form-group">
-                            <label class="form-label">Hình thức nhận hàng</label>
-                            <div class="order-type-grid">
-                                <button
-                                    v-for="opt in ORDER_TYPE_OPTIONS"
-                                    :key="opt.value"
-                                    type="button"
-                                    class="type-btn"
-                                    :class="{ active: orderType === opt.value }"
-                                    :disabled="loadingCheckout || !!cartStore.pendingCheckout"
-                                    :aria-pressed="orderType === opt.value"
-                                    @click="orderType = opt.value"
-                                >
-                                    <span class="type-radio" :class="{ active: orderType === opt.value }" aria-hidden="true"></span>
-                                    <span class="type-content">
-                                        <span class="type-label">{{ opt.label }}</span>
-                                        <span class="type-desc">{{ opt.desc }}</span>
-                                    </span>
-                                </button>
-                            </div>
-                        </div>
 
                         <!-- Ghi chú -->
                         <div class="form-group">
@@ -551,38 +519,37 @@ function continueShopping() {
                             <div class="note-hint">{{ note.length }}/500</div>
                         </div>
 
-                        <!-- Thông tin người nhận (cho cả ONLINE và TAKEAWAY) -->
-                        <div class="form-group recipient-block">
-                            <label class="form-label">
-                                {{ orderType === 'ONLINE' ? 'Thông tin giao hàng' : 'Thông tin người nhận (mang đi)' }}
-                            </label>
-                            <p class="recipient-help">
-                                <template v-if="orderType === 'ONLINE'">
-                                    Vui lòng nhập chính xác để shipper có thể giao đến bạn nhanh nhất.
-                                </template>
-                                <template v-else>
-                                    Món sẽ được đóng gói và bàn giao cho shipper. Khách đến quán nhận món.
-                                </template>
-                            </p>
+                        <fieldset class="form-group recipient-block">
+                            <legend class="form-label">Thông tin giao hàng</legend>
+                            <label class="form-label" for="recipient-name">Họ và tên người nhận</label>
                             <input
+                                id="recipient-name"
                                 v-model="recipientName"
+                                autocomplete="name"
                                 type="text"
                                 class="recipient-input"
                                 placeholder="Họ và tên người nhận"
                                 maxlength="100"
                                 :disabled="loadingCheckout || !!cartStore.pendingCheckout"
                             />
+                            <label class="form-label" for="recipient-phone">Số điện thoại</label>
                             <input
+                                id="recipient-phone"
                                 v-model="recipientPhone"
+                                @input="onPhoneInput"
+                                autocomplete="tel"
                                 type="tel"
                                 class="recipient-input"
                                 placeholder="Số điện thoại (vd: 0912345678)"
                                 maxlength="20"
                                 :disabled="loadingCheckout || !!cartStore.pendingCheckout"
                             />
+                            <label class="form-label" for="delivery-address">Địa chỉ giao hàng</label>
                             <textarea
-                                v-if="showAddressField()"
+                                id="delivery-address"
                                 v-model="deliveryAddress"
+                                @input="onAddressInput"
+                                autocomplete="street-address"
                                 class="recipient-input address"
                                 placeholder="Địa chỉ chi tiết (số nhà, đường, phường/xã, quận/huyện, tỉnh/thành)"
                                 maxlength="500"
@@ -592,24 +559,19 @@ function continueShopping() {
                             <p class="recipient-warn" v-if="recipientName || recipientPhone || deliveryAddress">
                                 <template v-if="!recipientOk">Vui lòng nhập tên người nhận.</template>
                                 <template v-else-if="!phoneOk">Số điện thoại chưa đúng định dạng.</template>
-                                <template v-else-if="orderType === 'ONLINE' && !addressOk">Địa chỉ cần ít nhất 10 ký tự.</template>
+                                <template v-else-if="!addressOk">Địa chỉ cần ít nhất 10 ký tự.</template>
                             </p>
-                        </div>
+                        </fieldset>
 
-                        <!-- Vị trí giao hàng (chỉ khi Giao hàng) -->
-                        <div class="form-group" v-if="orderType === 'ONLINE'">
+                        <div class="form-group">
                             <label class="form-label">Vị trí giao hàng</label>
-                            <p class="recipient-help">
-                                
-                            </p>
                             <DeliveryLocationPicker
                                 :selected="location"
-                                :initial-address="deliveryAddress"
                                 :disabled="submitting || !!cartStore.pendingCheckout"
                                 @change="onLocationChange"
                                 @update:address="onResolvedAddress"
                             />
-                            <p v-if="quote && orderType === 'ONLINE'" class="recipient-help">
+                            <p v-if="quote" class="recipient-help">
                                 Khoảng cách : <strong>{{ quote.distance_km.toFixed(2) }} km</strong> · phí ship {{ money(quote.shipping_fee) }}.
                             </p>
                         </div>
@@ -641,12 +603,15 @@ function continueShopping() {
                             <p v-if="quote" class="recipient-help">Đơn này dùng tối đa {{ quote.max_points }} điểm.</p>
                             <p v-if="quoteError" role="alert" class="recipient-warn">{{ quoteError }}</p>
                             <p v-if="quoteLoading" role="status">Đang tính tổng tiền…</p>
-                            <p v-if="orderType === 'ONLINE' && !location" class="recipient-help">Ghim vị trí để tính phí ship và tiếp tục đặt hàng.</p>
+                            <p v-if="!location" class="recipient-help">Ghim vị trí để tính phí ship và tiếp tục đặt hàng.</p>
                         </div>
                         <div class="form-group payment-method-block">
                             <label class="form-label">Hình thức thanh toán</label>
                             <p class="recipient-help">
                                 <span v-if="paymentMethod === 'COD'">Shipper sẽ thu tiền khi giao hàng. Không cần thanh toán trước.</span>
+                                <span v-else-if="paymentMethod === 'PAYPAL'">
+                                    {{ quote?.paypal_sandbox_amount ? `Số tiền thanh toán trên PayPal: ${quote.paypal_sandbox_amount} USD.` : 'Báo giá sẽ hiển thị số tiền thanh toán bằng USD.' }}
+                                </span>
                                 <span v-else>Bạn sẽ được chuyển đến VNPay để thanh toán trước khi cửa hàng xác nhận đơn.</span>
                             </p>
                             <div class="payment-options">
@@ -661,6 +626,7 @@ function continueShopping() {
                                         name="payment-method"
                                         :value="opt.value"
                                         v-model="paymentMethod"
+                                        :disabled="submitting || !!cartStore.pendingCheckout || (opt.value === 'COD' && authStore.user?.cod_blocked) || (opt.value === 'PAYPAL' && !Number(quote?.paypal_sandbox_amount))"
                                     />
                                     <div class="payment-option-content">
                                         <strong>{{ opt.label }}</strong>
@@ -668,6 +634,7 @@ function continueShopping() {
                                     </div>
                                 </label>
                             </div>
+                            <p v-if="authStore.user?.cod_blocked" class="recipient-warn" role="status">COD đã bị khóa sau lần từ chối nhận hàng. Vui lòng chọn thanh toán trước.</p>
                         </div>
 
                         <section class="order-review" aria-labelledby="order-review-heading">
@@ -701,7 +668,8 @@ function continueShopping() {
                                 </span>
                                 <span class="discount-amount">−{{ money(otherDiscount) }}</span>
                             </div>
-                            <div class="total-row"><span>Phí ship<span v-if="quote && orderType === 'ONLINE'"> ({{ quote.distance_km }} km)</span></span><span>{{ quote ? money(quote.shipping_fee) : 'Chờ vị trí' }}</span></div>
+                            <div class="total-row"><span>Phí ship<span v-if="quote"> ({{ quote.distance_km }} km)</span></span><span>{{ quote ? money(quote.shipping_fee) : 'Chờ vị trí' }}</span></div>
+                            <div v-if="quote?.cod_penalty_fee" class="total-row"><span>Phụ phí do đơn COD trước bị từ chối nhận (chỉ thu một lần)</span><span>{{ money(quote.cod_penalty_fee) }}</span></div>
                             <div class="total-row">
                                 <span>Tổng cộng ({{ selectedQuantity }} món)</span>
                                 <span class="total-amount">{{ quote ? money(quote.total) : '—' }}</span>
@@ -745,7 +713,6 @@ function continueShopping() {
 .combo-hint { margin: 0 8px 12px; color: var(--color-gray-500); font-size: 14px; }
 .combo-remove { margin: 0 8px 12px; }
 .cart-group .cart-item { margin-bottom: 8px; }
-.cart-selection-summary { color: var(--color-text); margin: 16px 0 0; }
 .back-to-cart { display: inline-block; margin-top: 8px; color: var(--color-chili-red); font-weight: 700; }
 .checkout-page a.btn { text-decoration: none; }
 .btn-vouchers { border: 1px solid var(--color-chili-red); color: var(--color-chili-red); min-height: 44px; }
@@ -1069,83 +1036,6 @@ function continueShopping() {
     letter-spacing: 0.5px;
 }
 
-.order-type-grid {
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
-}
-
-.type-btn {
-    display: flex;
-    align-items: flex-start;
-    gap: 16px;
-    padding: 16px;
-    background: var(--color-surface);
-    border: 1px solid var(--color-gray-200);
-    border-radius: var(--radius-xl);
-    cursor: pointer;
-    transition: all 0.2s;
-    text-align: left;
-}
-
-.type-btn:hover { 
-    border-color: var(--color-gray-300);
-    background: var(--color-gray-50);
-}
-
-.type-btn.active {
-    background: rgba(215, 25, 32, 0.05);
-    border-color: var(--color-chili-red);
-}
-
-.type-radio {
-    width: 20px;
-    height: 20px;
-    border-radius: 50%;
-    border: 2px solid var(--color-gray-300);
-    flex-shrink: 0;
-    margin-top: 2px;
-    position: relative;
-    transition: border-color var(--dur-fast) var(--ease-out);
-}
-
-.type-radio::after {
-    content: '';
-    position: absolute;
-    inset: 4px;
-    background: var(--color-surface);
-    border-radius: 50%;
-    transition: background-color var(--dur-fast) var(--ease-out);
-}
-
-.type-radio.active {
-    border-color: var(--color-chili-red);
-}
-
-.type-radio.active::after {
-    background: var(--color-chili-red);
-}
-
-.type-content {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    min-width: 0;
-}
-
-.type-label {
-    font-size: 15px;
-    font-weight: 700;
-    color: var(--color-charcoal-black);
-    margin-bottom: 2px;
-}
-
-.type-desc {
-    font-size: 13px;
-    color: var(--color-gray-500);
-    line-height: 1.5;
-}
-
 .note-input {
     width: 100%;
     padding: 16px;
@@ -1173,7 +1063,14 @@ function continueShopping() {
     margin-top: 8px;
 }
 
-.recipient-block { display: flex; flex-direction: column; gap: var(--space-3); }
+.recipient-block {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    min-width: 0;
+    border: 0;
+    padding: 0;
+}
 .payment-method-block { display: flex; flex-direction: column; gap: var(--space-3); }
 .payment-options { display: flex; flex-direction: column; gap: var(--space-2); }
 .payment-option {

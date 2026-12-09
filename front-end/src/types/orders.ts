@@ -75,6 +75,7 @@ export interface OrderPaymentInfo {
     total: number
     paid: number
     is_simulated: boolean
+    provider?: 'vnpay' | 'paypal' | null
 }
 
 export interface OrderCancellationRequest {
@@ -108,12 +109,14 @@ export interface OrderDetail {
     table_session_id: number | null
     waiter_id: number | null
     items: OrderItemDetail[]
+    combos?: { suggestion_id: number; main_item_id: number; suggested_item_id: number; main_item_name: string; suggested_item_name: string; quantity: number; main_item_slug: string }[]
 
     // Trường online / delivery (từ OnlineOrderService.presentation())
     recipient_name?: string | null
     recipient_phone?: string | null
     delivery_address?: string | null
     shipping_fee?: number
+    cod_penalty_fee?: number
     delivery_cash_flow?: {
         shipper_earning: number
         collect_from_customer: number
@@ -141,6 +144,7 @@ export interface OrderDetail {
     shipper_id?: number | null
     shipper_name?: string | null
     delivery_issue?: string | null
+    delivery_issue_status?: 'OPEN' | 'RESOLVED' | 'FAILED' | null
     /** Phase 4 — đánh giá dịch vụ giao hàng của khách. */
     delivery_rating?: number | null
     delivery_comment?: string | null

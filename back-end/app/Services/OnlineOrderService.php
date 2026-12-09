@@ -2,12 +2,13 @@
 
 namespace App\Services;
 
-use App\Models\{Order, OrderCancellationRequest, User};
+use App\Models\{Order, OrderCancellationRequest, Payment, User};
+use App\Services\Payment\PayPalService;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 
 /**
- * OnlineOrderService — quản lý luồng đơn giao hàng (ONLINE) và mang đi (TAKEAWAY).
+ * OnlineOrderService — quản lý đơn giao hàng và các đơn mang đi đã tạo trước đây.
  *
  * Luồng trạng thái:
  *   PENDING
@@ -30,7 +31,7 @@ use Illuminate\Support\Facades\Log;
  * Thanh toán:
  *   - ONLINE + COD: mặc định, hóa đơn UNPAID → shipper thu tiền → ghi nhận PAID
  *   - ONLINE + PREPAID: khách thanh toán online trước → hóa đơn PAID
- *   - TAKEAWAY: tương tự ONLINE (COD hoặc PREPAID)
+ *   - TAKEAWAY: đơn cũ có thể hoàn tất với phương thức đã chọn
  */
 class OnlineOrderService
 {
@@ -66,6 +67,7 @@ class OnlineOrderService
             'delivery_distance_km' => $order->delivery_distance_km,
             'points_redeemed' => (int) $order->points_redeemed,
             'shipping_fee'    => (float) $order->shipping_fee,
+            'cod_penalty_fee' => (int) ($order->cod_penalty_fee ?? 0),
             'delivery_cash_flow' => $order->order_type === 'ONLINE'
                 ? app(ShipperEarningsService::class)->cashFlowFor($order) : null,
             'payment_method'  => $order->payment_method, // 'COD' | 'PREPAID'
@@ -80,15 +82,14 @@ class OnlineOrderService
             'shipper_arrived_restaurant_at' => $order->shipper_arrived_restaurant_at?->toIso8601String(),
             'shipper_name'    => $order->shipper_id ? User::whereKey($order->shipper_id)->value('name') : null,
             'delivery_issue'  => $order->delivery_issue,
+            'delivery_issue_status' => $order->delivery_issue_status,
+            'delivery_returned_at' => $order->delivery_returned_at,
             'points_awarded'  => (int) ($order->points_awarded ?? 0),
             'delivery_rating' => $order->delivery_rating !== null ? (int) $order->delivery_rating : null,
             'delivery_comment' => $order->delivery_comment,
             'delivery_rated_at' => $order->delivery_rated_at?->toIso8601String(),
             'delivery_photos' => $order->relationLoaded('deliveryPhotos')
-                ? $order->deliveryPhotos->map(fn ($p) => [
-                    'id'  => (int) $p->id,
-                    'url' => $p->url,
-                ])->values()->all()
+                ? $order->deliveryPhotos->map->publicData()->values()->all()
                 : [],
             'payment' => $invoice ? [
                 'invoice_id'   => $invoice->id,
@@ -96,6 +97,8 @@ class OnlineOrderService
                 'status'       => $invoice->status,
                 'total'        => (float) $invoice->total_amount,
                 'paid'         => (float) $invoice->paid_amount,
+                'provider'     => DB::table('payments')->where('invoice_id', $invoice->id)
+                    ->whereIn('provider', ['vnpay', 'paypal'])->latest('id')->value('provider'),
                 'is_simulated' => DB::table('payments')->where('invoice_id', $invoice->id)->where('is_simulated', true)->exists(),
             ] : null,
             'cancellation_request' => $cancellation ? [
@@ -150,6 +153,10 @@ class OnlineOrderService
         DB::table('invoices')->where('id', $invoice->id)->update([
             'paid_amount' => $invoice->total_amount, 'status' => 'PAID', 'paid_at' => now(), 'updated_at' => now(),
         ]);
+        if ($order->cod_penalty_fee > 0 && $order->customer_id) {
+            User::whereKey($order->customer_id)->where('cod_penalty_pending', true)
+                ->update(['cod_penalty_pending' => false]);
+        }
         \App\Events\StaffOrderUpdated::dispatch((int) $order->id, $order->shipper_id ? (int) $order->shipper_id : null);
     }
 
@@ -335,6 +342,7 @@ class OnlineOrderService
         DB::transaction(function () use ($shipper, $id) {
             $order = $this->lockDeliveryForShipper($id, $shipper->id);
             abort_unless($order->status === 'DELIVERING', 409, 'Đơn chưa được bàn giao.');
+            abort_if($order->delivery_issue_status === 'OPEN', 409, 'Sự cố đang chờ quản lý xử lý.');
             abort_if($order->picked_up_at, 409, 'Shipper đã xác nhận lấy hàng rồi.');
             $order->forceFill(['picked_up_at' => now()])->save();
             $cashFlow = $order->order_type === 'ONLINE'
@@ -369,6 +377,7 @@ class OnlineOrderService
         DB::transaction(function () use ($shipper, $id) {
             $order = $this->lockDeliveryForShipper($id, $shipper->id);
             abort_unless($order->status === 'DELIVERING', 409, 'Đơn chưa được bàn giao.');
+            abort_if($order->delivery_issue_status === 'OPEN', 409, 'Sự cố đang chờ quản lý xử lý.');
             abort_if(!$order->picked_up_at, 409, 'Cần xác nhận đã lấy hàng trước.');
             abort_if($order->order_type !== 'ONLINE', 409, 'Bước này chỉ áp dụng cho đơn giao tận nơi.');
             abort_if($order->arrived_at, 409, 'Shipper đã xác nhận đã tới rồi.');
@@ -392,6 +401,7 @@ class OnlineOrderService
             $order = $this->lockDeliveryForShipper($id, $shipper->id);
             abort_unless($order->status === 'DELIVERING', 409, 'Đơn chưa được bàn giao để giao hàng.');
             abort_if($order->delivered_at, 409, 'Shipper đã xác nhận giao xong.');
+            abort_if($order->delivery_issue_status === 'OPEN', 409, 'Sự cố đang chờ quản lý xử lý.');
             abort_if(!$order->picked_up_at, 409, 'Cần xác nhận đã lấy hàng trước.');
             abort_if($order->order_type === 'ONLINE' && !$order->arrived_at,
                 409, 'Cần xác nhận đã tới điểm giao trước.');
@@ -476,7 +486,7 @@ class OnlineOrderService
             $this->event($order, $customer, 'CUSTOMER_RECEIVED', 'Khách xác nhận đã nhận hàng');
 
             // Tích điểm: 1 điểm / 10.000đ, tối thiểu 1. Có áp dụng hệ số nhân theo hạng.
-            $basePoints = self::calculatePoints((float) $order->total_amount);
+            $basePoints = self::calculatePoints((float) $order->total_amount - (int) ($order->cod_penalty_fee ?? 0));
             if ($basePoints > 0) {
                 $customer = User::whereKey($customer->id)->lockForUpdate()->firstOrFail();
 
@@ -532,9 +542,8 @@ class OnlineOrderService
     /**
      * Cho phép customer huỷ đơn ONLINE/TAKEAWAY của chính mình khi:
      *  - status = PENDING (nhà hàng chưa xác nhận)
-     *  - PREPAID + VNPay chưa SUCCESS → tự động REFUND
-     *  - PREPAID + VNPay đang PENDING → chặn, cần chờ IPN xác minh
-     *  - PREPAID + VNPay SUCCESS (tiền thực) → tạo yêu cầu để MANAGER duyệt
+     *  - PREPAID đang chờ xác minh qua cổng thanh toán → chờ kết quả giao dịch
+     *  - PREPAID đã thu qua cổng thanh toán → tạo yêu cầu để quản lý duyệt
      *  - COD → huỷ thẳng
      *
      * Idempotent: nếu đã CANCELLED thì trả về OK.
@@ -574,20 +583,19 @@ class OnlineOrderService
 
             // Nếu PREPAID → kiểm tra payment để xử lý tiền
             if ($order->payment_method === 'PREPAID' && $invoice) {
-                // Có giao dịch VNPay đang chờ → chặn, cần xác minh qua IPN trước
                 abort_if(
                     DB::table('payments')->where('invoice_id', $invoice->id)
-                        ->where('provider', 'vnpay')->where('status', 'PENDING')->exists(),
+                        ->whereIn('provider', ['vnpay', 'paypal'])->where('status', 'PENDING')->exists(),
                     409,
-                    'Giao dịch VNPay đang chờ xác minh. Vui lòng chờ hoặc liên hệ nhà hàng.'
+                    'Giao dịch đang chờ xác minh. Vui lòng chờ hoặc liên hệ nhà hàng.'
                 );
-                $paidVnpay = DB::table('payments')->where('invoice_id', $invoice->id)
-                    ->where('provider', 'vnpay')
+                $paidGateway = DB::table('payments')->where('invoice_id', $invoice->id)
+                    ->whereIn('provider', ['vnpay', 'paypal'])
                     ->where('status', 'SUCCESS')
                     ->where('is_simulated', false)
                     ->exists();
 
-                if ($paidVnpay) {
+                if ($paidGateway) {
                     $request = OrderCancellationRequest::firstOrCreate(
                         ['order_id' => $order->id],
                         [
@@ -675,7 +683,7 @@ class OnlineOrderService
             ]);
             $invoice = $this->invoice($order);
             $needsRefund = $order->payment_method === 'PREPAID' && DB::table('payments')
-                ->where('invoice_id', $invoice->id)->where('provider', 'vnpay')
+                ->where('invoice_id', $invoice->id)->whereIn('provider', ['vnpay', 'paypal'])
                 ->where('status', 'SUCCESS')->where('is_simulated', false)->exists();
             if (!$needsRefund && $order->payment_method === 'PREPAID') {
                 DB::table('payments')->where('invoice_id', $invoice->id)->where('status', 'SUCCESS')
@@ -708,14 +716,16 @@ class OnlineOrderService
             abort_unless($order->status === 'CANCELLED', 409, 'Đơn chưa được hủy.');
 
             $invoice = $this->invoice($order);
-            $payment = DB::table('payments')->where('invoice_id', $invoice->id)
-                ->where('provider', 'vnpay')->where('status', 'SUCCESS')
+            $payment = Payment::where('invoice_id', $invoice->id)
+                ->whereIn('provider', ['vnpay', 'paypal'])->where('status', 'SUCCESS')
                 ->where('is_simulated', false)->lockForUpdate()->first();
-            abort_unless($payment, 409, 'Không tìm thấy giao dịch VNPay đã thanh toán để hoàn tiền.');
+            abort_unless($payment, 409, 'Không tìm thấy giao dịch đã thanh toán để hoàn tiền.');
+            if ($payment->provider === 'paypal') app(PayPalService::class)->refund($payment);
+            $gateway = $payment->provider === 'paypal' ? 'PayPal Sandbox' : 'VNPay Sandbox';
 
             DB::table('payments')->where('id', $payment->id)->update([
                 'status' => 'REFUNDED',
-                'note' => 'VNPay Sandbox: quản lý xác nhận đã hoàn tiền.',
+                'note' => $gateway.' - quản lý xác nhận đã hoàn tiền.',
                 'updated_at' => now(),
             ]);
             DB::table('invoices')->where('id', $invoice->id)->update([
@@ -729,7 +739,7 @@ class OnlineOrderService
                 'refunded_at' => now(),
             ]);
 
-            $this->event($order, $manager, 'REFUND_CONFIRMED', 'Đã xác nhận hoàn tiền VNPay Sandbox.');
+            $this->event($order, $manager, 'REFUND_CONFIRMED', 'Đã xác nhận hoàn tiền '.$gateway.'.');
             app(CustomerOrderNotificationService::class)->refundCompleted($order);
         }, 3);
     }
@@ -743,9 +753,109 @@ class OnlineOrderService
         DB::transaction(function () use ($shipper, $id, $reason) {
             $order = $this->lockDeliveryForShipper($id, $shipper->id);
             abort_unless($order->status === 'DELIVERING', 409, 'Đơn không đang giao.');
-            $order->forceFill(['delivery_issue' => $reason])->save();
+            abort_if($order->delivery_issue_status === 'OPEN', 409, 'Sự cố đã được báo cáo và đang chờ quản lý xử lý.');
+            $order->forceFill(['delivery_issue' => $reason, 'delivery_issue_status' => 'OPEN'])->save();
             $this->event($order, $shipper, 'DELIVERY_ISSUE', $reason);
+            if ($order->customer_id) \App\Events\CustomerOrderUpdated::dispatch((int) $order->customer_id, (int) $order->id);
+            app(StaffNotificationService::class)->deliveryIssueReported($order);
         });
+    }
+
+    public function resolveDeliveryIssue(User $manager, int $id, string $action): void
+    {
+        abort_unless(in_array($action, ['RETRY', 'FAIL'], true), 422, 'Cách xử lý không hợp lệ.');
+        DB::transaction(function () use ($manager, $id, $action) {
+            $order = $this->lockDelivery($id);
+            abort_unless($order->status === 'DELIVERING'
+                && $order->delivery_issue_status === 'OPEN', 409, 'Đơn không có sự cố đang chờ xử lý.');
+            abort_if($order->cancellationRequest()->where('status', OrderCancellationRequest::STATUS_PENDING)->exists(),
+                409, 'Đơn đang có yêu cầu hủy của khách. Cần xử lý yêu cầu đó trước.');
+
+            if ($action === 'RETRY') {
+                $order->forceFill(['delivery_issue_status' => 'RESOLVED'])->save();
+                $this->event($order, $manager, 'DELIVERY_RETRY', 'Quản lý cho phép tiếp tục giao hàng.');
+                if ($order->customer_id) \App\Events\CustomerOrderUpdated::dispatch((int) $order->customer_id, (int) $order->id);
+                app(StaffNotificationService::class)->deliveryIssueResolved($order, true);
+                return;
+            }
+
+            $invoice = $this->invoice($order);
+            abort_if(DB::table('payments')->where('invoice_id', $invoice->id)
+                ->whereIn('provider', ['vnpay', 'paypal'])->where('status', 'PENDING')->exists(), 409,
+                'Giao dịch đang chờ xác minh. Chưa thể kết thúc đơn.');
+            $realPayment = DB::table('payments')->where('invoice_id', $invoice->id)
+                ->where('status', 'SUCCESS')->where('is_simulated', false)->exists();
+            $customerRefused = $order->delivery_issue === 'Khách hàng từ chối nhận đơn.';
+            if (!$realPayment && !$customerRefused) {
+                $paid = DB::table('payments')->where('invoice_id', $invoice->id)
+                    ->where('status', 'SUCCESS')->exists();
+                DB::table('payments')->where('invoice_id', $invoice->id)->where('status', 'SUCCESS')
+                    ->update(['status' => 'REFUNDED', 'updated_at' => now()]);
+                DB::table('invoices')->where('id', $invoice->id)->update([
+                    'status' => $paid ? 'REFUNDED' : 'FAILED', 'paid_amount' => 0, 'updated_at' => now(),
+                ]);
+            } elseif (!$customerRefused) {
+                abort_unless($order->payment_method === 'PREPAID' &&
+                    DB::table('payments')->where('invoice_id', $invoice->id)->whereIn('provider', ['vnpay', 'paypal'])
+                        ->where('status', 'SUCCESS')->where('is_simulated', false)->exists(), 409,
+                    'Đơn có thanh toán thực cần đối soát thủ công trước khi kết thúc.');
+                OrderCancellationRequest::updateOrCreate(['order_id' => $order->id], [
+                    'requested_by' => $manager->id,
+                    'reason' => mb_substr('[Giao thất bại] '.$order->delivery_issue, 0, 500),
+                    'status' => OrderCancellationRequest::STATUS_APPROVED,
+                    'requested_at' => now(),
+                    'approved_by' => $manager->id,
+                    'approved_at' => now(),
+                ]);
+            }
+
+            $reason = '[Giao thất bại] '.$order->delivery_issue;
+            $order->items()->update(['status' => 'CANCELLED', 'cancelled_by' => $manager->id,
+                'cancellation_reason' => $reason]);
+            $order->forceFill([
+                'status' => 'CANCELLED', 'delivery_issue_status' => 'FAILED',
+                'cancelled_by_user_id' => $manager->id, 'cancelled_at' => now(),
+                'cancellation_reason' => $reason,
+            ])->save();
+            if ($customerRefused && $order->payment_method === 'COD') {
+                if ($order->customer_id) {
+                    $customer = User::whereKey($order->customer_id)->lockForUpdate()->firstOrFail();
+                    $points = min((int) $customer->loyalty_points, app(LoyaltyTierService::class)
+                        ->applyPointMultiplier($customer, self::calculatePoints((float) $order->total_amount)));
+                    $customer->forceFill(['cod_blocked' => true, 'cod_penalty_pending' => true,
+                        'loyalty_points' => (int) $customer->loyalty_points - $points])->save();
+                    if ($points > 0) {
+                        DB::table('loyalty_point_ledger')->insert([
+                            'user_id' => $customer->id, 'order_id' => $order->id,
+                            'type' => 'ADJUST', 'points' => -$points,
+                            'balance_after' => (int) $customer->loyalty_points,
+                            'reason' => 'Trừ điểm do từ chối nhận đơn #'.$order->code,
+                            'actor_id' => $manager->id, 'created_at' => now(),
+                        ]);
+                    }
+                }
+            } else {
+                app(DeliveryPricingService::class)->refund($order);
+                app(\App\Services\VoucherService::class)->refund($order);
+            }
+            $this->event($order, $manager, 'DELIVERY_FAILED', $reason);
+            app(CustomerOrderNotificationService::class)->deliveryFailed($order, $realPayment && !$customerRefused, $customerRefused);
+            app(StaffNotificationService::class)->deliveryIssueResolved($order, false);
+        }, 3);
+    }
+
+    public function confirmDeliveryReturn(User $shipper, int $id): void
+    {
+        DB::transaction(function () use ($shipper, $id) {
+            $order = $this->lockDeliveryForShipper($id, $shipper->id);
+            abort_unless($order->status === 'CANCELLED' && $order->delivery_issue_status === 'FAILED',
+                409, 'Đơn chưa được kết thúc giao thất bại.');
+            abort_unless($order->picked_up_at, 409, 'Đơn chưa được shipper lấy hàng nên không cần xác nhận trả hàng.');
+            if ($order->delivery_returned_at) return;
+            $order->forceFill(['delivery_returned_at' => now()])->save();
+            $this->event($order, $shipper, 'DELIVERY_RETURNED', 'Shipper đã bàn giao hàng giao thất bại về nhà hàng.');
+            app(StaffNotificationService::class)->deliveryReturned($order);
+        }, 3);
     }
 
     public function reject(User $actor, int $id, string $reason): void
@@ -760,8 +870,8 @@ class OnlineOrderService
             abort_unless($order->status === 'PENDING', 409, 'Chỉ từ chối đơn chưa xác nhận.');
             $invoice = $this->invoice($order);
             $payments = DB::table('payments')->where('invoice_id', $invoice->id)->where('status', 'SUCCESS')->get();
-            abort_if(DB::table('payments')->where('invoice_id', $invoice->id)->where('provider', 'vnpay')->where('status', 'PENDING')->exists(),
-                409, 'Cần xác minh giao dịch VNPay đang chờ trước khi hủy đơn.');
+            abort_if(DB::table('payments')->where('invoice_id', $invoice->id)->whereIn('provider', ['vnpay', 'paypal'])->where('status', 'PENDING')->exists(),
+                409, 'Cần xác minh giao dịch đang chờ trước khi hủy đơn.');
             abort_if($payments->contains(fn ($p) => !$p->is_simulated), 409,
                 'Đơn có tiền thực cần quy trình hoàn tiền riêng.');
             DB::table('payments')->where('invoice_id', $invoice->id)->where('status', 'SUCCESS')

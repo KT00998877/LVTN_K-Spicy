@@ -2,12 +2,14 @@
 import { ref, computed, onMounted, onBeforeUnmount, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
-import { createVNPay, paymentStatus, type PaymentStatus } from '@/api/payments'
+import { createPayPal, createVNPay, paymentStatus, resolvePayPal, type PaymentStatus } from '@/api/payments'
 import { createPaymentPoller } from '@/utils/paymentPolling'
 import NavbarHome from '@/components/home/NavbarHome.vue'
 import UiButton from '@/components/ui/UiButton.vue'
 
 const route = useRoute()
+const isPayPal = computed(() => route.name === 'paypal-result')
+const provider = computed(() => isPayPal.value ? 'PayPal Sandbox' : 'VNPAY')
 const auth = useAuthStore()
 const result = ref<PaymentStatus | null>(null)
 const error = ref('')
@@ -26,7 +28,9 @@ const title = computed(() => {
 })
 const canPoll = computed(() => !!result.value && ['pending', 'expired'].includes(result.value.status))
 const poller = createPaymentPoller({
-    read: paymentStatus,
+    read: code => isPayPal.value
+        ? resolvePayPal(code, typeof route.query.token === 'string' ? route.query.token : undefined, route.query.cancelled === '1')
+        : paymentStatus(code),
     currentSession: () => {
         const revision = auth.sessionRevision
         const token = auth.token
@@ -62,7 +66,8 @@ function start() {
         }
     }
     const code = route.query.payment_code
-    if (typeof code !== 'string' || !/^VNP[a-zA-Z0-9]+$/.test(code)) { error.value = 'Thiếu hoặc sai mã giao dịch VNPAY. Vui lòng mở lại đơn hàng.'; return }
+    const validCode = isPayPal.value ? /^PPL[0-9a-f]{32}$/ : /^VNP[a-zA-Z0-9]+$/
+    if (typeof code !== 'string' || !validCode.test(code)) { error.value = `Thiếu hoặc sai mã giao dịch ${provider.value}. Vui lòng mở lại đơn hàng.`; return }
     poller.start(code)
 }
 async function retry() {
@@ -72,13 +77,14 @@ async function retry() {
     const code = route.query.payment_code
     redirecting.value = true
     try {
-        const payment = await createVNPay(result.value.order_id)
+        const createPayment = isPayPal.value ? createPayPal : createVNPay
+        const payment = await createPayment(result.value.order_id)
         if (alive && code === route.query.payment_code && auth.isCurrentSession(revision, token)) window.location.assign(payment.payment_url)
     } catch { if (alive) error.value = 'Chưa tạo được giao dịch mới. Hãy xem đơn hàng và kiểm tra lại.' }
     finally { redirecting.value = false }
 }
 function resume() { if (canPoll.value || !result.value) void poller.refresh() }
-watch(() => [route.query.payment_code, route.query.error], start)
+watch(() => [route.name, route.query.payment_code, route.query.error, route.query.token, route.query.cancelled], start)
 watch(() => auth.sessionRevision, () => { poller.stop(); result.value = null; error.value = 'Phiên đăng nhập đã thay đổi. Vui lòng mở lại đơn hàng.' })
 onMounted(() => { start(); window.addEventListener('online', resume); window.addEventListener('pageshow', resume) })
 onBeforeUnmount(() => { alive = false; poller.stop(); window.removeEventListener('online', resume); window.removeEventListener('pageshow', resume) })
@@ -102,7 +108,7 @@ onBeforeUnmount(() => { alive = false; poller.stop(); window.removeEventListener
         >
             <header class="payment-card__header">
                 <span class="payment-card__brand">K-SPICY</span>
-                <span class="payment-card__provider">Thanh toán qua VNPAY</span>
+                <span class="payment-card__provider">Thanh toán qua {{ provider }}</span>
             </header>
 
             <div class="payment-card__content">
@@ -128,7 +134,7 @@ onBeforeUnmount(() => { alive = false; poller.stop(); window.removeEventListener
 
                     <div class="payment-messages">
                         <p v-if="error" class="payment-message payment-message--error" role="alert">{{ error }}</p>
-                        <p v-if="redirecting" class="payment-message" role="status">Đang chuyển sang VNPAY…</p>
+                        <p v-if="redirecting" class="payment-message" role="status">Đang chuyển sang {{ provider }}…</p>
                         <template v-if="result">
                             <p v-if="result.status === 'paid' && !orderDeferred" class="payment-message">Đơn hàng #{{ result.order_code ?? result.order_id }} đã được thanh toán thành công. Nhà hàng đã nhận được đơn hàng của bạn.</p>
                             <p v-if="result.status === 'paid' && result.order_status === 'CONFIRMED'" class="payment-message payment-message--compact">Đơn hàng đang được xử lý.</p>
@@ -148,13 +154,14 @@ onBeforeUnmount(() => { alive = false; poller.stop(); window.removeEventListener
                 <dl>
                     <div><dt>Đơn hàng</dt><dd>#{{ result.order_code ?? result.order_id }}</dd></div>
                     <div><dt>Tổng tiền</dt><dd class="payment-amount">{{ result.amount.toLocaleString('vi-VN') }} VNĐ</dd></div>
+                    <div v-if="result.sandbox_amount"><dt>Số tiền thanh toán</dt><dd>{{ result.sandbox_amount }} USD</dd></div>
                     <div v-if="result.transaction_id"><dt>Mã giao dịch</dt><dd>{{ result.transaction_id }}</dd></div>
                     <div v-if="result.paid_at"><dt>Thời gian</dt><dd>{{ new Date(result.paid_at).toLocaleString('vi-VN') }}</dd></div>
                 </dl>
             </div>
 
             <footer class="payment-actions">
-                <UiButton v-if="result?.can_retry" size="lg" aria-label="Thanh toán lại qua VNPAY" :loading="redirecting" :disabled="busy" @click="retry">Thanh toán lại</UiButton>
+                <UiButton v-if="result?.can_retry" size="lg" :aria-label="`Thanh toán lại qua ${provider}`" :loading="redirecting" :disabled="busy" @click="retry">Thanh toán lại</UiButton>
                 <UiButton v-if="canPoll || (!result && !route.query.error && route.query.payment_code)" size="lg" variant="outline" :aria-label="busy ? 'Đang kiểm tra thanh toán' : 'Kiểm tra lại kết quả'" :loading="busy" :disabled="redirecting" @click="poller.refresh">Kiểm tra lại kết quả</UiButton>
                 <UiButton
                     v-if="result"

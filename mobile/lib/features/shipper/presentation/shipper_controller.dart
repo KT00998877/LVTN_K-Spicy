@@ -18,7 +18,7 @@ import '../domain/shipper_models.dart';
 ///   - auto-refresh định kỳ 30s (mềm, không ép UI reload)
 /// ============================================================
 
-enum ShipperTab { nearby, assigned, delivering, awaiting, completed }
+enum ShipperTab { nearby, assigned, delivering, awaiting, failed, completed }
 
 class ShipperHomeState {
   ShipperHomeState({
@@ -65,6 +65,10 @@ class ShipperHomeState {
 
   List<DeliveryOrder> get completedOrders =>
       orders.where((o) => o.status == OrderStatus.completed).toList();
+
+  List<DeliveryOrder> get failedOrders => orders
+      .where((o) => o.status == OrderStatus.cancelled && o.deliveryIssueStatus == 'FAILED')
+      .toList();
 
   ShipperHomeState copyWith({
     List<DeliveryOrder>? orders,
@@ -241,6 +245,9 @@ class ShipperHomeController extends StateNotifier<ShipperHomeState> {
 
   Future<bool> reportIssue(int orderId, String reason) =>
       _runAction(() => _repo.reportIssue(orderId, reason), orderId);
+
+  Future<bool> confirmReturn(int orderId) =>
+      _runAction(() => _repo.confirmReturn(orderId), orderId);
 }
 
 final shipperHomeControllerProvider =

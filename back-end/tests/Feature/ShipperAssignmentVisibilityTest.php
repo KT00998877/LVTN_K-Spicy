@@ -21,7 +21,7 @@ class ShipperAssignmentVisibilityTest extends TestCase
     public function test_auto_assigned_order_moves_from_nearby_to_assigned_after_acceptance(): void
     {
         $this->seed(DatabaseSeeder::class);
-        $shipper = User::where('email', 'shipper@micay.local')->firstOrFail();
+        $shipper = User::where('email', 'shipper1@kspicy.com')->firstOrFail();
         $order = Order::create([
             'code' => 'TEST-SHIPPER-1', 'order_type' => 'ONLINE', 'status' => 'CONFIRMED',
             'placed_at' => now(), 'delivery_latitude' => 10.03, 'delivery_longitude' => 105.77,
@@ -53,8 +53,8 @@ class ShipperAssignmentVisibilityTest extends TestCase
     public function test_shipper_arrives_at_restaurant_before_manager_handover(): void
     {
         $this->seed(DatabaseSeeder::class);
-        $shipper = User::where('email', 'shipper@micay.local')->firstOrFail();
-        $manager = User::where('email', 'manager@micay.local')->firstOrFail();
+        $shipper = User::where('email', 'shipper1@kspicy.com')->firstOrFail();
+        $manager = User::where('email', 'manager@kspicy.com')->firstOrFail();
         $menu = MenuItem::where('slug', 'mi-cay-bo-nho')->firstOrFail();
         $order = Order::create([
             'code' => 'TEST-SHIPPER-ARRIVAL', 'order_type' => 'ONLINE',

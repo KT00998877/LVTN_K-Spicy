@@ -23,6 +23,7 @@ class Order extends Model
     protected $fillable = [
         'delivery_latitude', 'delivery_longitude', 'delivery_distance_km', 'points_redeemed',
         'recipient_name', 'recipient_phone', 'delivery_address', 'shipping_fee',
+        'cod_penalty_fee',
         'code',
         'customer_id',
         'waiter_id',
@@ -60,6 +61,7 @@ class Order extends Model
             'discount_amount' => 'decimal:2',
             'total_amount'  => 'decimal:2',
             'shipping_fee'  => 'decimal:2',
+            'cod_penalty_fee' => 'integer',
             'placed_at'     => 'datetime',
             'completed_at'  => 'datetime',
             'confirmed_at'  => 'datetime',

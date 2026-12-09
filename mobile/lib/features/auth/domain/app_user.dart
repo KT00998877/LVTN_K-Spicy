@@ -53,6 +53,8 @@ class AppUser {
     this.fullName,
     this.tier,
     this.loyaltyPoints = 0,
+    this.codBlocked = false,
+    this.codPenaltyPending = false,
     this.totalSpent = 0,
     this.tierCode,
     this.isActive = true,
@@ -70,6 +72,8 @@ class AppUser {
   /// Hạng thành viên (object đầy đủ — ưu tiên dùng).
   final UserTierSnapshot? tier;
   final int loyaltyPoints;
+  final bool codBlocked;
+  final bool codPenaltyPending;
   final int totalSpent;
 
   /// Hạng dạng mã ngắn (vd: "GOLD") — fallback khi backend chỉ trả mã.
@@ -114,6 +118,8 @@ class AppUser {
               Map<String, dynamic>.from(json['tier'] as Map))
           : null,
       loyaltyPoints: (json['loyalty_points'] as num?)?.toInt() ?? 0,
+      codBlocked: json['cod_blocked'] == true,
+      codPenaltyPending: json['cod_penalty_pending'] == true,
       totalSpent: (json['total_spent'] as num?)?.toInt() ?? 0,
       tierCode: json['loyalty_tier']?.toString(),
       isActive: json['is_active'] is bool ? json['is_active'] as bool : true,
@@ -131,6 +137,8 @@ class AppUser {
     'avatar_url': avatarUrl,
     'tier': tier?.toJson(),
     'loyalty_points': loyaltyPoints,
+    'cod_blocked': codBlocked,
+    'cod_penalty_pending': codPenaltyPending,
     'total_spent': totalSpent,
     'loyalty_tier': tierCode,
     'is_active': isActive,

@@ -271,7 +271,7 @@ class _CancelOrderDialogState extends ConsumerState<CancelOrderDialog> {
           SizedBox(width: 8),
           Expanded(
             child: Text(
-              'Đơn đã thanh toán VNPay. Tiền sẽ được hoàn lại khi huỷ. '
+              'Đơn đã thanh toán trực tuyến. Tiền sẽ được hoàn lại khi huỷ. '
               'Vui lòng giữ biên lai nếu cần đối soát.',
               style: TextStyle(
                 fontSize: 12,

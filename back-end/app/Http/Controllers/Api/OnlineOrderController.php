@@ -24,7 +24,7 @@ class OnlineOrderController extends Controller
 
     /**
      * GET /api/staff/online-orders
-     * Danh sách đơn giao hàng + mang đi (manager/cashier).
+     * Danh sách đơn giao hàng và các đơn mang đi đã lưu.
      */
     public function index(Request $request)
     {
@@ -113,7 +113,10 @@ class OnlineOrderController extends Controller
             'success' => true,
             'data'    => Order::whereIn('order_type', ['ONLINE', 'TAKEAWAY'])
                 ->where('shipper_id', $request->user()->id)
-                ->whereIn('status', ['CONFIRMED', 'PREPARING', 'READY', 'READY_NOTIFY_SHIPPER', 'DELIVERING', 'DELIVERED', 'COMPLETED'])
+                ->where(function ($query) {
+                    $query->whereIn('status', ['CONFIRMED', 'PREPARING', 'READY', 'READY_NOTIFY_SHIPPER', 'DELIVERING', 'DELIVERED', 'COMPLETED'])
+                        ->orWhere(fn ($failed) => $failed->where('status', 'CANCELLED')->where('delivery_issue_status', 'FAILED'));
+                })
                 ->with(['items.toppings.topping'])
                 ->orderByDesc('id')->limit(100)->get()
                 ->map(fn ($o) => app(StaffOrderService::class)->formatOrderDetail($o)),
@@ -215,6 +218,19 @@ class OnlineOrderController extends Controller
     {
         $data = $request->validate(['reason' => ['required', 'string', 'max:500']]);
         $this->service->deliveryIssue($request->user(), $id, $data['reason']);
+        return $this->detail($id);
+    }
+
+    public function resolveDeliveryIssue(Request $request, int $id)
+    {
+        $data = $request->validate(['action' => ['required', 'in:RETRY,FAIL']]);
+        $this->service->resolveDeliveryIssue($request->user(), $id, $data['action']);
+        return $this->detail($id);
+    }
+
+    public function confirmDeliveryReturn(Request $request, int $id)
+    {
+        $this->service->confirmDeliveryReturn($request->user(), $id);
         return $this->detail($id);
     }
 

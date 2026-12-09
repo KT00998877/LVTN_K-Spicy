@@ -97,6 +97,8 @@ class DeliveryOrder {
     required this.deliveryLongitude,
     required this.note,
     required this.deliveryIssue,
+    required this.deliveryIssueStatus,
+    required this.deliveryReturnedAt,
     required this.payment,
     this.deliveryCashFlow,
   });
@@ -124,6 +126,8 @@ class DeliveryOrder {
 
   final String? note;
   final String? deliveryIssue;
+  final String? deliveryIssueStatus;
+  final DateTime? deliveryReturnedAt;
 
   /// Hóa đơn kèm trạng thái (do service presentation() của OnlineOrderService)
   final DeliveryPayment? payment;
@@ -171,6 +175,8 @@ class DeliveryOrder {
       deliveryLongitude: _asDouble(json['delivery_longitude']),
       note: _asString(json['note']),
       deliveryIssue: _asString(json['delivery_issue']),
+      deliveryIssueStatus: _asString(json['delivery_issue_status']),
+      deliveryReturnedAt: _parseDate(json['delivery_returned_at']),
       payment: payment,
       deliveryCashFlow: json['delivery_cash_flow'] is Map
           ? DeliveryCashFlow.fromJson(Map<String, dynamic>.from(json['delivery_cash_flow'] as Map))

@@ -174,7 +174,7 @@ test('live refresh coalesces push events, waits for an action, and retries faile
     assert.equal(timer, null)
 })
 
-test('API client treats broadcast auth as staff for both request and stale-session checks', () => {
+test('API client uses the correct session for broadcast auth and reviews', () => {
     let request, response
     const client = { interceptors: {
         request: { use(fn) { request = fn } },
@@ -205,4 +205,10 @@ test('API client treats broadcast auth as staff for both request and stale-sessi
     }
     const myReviewsConfig = request({ url: '/reviews/me', method: 'get', headers: {} })
     assert.equal(myReviewsConfig.headers.Authorization, 'Bearer customer-token')
+    const createReviewConfig = request({ url: '/reviews', method: 'post', headers: {} })
+    assert.equal(createReviewConfig.headers.Authorization, 'Bearer customer-token')
+    delete tokens.staff_token
+    assert.doesNotThrow(() => response({ config: createReviewConfig }))
+    const customerOnlyConfig = request({ url: '/reviews', method: 'post', headers: {} })
+    assert.equal(customerOnlyConfig.headers.Authorization, 'Bearer customer-token')
 })

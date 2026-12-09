@@ -1,6 +1,6 @@
 import { beginRead } from '@/utils/realtime'
 /**
- * Store quản lý dữ liệu đơn giao hàng (ONLINE + TAKEAWAY) cho nhân viên.
+ * Store quản lý đơn đặt trực tuyến cho nhân viên.
  *
  * Hai tập người dùng:
  *  - Manager/Cashier: xác nhận, từ chối, bàn giao shipper (READY_NOTIFY_SHIPPER).
@@ -91,6 +91,10 @@ export const useOnlineOrdersStore = defineStore('onlineOrders', {
             return this._guard(id, () => onlineOrders.confirmRefund(id))
         },
 
+        async resolveDeliveryIssue(id: number, action: 'RETRY' | 'FAIL'): Promise<DeliveryOrder | null> {
+            return this._guard(id, () => onlineOrders.resolveDeliveryIssue(id, action))
+        },
+
         async handover(id: number, shipperId: number): Promise<DeliveryOrder | null> {
             return this._guard(id, () => onlineOrders.handover(id, shipperId))
         },
@@ -149,7 +153,7 @@ export const useDeliveriesStore = defineStore('deliveries', {
             try {
                 const list = await deliveries.list()
                 if (!fresh()) return
-                this.list = list
+                if (JSON.stringify(list) !== JSON.stringify(this.list)) this.list = list
             } catch (e: any) {
                 if (quiet) throw e
                 this.error = e?.response?.data?.message ?? 'Không tải được đơn giao hàng của bạn.'
@@ -179,6 +183,10 @@ export const useDeliveriesStore = defineStore('deliveries', {
 
         async reportIssue(id: number, reason: string): Promise<DeliveryOrder | null> {
             return this._guard(id, () => deliveries.reportIssue(id, reason))
+        },
+
+        async confirmReturn(id: number): Promise<DeliveryOrder | null> {
+            return this._guard(id, () => deliveries.confirmReturn(id))
         },
 
         upsert(order: DeliveryOrder) {

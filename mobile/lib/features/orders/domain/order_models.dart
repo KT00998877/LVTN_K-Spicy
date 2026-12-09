@@ -171,6 +171,7 @@ class OrderPayment {
     required this.total,
     required this.paid,
     required this.isSimulated,
+    this.provider,
   });
 
   final int invoiceId;
@@ -179,6 +180,7 @@ class OrderPayment {
   final double total;
   final double paid;
   final bool isSimulated;
+  final String? provider;
 
   factory OrderPayment.fromJson(Map<String, dynamic> json) => OrderPayment(
     invoiceId: (json['invoice_id'] as num).toInt(),
@@ -187,6 +189,7 @@ class OrderPayment {
     total: (json['total'] as num?)?.toDouble() ?? 0,
     paid: (json['paid'] as num?)?.toDouble() ?? 0,
     isSimulated: json['is_simulated'] as bool? ?? false,
+    provider: json['provider'] as String?,
   );
 }
 
@@ -284,6 +287,36 @@ class OrderSummary {
   }
 }
 
+class OrderCombo {
+  const OrderCombo({
+    required this.suggestionId,
+    required this.mainItemId,
+    required this.suggestedItemId,
+    required this.mainItemName,
+    required this.suggestedItemName,
+    required this.mainItemSlug,
+    required this.quantity,
+  });
+
+  final int suggestionId;
+  final int mainItemId;
+  final int suggestedItemId;
+  final String mainItemName;
+  final String suggestedItemName;
+  final String mainItemSlug;
+  final int quantity;
+
+  factory OrderCombo.fromJson(Map<String, dynamic> json) => OrderCombo(
+    suggestionId: (json['suggestion_id'] as num).toInt(),
+    mainItemId: (json['main_item_id'] as num).toInt(),
+    suggestedItemId: (json['suggested_item_id'] as num).toInt(),
+    mainItemName: (json['main_item_name'] ?? '').toString(),
+    suggestedItemName: (json['suggested_item_name'] ?? '').toString(),
+    mainItemSlug: (json['main_item_slug'] ?? '').toString(),
+    quantity: (json['quantity'] as num?)?.toInt() ?? 1,
+  );
+}
+
 /// Đầy đủ cho Order Detail
 class OrderDetail {
   OrderDetail({
@@ -295,6 +328,7 @@ class OrderDetail {
     required this.discount,
     required this.totalAmount,
     required this.items,
+    this.combos = const [],
     this.note,
     this.placedAt,
     this.completedAt,
@@ -302,6 +336,7 @@ class OrderDetail {
     this.recipientPhone,
     this.deliveryAddress,
     this.shippingFee,
+    this.codPenaltyFee,
     this.paymentMethod,
     this.pointsRedeemed,
     this.confirmedAt,
@@ -312,6 +347,8 @@ class OrderDetail {
     this.pointsAwarded,
     this.cancelledAt,
     this.cancellationReason,
+    this.deliveryIssue,
+    this.deliveryIssueStatus,
     this.shipperName,
     this.deliveryRating,
     this.deliveryComment,
@@ -329,6 +366,7 @@ class OrderDetail {
   final double discount;
   final double totalAmount;
   final List<OrderItem> items;
+  final List<OrderCombo> combos;
   final String? note;
   final DateTime? placedAt;
   final DateTime? completedAt;
@@ -336,6 +374,7 @@ class OrderDetail {
   final String? recipientPhone;
   final String? deliveryAddress;
   final double? shippingFee;
+  final double? codPenaltyFee;
   final String? paymentMethod;
   final int? pointsRedeemed;
   final DateTime? confirmedAt;
@@ -345,6 +384,8 @@ class OrderDetail {
   final DateTime? customerReceivedAt;
   final DateTime? cancelledAt;
   final String? cancellationReason;
+  final String? deliveryIssue;
+  final String? deliveryIssueStatus;
   final int? pointsAwarded;
   final String? shipperName;
   final int? deliveryRating;
@@ -371,6 +412,7 @@ class OrderDetail {
   /// Đơn đang giao → mở màn theo dõi shipper được
   bool get canTrackShipper =>
       isOnline &&
+      deliveryIssueStatus != 'FAILED' &&
       (status == OrderStatus.delivering ||
           status == OrderStatus.readyNotifyShipper ||
           status == OrderStatus.delivered);
@@ -401,6 +443,10 @@ class OrderDetail {
             ?.map((i) => OrderItem.fromJson((i as Map).cast<String, dynamic>()))
             .toList() ??
         const [],
+    combos: (json['combos'] as List?)
+            ?.map((c) => OrderCombo.fromJson((c as Map).cast<String, dynamic>()))
+            .toList() ??
+        const [],
     note: json['note']?.toString(),
     placedAt: _parseDate(json['placed_at']?.toString()),
     completedAt: _parseDate(json['completed_at']?.toString()),
@@ -408,6 +454,7 @@ class OrderDetail {
     recipientPhone: json['recipient_phone']?.toString(),
     deliveryAddress: json['delivery_address']?.toString(),
     shippingFee: (json['shipping_fee'] as num?)?.toDouble(),
+    codPenaltyFee: (json['cod_penalty_fee'] as num?)?.toDouble(),
     paymentMethod: json['payment_method']?.toString(),
     pointsRedeemed: (json['points_redeemed'] as num?)?.toInt(),
     confirmedAt: _parseDate(json['confirmed_at']?.toString()),
@@ -418,6 +465,8 @@ class OrderDetail {
     pointsAwarded: (json['points_awarded'] as num?)?.toInt(),
     cancelledAt: _parseDate(json['cancelled_at']?.toString()),
     cancellationReason: json['cancellation_reason']?.toString(),
+    deliveryIssue: json['delivery_issue']?.toString(),
+    deliveryIssueStatus: json['delivery_issue_status']?.toString(),
     shipperName: json['shipper_name']?.toString(),
     deliveryRating: (json['delivery_rating'] as num?)?.toInt(),
     deliveryComment: json['delivery_comment']?.toString(),

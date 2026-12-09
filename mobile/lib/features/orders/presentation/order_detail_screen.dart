@@ -98,6 +98,37 @@ class OrderDetailScreen extends ConsumerWidget {
           // ── Hero ───────────────────────────────────────
           _Hero(order: order),
 
+          if (order.deliveryIssueStatus == 'OPEN' || order.deliveryIssueStatus == 'FAILED') ...[
+            const SizedBox(height: AppSpacing.md),
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(AppSpacing.md),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      order.deliveryIssueStatus == 'OPEN'
+                          ? 'Đơn đang được hỗ trợ giao hàng'
+                          : 'Giao hàng không thành công',
+                      style: TextStyle(fontWeight: FontWeight.w800, color: Theme.of(context).colorScheme.onSurface),
+                    ),
+                    const SizedBox(height: AppSpacing.xs),
+                    Text(
+                      order.deliveryIssueStatus == 'OPEN'
+                          ? 'Shipper đã báo sự cố: ${order.deliveryIssue ?? ''}. Nhà hàng đang xác minh và sẽ cập nhật cách xử lý.'
+                          : order.deliveryIssue == 'Khách hàng từ chối nhận đơn.'
+                              ? order.paymentMethod == 'COD'
+                                  ? 'Đơn đã kết thúc vì khách từ chối nhận. COD bị khóa đến khi quản lý mở lại; điểm tương ứng đơn đã được trừ nếu còn số dư. Đơn đặt tiếp theo có phụ phí 20.000đ.'
+                                  : 'Đơn đã kết thúc vì khách từ chối nhận. Khoản thanh toán online không được hoàn lại; tài khoản không bị phạt thêm.'
+                              : 'Đơn đã được kết thúc vì: ${order.deliveryIssue ?? ''}. Vui lòng liên hệ nhà hàng nếu bạn cần hỗ trợ hoàn tiền.',
+                      style: TextStyle(color: Theme.of(context).colorScheme.onSurface),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+
           // ── Action buttons ────────────────────────────
           if (order.canPay ||
               order.canConfirmReceipt ||
@@ -109,6 +140,11 @@ class OrderDetailScreen extends ConsumerWidget {
           ],
 
           const SizedBox(height: AppSpacing.md),
+
+          if (order.status == OrderStatus.completed) ...[
+            _FeedbackPanel(order: order),
+            const SizedBox(height: AppSpacing.md),
+          ],
 
           // ── Cancelled banner ──────────────────────────
           if (order.status == OrderStatus.cancelled) ...[
@@ -124,14 +160,15 @@ class OrderDetailScreen extends ConsumerWidget {
           const SizedBox(height: AppSpacing.md),
 
           // ── Items ─────────────────────────────────────
-          _SectionTitle(
+          if (order.status != OrderStatus.completed) _SectionTitle(
             icon: Icons.restaurant_menu_rounded,
             text: 'Món đã đặt (${order.items.length})',
           ),
-          const SizedBox(height: AppSpacing.xs),
-          _ItemsCard(order: order),
-
-          const SizedBox(height: AppSpacing.md),
+          if (order.status != OrderStatus.completed) ...[
+            const SizedBox(height: AppSpacing.xs),
+            _ItemsCard(order: order),
+            const SizedBox(height: AppSpacing.md),
+          ],
 
           // ── Payment summary ───────────────────────────
           _SectionTitle(icon: Icons.receipt_long_rounded, text: 'Thanh toán'),
@@ -149,11 +186,6 @@ class OrderDetailScreen extends ConsumerWidget {
             _DeliveryCard(order: order),
           ],
 
-          if (order.canRateDelivery) ...[
-            const SizedBox(height: AppSpacing.md),
-            DeliveryRatingSection(order: order),
-          ],
-
           const SizedBox(height: AppSpacing.md),
 
           // ── Order meta ────────────────────────────────
@@ -162,6 +194,87 @@ class OrderDetailScreen extends ConsumerWidget {
           _MetaCard(order: order),
 
           const SizedBox(height: AppSpacing.lg),
+        ],
+      ),
+    );
+  }
+}
+
+class _FeedbackPanel extends StatelessWidget {
+  const _FeedbackPanel({required this.order});
+  final OrderDetail order;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: BoxDecoration(
+        color: AppTheme.surface(context),
+        borderRadius: BorderRadius.circular(AppRadius.lg),
+        border: Border.all(color: AppTheme.border(context)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(AppSpacing.md),
+            decoration: const BoxDecoration(
+              color: Color(0xFF84212B),
+              borderRadius: BorderRadius.vertical(top: Radius.circular(AppRadius.lg)),
+            ),
+            child: const Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('ĐƠN HÀNG ĐÃ HOÀN THÀNH', style: TextStyle(color: Color(0xFFFFD9CF), fontSize: 11, fontWeight: FontWeight.w800)),
+                SizedBox(height: 6),
+                Text('Bữa ăn của bạn thế nào?', style: TextStyle(color: Colors.white, fontSize: 21, fontWeight: FontWeight.w800)),
+                SizedBox(height: 4),
+                Text('Đánh giá món ăn và trải nghiệm giao hàng để K-SPICY phục vụ bạn tốt hơn.', style: TextStyle(color: Color(0xFFFFE7DF), height: 1.4)),
+              ],
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.all(AppSpacing.md),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('Món ăn & combo', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
+                const SizedBox(height: 4),
+                Text('Chọn món bạn muốn nhận xét.', style: TextStyle(color: AppTheme.mutedText(context))),
+                const SizedBox(height: AppSpacing.sm),
+                _ItemsCard(order: order),
+                for (final combo in order.combos) ...[
+                  const SizedBox(height: AppSpacing.sm),
+                  Container(
+                    padding: const EdgeInsets.all(AppSpacing.sm),
+                    decoration: BoxDecoration(
+                      border: Border.all(color: AppTheme.border(context)),
+                      borderRadius: BorderRadius.circular(AppRadius.md),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('${combo.mainItemName} + ${combo.suggestedItemName}', style: const TextStyle(fontWeight: FontWeight.w700)),
+                        const SizedBox(height: 4),
+                        Text('Combo × ${combo.quantity}', style: TextStyle(color: AppTheme.mutedText(context))),
+                        TextButton.icon(
+                          onPressed: () => context.push('/menu/${Uri.encodeComponent(combo.mainItemSlug)}?combo=${combo.suggestionId}&review=1'),
+                          icon: const Icon(Icons.rate_review_outlined),
+                          label: const Text('Đánh giá combo'),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+                if (order.canRateDelivery) ...[
+                  const SizedBox(height: AppSpacing.md),
+                  const Text('Dịch vụ giao hàng', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
+                  const SizedBox(height: AppSpacing.sm),
+                  DeliveryRatingSection(order: order),
+                ],
+              ],
+            ),
+          ),
         ],
       ),
     );
@@ -288,13 +401,17 @@ class _ActionBarState extends ConsumerState<_ActionBar> {
     }
 
     if (order.canPay) {
+      final provider = order.payment?.provider;
       buttons.add(
         _primaryAction(
           icon: Icons.payment_rounded,
-          label: 'Thanh toán VNPay',
+          label: 'Thanh toán đơn hàng',
           color: AppColors.spicyRed,
           enabled: !busy && !reordering,
-          onPressed: () => context.push('/orders/${order.id}/payment'),
+          onPressed: () => context.push(Uri(
+            path: '/orders/${order.id}/payment',
+            queryParameters: provider == null ? null : {'provider': provider},
+          ).toString()),
         ),
       );
     }
@@ -503,6 +620,8 @@ class _ActionBarState extends ConsumerState<_ActionBar> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             const Text('Cảm ơn bạn đã xác nhận đơn hàng.'),
+            const SizedBox(height: 8),
+            const Text('Bạn có thể đánh giá món ăn và dịch vụ giao hàng ngay trong chi tiết đơn.'),
             if (result.pointsAwarded > 0) ...[
               const SizedBox(height: 12),
               Container(
@@ -534,7 +653,7 @@ class _ActionBarState extends ConsumerState<_ActionBar> {
         actions: [
           ElevatedButton(
             onPressed: () => Navigator.pop(context),
-            child: const Text('Đóng'),
+            child: const Text('Xem đánh giá'),
           ),
         ],
       ),
@@ -738,7 +857,10 @@ class _ItemsCard extends StatelessWidget {
           for (int i = 0; i < order.items.length; i++) ...[
             _ItemRow(
               item: order.items[i],
-              canReview: order.status == OrderStatus.completed,
+              canReview: order.status == OrderStatus.completed &&
+                  !order.combos.any((combo) =>
+                      combo.mainItemId == order.items[i].menuItemId ||
+                      combo.suggestedItemId == order.items[i].menuItemId),
             ),
             if (i < order.items.length - 1)
               const Divider(height: 1, indent: 16, endIndent: 16),
@@ -808,7 +930,7 @@ class _ItemRow extends StatelessWidget {
                 if (item.toppings.isNotEmpty) ...[
                   const SizedBox(height: 4),
                   Text(
-                    '+ ${item.toppings.map((t) => t.name).join(', ')}',
+                    item.toppings.map((t) => '${t.name} +${MoneyVnd.format(t.subtotal)}').join(' · '),
                     style: TextStyle(
                       fontSize: 12,
                       color: AppTheme.mutedText(context),
@@ -847,13 +969,22 @@ class _ItemRow extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 8),
-          Text(
-            MoneyVnd.format(item.subtotal),
-            style: const TextStyle(
-              color: AppColors.spicyRed,
-              fontWeight: FontWeight.w800,
-              fontSize: 14,
-            ),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              if (item.quantity > 1 || item.toppings.isNotEmpty)
+                Text('${item.quantity} × ${MoneyVnd.format(item.unitPrice)}',
+                    style: Theme.of(context).textTheme.bodySmall),
+              Text(
+                MoneyVnd.format(item.subtotal),
+                semanticsLabel: 'Thành tiền ${MoneyVnd.format(item.subtotal)}',
+                style: const TextStyle(
+                  color: AppColors.spicyRed,
+                  fontWeight: FontWeight.w800,
+                  fontSize: 14,
+                ),
+              ),
+            ],
           ),
         ],
       ),
@@ -889,6 +1020,10 @@ class _PaymentSummary extends StatelessWidget {
           if (order.shippingFee != null && order.shippingFee! > 0) ...[
             const SizedBox(height: 6),
             _Row(label: 'Phí giao', value: MoneyVnd.format(order.shippingFee!)),
+          ],
+          if (order.codPenaltyFee != null && order.codPenaltyFee! > 0) ...[
+            const SizedBox(height: 6),
+            _Row(label: 'Phụ phí do đơn COD trước bị từ chối nhận', value: MoneyVnd.format(order.codPenaltyFee!)),
           ],
           if ((order.pointsRedeemed ?? 0) > 0) ...[
             const SizedBox(height: 6),

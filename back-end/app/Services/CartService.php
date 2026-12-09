@@ -53,7 +53,10 @@ class CartService
             'items.toppingRelations.topping',
         ]);
 
-        $items = $cart->items->map(function (CartItem $ci) {
+        $at = now();
+        $sales = app(FlashSaleService::class);
+        $availability = app(CartStockService::class);
+        $items = $cart->items->map(function (CartItem $ci) use ($at, $sales, $availability) {
             $menuItem = $ci->menuItem;
             $toppingRelations = $ci->toppingRelations;
             $toppingPrice = 0;
@@ -70,14 +73,17 @@ class CartService
                 ];
             }
 
-            $unitPrice    = app(FlashSaleService::class)->priceFor($menuItem);
+            $available = $menuItem->is_active && $menuItem->category?->is_active
+                && $availability->status($menuItem)['is_available'];
+            $sale = $available ? $sales->activeFor($menuItem, $at) : null;
+            $unitPrice = $sale['price'] ?? (int) round((float) $menuItem->price);
             $perItemPrice = $unitPrice + $toppingPrice;
             $subtotal     = $perItemPrice * (int) $ci->quantity;
 
             return [
                 'id'           => (int) $ci->id,
                 'menu_item_id' => (int) $ci->menu_item_id,
-                'menu_item'    => $this->formatMenuItem($menuItem),
+                'menu_item'    => $this->formatMenuItem($menuItem, $unitPrice, $sale, $available),
                 'quantity'     => (int) $ci->quantity,
                 'spicy_level'  => (int) $ci->spicy_level,
                 'note'         => $ci->note,
@@ -94,7 +100,7 @@ class CartService
         $subtotal      = array_sum(array_column($items, 'subtotal'));
 
         // Tiết kiệm combo (Phase 3) — quản lý cấu hình gợi ý món + đồ uống.
-        $combo = app(MenuSuggestionService::class)->comboDiscountForCart($this->cartQuantities($cart));
+        $combo = app(MenuSuggestionService::class)->comboDiscountForCart($this->cartQuantities($cart), $at);
 
         return [
             'id'                => (int) $cart->id,
@@ -112,19 +118,21 @@ class CartService
     }
 
     /**
-     * Thêm 1 món vào cart (nếu món đã tồn tại → merge).
+     * Thêm một dòng món và kiểm tồn theo tổng số lượng trong giỏ.
      */
     public function addItem(User $user, array $data): CartItem
     {
         $menuItem = MenuItem::findOrFail($data['menu_item_id']);
         if (!$menuItem->is_active || !$menuItem->is_available || !$menuItem->category?->is_active) {
             throw ValidationException::withMessages([
-                'menu_item_id' => 'Món này hiện không khả dụng.',
+                'menu_item_id' => 'Món này đã hết.',
             ]);
         }
 
         return DB::transaction(function () use ($user, $data, $menuItem) {
             $cart = $this->lockCart($user);
+            $stock = app(CartStockService::class);
+            $previous = $stock->cartDemand($this->stockItems($cart));
 
             // Xác định topping ids + kiểm tra tồn tại
             $toppingIds = $data['topping_ids'] ?? [];
@@ -159,6 +167,7 @@ class CartService
                 ]);
             }
 
+            $stock->assertAvailable($stock->cartDemand($this->stockItems($cart)), $previous);
             $cart->increment('version');
             return $cartItem;
         });
@@ -181,6 +190,9 @@ class CartService
                 ]);
             }
             $this->assertNotComboItem($cart, $cartItem);
+            $checkStock = isset($data['quantity']) || isset($data['spicy_level']) || isset($data['topping_ids']);
+            $stock = app(CartStockService::class);
+            $previous = $checkStock ? $stock->cartDemand($this->stockItems($cart)) : [];
             if (isset($data['quantity'])) {
                 $cartItem->quantity = max(1, min(99, (int) $data['quantity']));
             }
@@ -216,6 +228,9 @@ class CartService
                 }
             }
 
+            if ($checkStock) {
+                $stock->assertAvailable($stock->cartDemand($this->stockItems($cart)), $previous);
+            }
             $cart->increment('version');
             return $cartItem;
         });
@@ -290,7 +305,7 @@ class CartService
      */
     public function getAvailableToppings(): array
     {
-        $availability = app(MenuAvailabilityService::class);
+        $availability = app(CartStockService::class);
         return MenuItem::query()
             ->whereHas('category', function ($q) {
                 $q->where('slug', 'topping-them')
@@ -299,7 +314,7 @@ class CartService
             ->where('is_active', true)
             ->where('is_available', true)
             ->orderBy('name')
-            ->get(['id', 'name', 'price', 'is_available', 'auto_availability_enabled'])
+            ->get(['id', 'slug', 'name', 'price', 'is_available'])
             ->filter(fn (MenuItem $m) => $availability->status($m)['is_available'])
             ->map(fn (MenuItem $m) => [
                 'id'              => (int) $m->id,
@@ -327,6 +342,15 @@ class CartService
                     'Mã yêu cầu đã được sử dụng với nội dung khác.');
                 return Order::where('customer_id', $user->id)->findOrFail($previous->order_id);
             }
+            if ($orderType !== 'ONLINE') {
+                throw ValidationException::withMessages(['order_type' => 'Đặt món trực tuyến hiện chỉ hỗ trợ giao tận nơi.']);
+            }
+            abort_if($paymentMethod === 'COD' && User::whereKey($user->id)->value('cod_blocked'), 422,
+                'Tài khoản của bạn không thể thanh toán khi nhận hàng. Vui lòng chọn thanh toán trước.');
+            abort_if(User::whereKey($user->id)->value('cod_penalty_pending')
+                && Order::where('customer_id', $user->id)->where('cod_penalty_fee', '>', 0)
+                    ->where('status', '!=', 'CANCELLED')->exists(), 409,
+                'Bạn có đơn đang chờ thanh toán kèm phụ phí 20.000đ do lần từ chối nhận COD trước. Vui lòng hoàn tất hoặc hủy đơn đó trước khi đặt đơn mới.');
             abort_unless((int) $cart->version === $version, 409,
                 'Giỏ hàng đã thay đổi. Vui lòng kiểm tra lại trước khi đặt.');
             $cart->load([
@@ -358,15 +382,8 @@ class CartService
                 }
             }
 
-            $requested = [];
-            foreach ($cart->items as $ci) {
-                $requested[$ci->menu_item_id] = ($requested[$ci->menu_item_id] ?? 0) + (int) $ci->quantity;
-                foreach ($ci->toppingRelations as $tr) {
-                    $id = (int) $tr->topping_menu_item_id;
-                    $requested[$id] = ($requested[$id] ?? 0) + (int) $ci->quantity * (int) $tr->quantity;
-                }
-            }
-            app(MenuAvailabilityService::class)->assertCanOrder($requested);
+            $stock = app(CartStockService::class);
+            $stock->assertAvailable($stock->cartDemand($cart->items), lock: true);
 
             $order = Order::create([
                 'code'           => $this->generateOrderCode(),
@@ -374,7 +391,7 @@ class CartService
                 'recipient_name'  => $delivery['recipient_name'] ?? null,
                 'recipient_phone' => $delivery['recipient_phone'] ?? null,
                 'delivery_address'=> $delivery['delivery_address'] ?? null,
-                'order_type'     => $orderType,
+                'order_type'     => 'ONLINE',
                 'payment_method' => $paymentMethod,
                 'note'           => $note,
                 'status'         => 'PENDING',
@@ -385,10 +402,11 @@ class CartService
             ]);
 
             $subtotal = 0;
+            $pricingAt = now();
 
             foreach ($cart->items as $ci) {
                 $menuItem = $ci->menuItem;
-                $unitPrice    = Money::minor(app(FlashSaleService::class)->priceFor($menuItem));
+                $unitPrice    = Money::minor(app(FlashSaleService::class)->priceFor($menuItem, $pricingAt));
                 $toppingPrice = 0;
                 $toppingData  = [];
 
@@ -433,6 +451,8 @@ class CartService
 
             $order->subtotal     = Money::decimal($subtotal);
             $customer = User::whereKey($user->id)->lockForUpdate()->firstOrFail();
+            $codPenaltyFee = $customer->cod_penalty_pending
+                ? (int) config('checkout.cod_refusal_penalty') : 0;
             $points = (int) ($delivery['points_redeemed'] ?? 0);
 
             // Preview voucher trước (chỉ validate + tính số tiền giảm, không ghi DB).
@@ -448,25 +468,28 @@ class CartService
 
             // Preview promotion tự động (Phase 2). CartContext nhận items + subtotal(VND)
             // từ cart đã lock. Apply thật sau khi có order.id.
-            $promotionContext = $this->buildCartContext($cart, $orderType, $subtotal);
+            $promotionContext = $this->buildCartContext($cart, $subtotal, $pricingAt);
             $promotionDiscountVnd = app(PromotionService::class)->preview($promotionContext)->totalDiscountVnd;
 
             // Tiết kiệm combo (Phase 3): món chính + món gợi ý do quản lý cấu hình.
             $comboResult = app(MenuSuggestionService::class)
-                ->comboDiscountForCart($this->cartQuantities($cart));
+                ->comboDiscountForCart($this->cartQuantities($cart), $pricingAt);
             $comboDiscountVnd = $comboResult['discount_vnd'];
 
-            $pricing = app(DeliveryPricingService::class)->quote($orderType,
+            $pricing = app(DeliveryPricingService::class)->quote(
                 isset($delivery['delivery_latitude']) ? (float) $delivery['delivery_latitude'] : null,
                 isset($delivery['delivery_longitude']) ? (float) $delivery['delivery_longitude'] : null,
                 $subtotal, $points, (int) $customer->loyalty_points,
-                $voucherDiscountVnd, $promotionDiscountVnd, $comboDiscountVnd);
+                $voucherDiscountVnd, $promotionDiscountVnd, $comboDiscountVnd, $codPenaltyFee);
+            abort_if(isset($delivery['quoted_total']) && Money::minor($delivery['quoted_total']) !== Money::minor($pricing['total']),
+                409, 'Giá hoặc ưu đãi đã thay đổi. Vui lòng kiểm tra tổng tiền và xác nhận lại.');
             $order->fill([
                 'shipping_fee' => $pricing['shipping_fee'], 'discount_amount' => $pricing['discount'],
+                'cod_penalty_fee' => $codPenaltyFee,
                 'total_amount' => $pricing['total'], 'points_redeemed' => $points,
-                'delivery_latitude' => $orderType === 'ONLINE' ? $delivery['delivery_latitude'] : null,
-                'delivery_longitude' => $orderType === 'ONLINE' ? $delivery['delivery_longitude'] : null,
-                'delivery_distance_km' => $orderType === 'ONLINE' ? $pricing['distance_km'] : null,
+                'delivery_latitude' => $delivery['delivery_latitude'],
+                'delivery_longitude' => $delivery['delivery_longitude'],
+                'delivery_distance_km' => $pricing['distance_km'],
             ]);
             $order->save();
 
@@ -498,11 +521,8 @@ class CartService
             }
 
             app(DeliveryPricingService::class)->redeem($order, $customer, $points);
-            // Cả ONLINE và TAKEAWAY đều tạo hóa + event (đều qua shipper, đều cần thanh toán mô phỏng)
-            if (in_array($orderType, ['ONLINE', 'TAKEAWAY'], true)) {
-                app(OnlineOrderService::class)->createInvoice($order);
-                app(OnlineOrderService::class)->event($order, $user, 'PLACED');
-            }
+            app(OnlineOrderService::class)->createInvoice($order);
+            app(OnlineOrderService::class)->event($order, $user, 'PLACED');
 
             // Xóa cart sau khi checkout
             CartItem::where('cart_id', $cart->id)->whereIn('id', $cart->items->pluck('id'))->delete();
@@ -515,7 +535,15 @@ class CartService
 
             app(StaffNotificationService::class)->orderCreated($order);
             return $order;
-        });
+        }, 3);
+    }
+
+    private function stockItems(Cart $cart): \Illuminate\Support\Collection
+    {
+        return $cart->items()->lockForUpdate()->with([
+            'menuItem',
+            'toppingRelations' => fn ($query) => $query->lockForUpdate(),
+        ])->get();
     }
 
     public function selectedCartItems(\Illuminate\Support\Collection $items, ?array $selectedItemIds): \Illuminate\Support\Collection
@@ -565,16 +593,16 @@ class CartService
     }
 
     /**
-     * Xây CartContext (Phase 2) từ Cart model + order type + subtotal (minor units).
+     * Xây CartContext (Phase 2) từ Cart model + subtotal (minor units).
      * subtotal truyền vào đã là minor units → convert sang VND major units cho rule engine.
      */
-    private function buildCartContext(Cart $cart, string $orderType, int $subtotalMinor): CartContext
+    private function buildCartContext(Cart $cart, int $subtotalMinor, \Carbon\CarbonInterface $at): CartContext
     {
         $lines = [];
         foreach ($cart->items as $ci) {
             $menuItem = $ci->menuItem;
             if (!$menuItem) continue;
-            $unitPrice = Money::minor(app(FlashSaleService::class)->priceFor($menuItem)); // VND major units.
+            $unitPrice = Money::minor(app(FlashSaleService::class)->priceFor($menuItem, $at)); // VND major units.
             foreach ($ci->toppingRelations as $tr) {
                 if ($tr->topping) $unitPrice += Money::minor($tr->topping->price);
             }
@@ -585,12 +613,11 @@ class CartService
                 unitPriceVnd: $unitPrice,
             );
         }
-        $channel = Channel::tryFrom($orderType) ?? Channel::DINE_IN;
         return new CartContext(
             items: $lines,
             subtotal: (int) Money::decimal($subtotalMinor), // convert minor → VND major.
-            channel: $channel,
-            now: now(),
+            channel: Channel::ONLINE,
+            now: $at,
             userId: (int) $cart->user_id,
         );
     }
@@ -600,16 +627,17 @@ class CartService
         return number_format($amount, 0, ',', '.') . ' đ';
     }
 
-    private function formatMenuItem(MenuItem $m): array
+    private function formatMenuItem(MenuItem $m, int $price, ?array $sale, bool $available): array
     {
         return [
             'id'                  => (int) $m->id,
             'name'                => $m->name,
             'slug'                => $m->slug,
             'image_url'           => $m->image_url,
-            'price'               => app(FlashSaleService::class)->priceFor($m),
-            'price_formatted'     => $this->formatPrice(app(FlashSaleService::class)->priceFor($m)),
-            'flash_sale'          => app(FlashSaleService::class)->activeFor($m),
+            'price'               => $price,
+            'price_formatted'     => $this->formatPrice($price),
+            'flash_sale'          => $sale,
+            'is_available'        => $available,
             'spicy_level'         => (int) $m->spicy_level,
             'size'                => $m->size,
             'preparation_minutes' => (int) $m->preparation_minutes,

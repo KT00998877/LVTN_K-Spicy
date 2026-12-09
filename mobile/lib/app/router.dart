@@ -1,5 +1,6 @@
 import '../features/payments/presentation/payment_screen.dart';
-import '../features/payments/presentation/vnpay_return_screen.dart';
+import '../features/payments/presentation/payment_return_screen.dart';
+import '../features/payments/data/payment_repository.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -74,18 +75,22 @@ final routerProvider = Provider<GoRouter>((ref) {
   final authNotifier = _AuthRouterRefresh(ref);
   final deepLinkBridge = _DeepLinkRouterBridge(ref);
 
-  return GoRouter(
+  final router = GoRouter(
     initialLocation: '/splash',
     refreshListenable: Listenable.merge([authNotifier, deepLinkBridge]),
     debugLogDiagnostics: false,
     redirect: (context, state) {
+      final paymentRoute = PaymentReturnPayload.routeFor(state.uri);
+      if (paymentRoute != null) return paymentRoute;
       final auth = ref.read(authControllerProvider);
       final loc = state.matchedLocation;
 
       if (auth.status == AuthStatus.unknown) {
+        if (loc == '/payment/return') deepLinkBridge.remember(state.uri.toString());
         return loc == '/splash' ? null : '/splash';
       }
       if (auth.status == AuthStatus.unauthenticated) {
+        if (loc == '/payment/return') deepLinkBridge.remember(state.uri.toString());
         return loc == '/login' || loc == '/register' ? null : '/login';
       }
       if (auth.status == AuthStatus.authenticated) {
@@ -94,7 +99,9 @@ final routerProvider = Provider<GoRouter>((ref) {
           return loc == '/unsupported' ? null : '/unsupported';
         }
         final pending = deepLinkBridge.consumePending();
-        if (pending != null && user.role == UserRole.customer) return pending;
+        if (pending != null && user.role == UserRole.customer && pending != state.uri.toString()) {
+          return pending;
+        }
         if (loc == '/splash' || loc == '/login' || loc == '/register') {
           return _homePathFor(user.role);
         }
@@ -170,7 +177,13 @@ final routerProvider = Provider<GoRouter>((ref) {
           final code = state.uri.queryParameters['code'] ?? '';
           final orderId =
               int.tryParse(state.uri.queryParameters['order_id'] ?? '');
-          return VNPayReturnScreen(paymentCode: code, orderId: orderId);
+          return PaymentReturnScreen(
+            key: ValueKey(state.uri),
+            paymentCode: code,
+            orderId: orderId,
+            gateway: PaymentGateway.fromName(state.uri.queryParameters['provider']) ?? PaymentGateway.vnpay,
+            cancelled: state.uri.queryParameters['cancelled'] == '1',
+          );
         },
       ),
 
@@ -188,7 +201,7 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/menu/:slug',
         builder: (_, state) {
-          return MenuDetailLoader(slug: state.pathParameters['slug']!, comboId: int.tryParse(state.uri.queryParameters['combo'] ?? ''));
+          return MenuDetailLoader(slug: state.pathParameters['slug']!, comboId: int.tryParse(state.uri.queryParameters['combo'] ?? ''), openComboReview: state.uri.queryParameters['review'] == '1');
         },
       ),
       GoRoute(path: '/cart', builder: (_, __) => const CartScreen()),
@@ -203,8 +216,11 @@ final routerProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(
         path: '/orders/:id/payment',
-        builder: (_, state) =>
-            PaymentScreen(orderId: int.parse(state.pathParameters['id']!)),
+        builder: (_, state) => PaymentScreen(
+          key: ValueKey(state.uri),
+          orderId: int.parse(state.pathParameters['id']!),
+          gateway: PaymentGateway.fromName(state.uri.queryParameters['provider']),
+        ),
       ),
       GoRoute(
         path: '/orders/:id',
@@ -239,6 +255,12 @@ final routerProvider = Provider<GoRouter>((ref) {
       body: Center(child: Text(state.error?.toString() ?? 'Đã có lỗi')),
     ),
   );
+  ref.onDispose(() {
+    router.dispose();
+    deepLinkBridge.dispose();
+    authNotifier.dispose();
+  });
+  return router;
 });
 
 String _homePathFor(UserRole role) {
@@ -290,21 +312,14 @@ class _DeepLinkRouterBridge extends ChangeNotifier {
   String? _pending;
 
   void _onIncomingUri(Uri uri) {
-    if (uri.scheme != 'micay') return;
-    final host = uri.host;
-    final path = uri.pathSegments.join('/');
-    String? location;
-    if (host == 'payment' && path == 'return') {
-      final code = uri.queryParameters['code'] ?? '';
-      final orderId = uri.queryParameters['order_id'] ?? '';
-      location =
-          '/payment/return?code=${Uri.encodeComponent(code)}&order_id=$orderId';
-    }
+    final location = PaymentReturnPayload.routeFor(uri);
     if (location != null) {
-      _pending = location;
+      remember(location);
       notifyListeners();
     }
   }
+
+  void remember(String location) => _pending = location;
 
   String? consumePending() {
     final p = _pending;

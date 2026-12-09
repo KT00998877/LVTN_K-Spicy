@@ -28,7 +28,7 @@ class MicayApp extends ConsumerWidget {
     });
     return MaterialApp.router(
       scaffoldMessengerKey: _messengerKey,
-      title: 'Mì Cay',
+      title: 'K-Spicy',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.light(),
       darkTheme: AppTheme.dark(),

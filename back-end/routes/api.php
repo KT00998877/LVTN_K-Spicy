@@ -127,6 +127,11 @@ Route::post('/payments/vnpay/create', [\App\Http\Controllers\Api\VNPayController
 Route::get('/payments/vnpay/return', [\App\Http\Controllers\Api\VNPayController::class, 'returnUrl']);
 Route::get('/payments/vnpay/ipn', [\App\Http\Controllers\Api\VNPayController::class, 'ipn']);
 Route::get('/payments/{code}/status', [\App\Http\Controllers\Api\VNPayController::class, 'status'])->middleware('auth:sanctum');
+Route::get('/payments/paypal/return', [\App\Http\Controllers\Api\PayPalController::class, 'mobileReturn'])->middleware('throttle:30,1');
+Route::middleware(['auth:sanctum', 'throttle:30,1'])->prefix('payments/paypal')->group(function () {
+    Route::post('/create', [\App\Http\Controllers\Api\PayPalController::class, 'create']);
+    Route::post('/{code}/resolve', [\App\Http\Controllers\Api\PayPalController::class, 'resolve'])->where('code', 'PPL[0-9a-f]{32}');
+});
 
 Route::get('/user', function (Request $request) {
     return $request->user();
@@ -581,6 +586,7 @@ Route::middleware(['auth:sanctum', 'staff:MANAGER'])->prefix('staff/online-order
     $controller = \App\Http\Controllers\Api\OnlineOrderController::class;
     Route::post('/{id}/cancellation/approve', [$controller, 'approveCancellation'])->whereNumber('id');
     Route::post('/{id}/refund/confirm', [$controller, 'confirmRefund'])->whereNumber('id');
+    Route::post('/{id}/delivery-issue/resolve', [$controller, 'resolveDeliveryIssue'])->whereNumber('id');
 });
 Route::middleware(['auth:sanctum', 'staff:SHIPPER'])->prefix('staff/deliveries')->group(function () {
     $controller = \App\Http\Controllers\Api\OnlineOrderController::class;
@@ -592,6 +598,7 @@ Route::middleware(['auth:sanctum', 'staff:SHIPPER'])->prefix('staff/deliveries')
     Route::post('/{id}/arrived',  [$controller, 'arrived'])->whereNumber('id');   // Bước 2: Đã tới điểm giao
     Route::post('/{id}/complete', [$controller, 'delivered'])->whereNumber('id');  // Bước 3: Giao thành công
     Route::post('/{id}/issue',   [$controller, 'issue'])->whereNumber('id');      // Sự cố
+    Route::post('/{id}/return', [$controller, 'confirmDeliveryReturn'])->whereNumber('id');
 });
 
 // Phase 2 — Vị trí shipper (cập nhật định kỳ) + nhận đơn + shipper gần nhất.

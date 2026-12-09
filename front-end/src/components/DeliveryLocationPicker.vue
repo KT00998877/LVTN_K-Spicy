@@ -7,14 +7,10 @@ import { reverseGeocode } from '@/utils/geocoding'
 const props = defineProps<{
     selected?: { latitude: number; longitude: number } | null
     disabled?: boolean
-    /** Địa chỉ đã có sẵn (chỉ để hiển thị readonly). Không sửa địa chỉ này từ picker. */
-    initialAddress?: string
 }>()
 const emit = defineEmits<{
-    /** Phát khi toạ độ thay đổi. */
-    change: [point: { latitude: number; longitude: number; address: string }]
-    /** Phát khi chỉ địa chỉ hiển thị thay đổi (sau khi reverse geocode). */
-    'update:address': [address: string]
+    change: [point: { latitude: number; longitude: number }, fromUser: boolean]
+    'update:address': [address: string | null]
 }>()
 
 const container = ref<HTMLElement>()
@@ -23,45 +19,37 @@ const locating = ref(false)
 const resolvingAddress = ref(false)
 const lat = ref<number | null>(null)
 const lng = ref<number | null>(null)
-const resolvedAddress = ref('')
 let map: L.Map | undefined
 let pin: L.Marker | undefined
 let alive = true
 let geocodeController: AbortController | undefined
-let lastEmittedCoords = ''
+let userSelectionRevision = 0
 const icon = L.divIcon({ className: 'delivery-pin', html: '<span aria-hidden="true">📍</span>', iconSize: [30, 36], iconAnchor: [15, 36] })
 
 function isSameCoordinate(a: { latitude: number; longitude: number }, b: { latitude: number; longitude: number }) {
     return Math.abs(a.latitude - b.latitude) < 1e-6 && Math.abs(a.longitude - b.longitude) < 1e-6
 }
 
-async function resolveAndEmit(latitude: number, longitude: number) {
-    const key = `${latitude.toFixed(6)},${longitude.toFixed(6)}`
-    if (key === lastEmittedCoords) return
-    lastEmittedCoords = key
-
-    // Lần đầu: gửi toạ độ ngay để quote hiển thị phí ship; địa chỉ sẽ cập nhật khi reverse geocode xong.
-    emit('change', { latitude, longitude, address: resolvedAddress.value })
-
-    if (geocodeController) geocodeController.abort()
-    geocodeController = new AbortController()
+async function resolveAndEmit(latitude: number, longitude: number, fromUser: boolean) {
+    emit('change', { latitude, longitude }, fromUser)
+    geocodeController?.abort()
+    const controller = new AbortController()
+    geocodeController = controller
     resolvingAddress.value = true
-    const result = await reverseGeocode(latitude, longitude, geocodeController.signal)
+    const result = await reverseGeocode(latitude, longitude, controller.signal)
+    if (!alive || controller.signal.aborted) return
     resolvingAddress.value = false
-    if (!alive || geocodeController.signal.aborted) return
-    if (result && result.display !== resolvedAddress.value) {
-        resolvedAddress.value = result.display
-        emit('change', { latitude, longitude, address: result.display })
-        emit('update:address', result.display)
-    }
+    emit('update:address', result?.display ?? null)
+    if (!result) error.value = 'Chưa tìm được địa chỉ cho điểm này. Bạn kiểm tra ô Địa chỉ giao hàng nhé.'
 }
 
-function select(latitude: number, longitude: number) {
+function select(latitude: number, longitude: number, fromUser = true) {
     if (!alive || props.disabled || !map) return
     if (!Number.isFinite(latitude) || !Number.isFinite(longitude) || Math.abs(latitude) > 90 || Math.abs(longitude) > 180) {
         error.value = 'Vĩ độ phải từ -90 đến 90; kinh độ từ -180 đến 180.'
         return
     }
+    if (fromUser) userSelectionRevision++
     lat.value = latitude
     lng.value = longitude
     error.value = ''
@@ -74,7 +62,7 @@ function select(latitude: number, longitude: number) {
         })
     }
     map.panTo([latitude, longitude])
-    resolveAndEmit(latitude, longitude)
+    void resolveAndEmit(latitude, longitude, fromUser)
 }
 
 function locate() {
@@ -83,31 +71,32 @@ function locate() {
         return
     }
     locating.value = true
+    const revision = userSelectionRevision
     navigator.geolocation.getCurrentPosition(position => {
         locating.value = false
+        if (revision !== userSelectionRevision) return
         select(position.coords.latitude, position.coords.longitude)
     }, () => {
         locating.value = false
+        if (!alive || revision !== userSelectionRevision) return
         error.value = 'Không lấy được vị trí. Hãy cấp quyền định vị hoặc chọn vị trí trên bản đồ.'
     }, { enableHighAccuracy: true, timeout: 12000, maximumAge: 0 })
 }
 
 onMounted(() => {
     if (!container.value) return
-    resolvedAddress.value = props.initialAddress ?? ''
     // Mặc định bản đồ mở ở Đại học Cần Thơ (10.0308, 105.7689) — sẽ tự panTo khi có vị trí khách.
     map = L.map(container.value).setView([10.0308, 105.7689], 13)
     L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
         attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>', maxZoom: 19,
     }).addTo(map).on('tileerror', () => { error.value = 'Không tải được bản đồ. Bạn vẫn có thể dùng GPS hoặc nhập tọa độ.' })
     map.on('click', e => select(e.latlng.lat, e.latlng.lng))
-    if (props.selected) select(props.selected.latitude, props.selected.longitude)
-    else if (resolvedAddress.value) emit('update:address', resolvedAddress.value)
+    if (props.selected) select(props.selected.latitude, props.selected.longitude, false)
 })
 watch(() => props.disabled, disabled => { if (disabled) pin?.dragging?.disable(); else pin?.dragging?.enable() })
 watch(() => props.selected, selected => {
     if (selected && !isSameCoordinate(selected, { latitude: lat.value ?? NaN, longitude: lng.value ?? NaN }) && map) {
-        select(selected.latitude, selected.longitude)
+        select(selected.latitude, selected.longitude, false)
     }
 })
 onBeforeUnmount(() => { alive = false; geocodeController?.abort(); map?.remove() })
@@ -124,11 +113,7 @@ onBeforeUnmount(() => { alive = false; geocodeController?.abort(); map?.remove()
         </div>
         <div ref="container" class="delivery-map" aria-label="Bản đồ chọn điểm giao hàng"></div>
 
-        <div v-if="resolvedAddress" class="resolved-address" role="status">
-            <strong>Địa chỉ nhận hàng:</strong>
-            <span>{{ resolvedAddress }}</span>
-        </div>
-        <p v-else class="hint">Chạm trên bản đồ hoặc kéo ghim để chọn nơi nhận hàng.</p>
+        <p v-if="lat === null" class="hint">Chạm trên bản đồ hoặc kéo ghim để chọn nơi nhận hàng.</p>
 
         <!-- <details>
             <summary>Nhập tọa độ thay cho chọn bản đồ</summary>
@@ -163,18 +148,6 @@ onBeforeUnmount(() => { alive = false; geocodeController?.abort(); map?.remove()
 .btn:disabled { opacity: .55; cursor: not-allowed; }
 .status-inline { color: var(--color-gray-500, #777); font-size: 13px; }
 .delivery-map { height: 280px; border-radius: 12px; z-index: 0; }
-.resolved-address {
-    background: #f0fdf4;
-    border: 1px solid #bbf7d0;
-    color: #166534;
-    border-radius: 10px;
-    padding: 10px 12px;
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-    font-size: 14px;
-    line-height: 1.5;
-}
 .hint { color: var(--color-gray-500, #777); font-size: 13px; }
 .coords { color: var(--color-gray-500, #777); font-size: 12px; }
 .error { color: #991b1b; font-size: 13px; }

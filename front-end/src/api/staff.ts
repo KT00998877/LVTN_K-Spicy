@@ -834,6 +834,8 @@ export interface DeliveryOrder {
     shipper_arrived_restaurant_at: string | null
     shipper_name: string | null
     delivery_issue: string | null
+    delivery_issue_status: 'OPEN' | 'RESOLVED' | 'FAILED' | null
+    delivery_returned_at: string | null
     payment: {
         invoice_id: number
         invoice_code: string
@@ -841,6 +843,7 @@ export interface DeliveryOrder {
         total: number
         paid: number
         is_simulated: boolean
+        provider?: 'vnpay' | 'paypal' | null
     } | null
     cancellation_request: OrderCancellationRequestInfo | null
     events: DeliveryEvent[]
@@ -938,6 +941,13 @@ export const onlineOrders = {
         return res.data.data
     },
 
+    async resolveDeliveryIssue(id: number, action: 'RETRY' | 'FAIL'): Promise<DeliveryOrder> {
+        const res = await apiClient.post<{ success: boolean; data: DeliveryOrder }>(
+            `/staff/online-orders/${id}/delivery-issue/resolve`, { action },
+        )
+        return res.data.data
+    },
+
     /** POST /api/staff/online-orders/{id}/handover (shipper_id required) */
     async handover(id: number, shipperId: number): Promise<DeliveryOrder> {
         const res = await apiClient.post<{ success: boolean; data: DeliveryOrder }>(
@@ -994,6 +1004,11 @@ export const deliveries = {
             `/staff/deliveries/${id}/issue`,
             { reason },
         )
+        return res.data.data
+    },
+
+    async confirmReturn(id: number): Promise<DeliveryOrder> {
+        const res = await apiClient.post<{ success: boolean; data: DeliveryOrder }>(`/staff/deliveries/${id}/return`)
         return res.data.data
     },
 

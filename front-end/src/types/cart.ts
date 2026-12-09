@@ -21,7 +21,7 @@ export interface ToppingItem {
 export interface CartAddPayload {
     menu_item_id: number
     quantity: number
-    spicy_level: number      // 0..5, override spicy_level của menu_item
+    spicy_level: number      // 0..7, override spicy_level của menu_item
     note: string             // ghi chú của khách cho món này
     topping_ids: number[]    // danh sách topping được chọn
 }
@@ -81,8 +81,9 @@ export interface ToppingsResponse {
     data: ToppingItem[]
 }
 
-/** ===== Payload gửi BE khi checkout (ONLINE và TAKEAWAY) ===== */
+/** Yêu cầu thanh toán đã lưu có thể thuộc đơn mang đi cũ. */
 export interface CheckoutPayload {
+    quoted_total?: number
     selected_item_ids?: number[]
     delivery_latitude?: number
     delivery_longitude?: number
@@ -94,12 +95,15 @@ export interface CheckoutPayload {
     order_type: 'TAKEAWAY' | 'ONLINE'
     /** 'COD' (mặc định) hoặc 'PREPAID' */
     payment_method: 'COD' | 'PREPAID'
+    payment_provider?: 'paypal'
     note?: string
-    /** Thông tin giao hàng — bắt buộc với ONLINE */
+    /** Thông tin giao hàng */
     recipient_name?: string
     recipient_phone?: string
     delivery_address?: string
 }
+
+export type CheckoutInput = Omit<CheckoutPayload, 'idempotency_key' | 'cart_version' | 'order_type'> & { order_type: 'ONLINE' }
 
 export interface CheckoutResponse {
     success: boolean

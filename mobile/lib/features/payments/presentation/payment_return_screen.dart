@@ -12,38 +12,27 @@ import '../../../core/utils/money_vnd.dart';
 import '../../orders/presentation/order_controller.dart';
 import '../data/payment_repository.dart';
 
-/// ============================================================
-/// 🎯 VNPAY RETURN SCREEN — landing khi deep link mở app
-/// ============================================================
-///
-/// Được mở khi:
-///   1. User thanh toán VNPay xong → backend `returnUrl()` redirect về
-///      `micay://payment/return?code=<payment_code>&order_id=<id>`
-///      → app_links bắt → router navigate tới `/payment/return?code=...`
-///   2. Hoặc được mở thủ công từ `PaymentScreen` nếu user nhấn
-///      "Xem kết quả" trong khi vẫn đang ở payment screen.
-///
-/// Polling `/payments/{code}/status` mỗi 4s tối đa 30 lần giống Vue.
-/// IPN là authority quyết định trạng thái cuối cùng — nếu IPN tới
-/// sau Return, status sẽ tự cập nhật ở lần poll tiếp theo.
-/// ============================================================
-
-class VNPayReturnScreen extends ConsumerStatefulWidget {
-  const VNPayReturnScreen({
+/// Tra kết quả từ Laravel khi trình duyệt mở lại ứng dụng.
+class PaymentReturnScreen extends ConsumerStatefulWidget {
+  const PaymentReturnScreen({
     super.key,
     required this.paymentCode,
+    required this.gateway,
     this.orderId,
+    this.cancelled = false,
   });
 
   final String paymentCode;
+  final PaymentGateway gateway;
   final int? orderId;
+  final bool cancelled;
 
   @override
-  ConsumerState<VNPayReturnScreen> createState() =>
-      _VNPayReturnScreenState();
+  ConsumerState<PaymentReturnScreen> createState() =>
+      _PaymentReturnScreenState();
 }
 
-class _VNPayReturnScreenState extends ConsumerState<VNPayReturnScreen> {
+class _PaymentReturnScreenState extends ConsumerState<PaymentReturnScreen> {
   Map<String, dynamic>? _result;
   String? _error;
   bool _busy = false;
@@ -51,10 +40,16 @@ class _VNPayReturnScreenState extends ConsumerState<VNPayReturnScreen> {
   int _attempts = 0;
   static const _maxAttempts = 30; // 30 * 4s = 2 phút
   static const _interval = Duration(seconds: 4);
+  late final String? _token;
+  bool get _current =>
+      mounted &&
+      _token != null &&
+      ref.read(authControllerProvider).token == _token;
 
   @override
   void initState() {
     super.initState();
+    _token = ref.read(authControllerProvider).token;
     WidgetsBinding.instance.addPostFrameCallback((_) => _refresh());
   }
 
@@ -65,15 +60,18 @@ class _VNPayReturnScreenState extends ConsumerState<VNPayReturnScreen> {
   }
 
   Future<void> _refresh() async {
-    if (_busy || _result != null &&
-        _result!['status'] != 'pending' &&
-        _result!['status'] != 'expired') {
+    if (!_current ||
+        _busy ||
+        _result != null &&
+            _result!['status'] != 'pending' &&
+            _result!['status'] != 'expired') {
       return;
     }
     if (widget.paymentCode.isEmpty) {
-      setState(() => _error = 'Thiếu mã giao dịch VNPay.');
+      setState(() => _error = 'Thiếu mã giao dịch ${widget.gateway.label}.');
       return;
     }
+    _timer?.cancel();
     setState(() {
       _busy = true;
       _error = null;
@@ -81,8 +79,12 @@ class _VNPayReturnScreenState extends ConsumerState<VNPayReturnScreen> {
     try {
       final data = await ref
           .read(paymentRepositoryProvider)
-          .status(widget.paymentCode);
-      if (!mounted) return;
+          .status(
+            widget.paymentCode,
+            gateway: widget.gateway,
+            cancelled: widget.cancelled,
+          );
+      if (!_current) return;
       setState(() {
         _result = data;
         _busy = false;
@@ -97,14 +99,13 @@ class _VNPayReturnScreenState extends ConsumerState<VNPayReturnScreen> {
       }
 
       // Nếu paid → refresh OrderDetail + OrderList để UI cập nhật
-      if (status == 'paid' && widget.orderId != null) {
-        ref
-            .read(orderDetailControllerProvider(widget.orderId!).notifier)
-            .load();
+      final orderId = (data['order_id'] as num?)?.toInt();
+      if (status == 'paid' && orderId != null) {
+        ref.invalidate(orderDetailControllerProvider(orderId));
         ref.invalidate(orderListControllerProvider);
       }
     } catch (e) {
-      if (!mounted) return;
+      if (!_current) return;
       setState(() {
         _busy = false;
         _error = 'Chưa lấy được kết quả. Vui lòng kiểm tra lại.';
@@ -113,20 +114,25 @@ class _VNPayReturnScreenState extends ConsumerState<VNPayReturnScreen> {
   }
 
   Future<void> _retry() async {
-    final orderId = _result?['order_id'] as int? ?? widget.orderId;
+    final orderId = _result?['order_id'] as int?;
     if (orderId == null) return;
     setState(() => _busy = true);
     try {
       final userId = ref.read(authControllerProvider).user?.id;
-      await secureStorage.delete(key: 'vnpay:$userId:$orderId');
-      if (!mounted) return;
+      final key = widget.gateway.storageKey(userId, orderId);
+      if (await secureStorage.read(key: key) == widget.paymentCode &&
+          _current) {
+        await secureStorage.delete(key: key);
+      }
+      if (!mounted || !_current) return;
       setState(() => _busy = false);
-      context.go('/orders/$orderId/payment');
+      context.go('/orders/$orderId/payment?provider=${widget.gateway.name}');
     } catch (e) {
-      if (!mounted) return;
+      if (!_current) return;
       setState(() {
         _busy = false;
-        _error = 'Chưa tạo được giao dịch mới. Hãy quay lại đơn hàng để kiểm tra.';
+        _error =
+            'Chưa tạo được giao dịch mới. Hãy quay lại đơn hàng để kiểm tra.';
       });
     }
   }
@@ -230,9 +236,7 @@ class _VNPayReturnScreenState extends ConsumerState<VNPayReturnScreen> {
                   decoration: BoxDecoration(
                     color: v.bg,
                     borderRadius: BorderRadius.circular(AppRadius.xl),
-                    border: Border.all(
-                      color: v.fg.withValues(alpha: 0.25),
-                    ),
+                    border: Border.all(color: v.fg.withValues(alpha: 0.25)),
                   ),
                   child: Column(
                     children: [
@@ -277,8 +281,11 @@ class _VNPayReturnScreenState extends ConsumerState<VNPayReturnScreen> {
                     ),
                     child: Row(
                       children: [
-                        Icon(Icons.error_outline_rounded,
-                            color: AppColors.danger, size: 18),
+                        Icon(
+                          Icons.error_outline_rounded,
+                          color: AppColors.danger,
+                          size: 18,
+                        ),
                         const SizedBox(width: 8),
                         Expanded(
                           child: Text(
@@ -308,19 +315,19 @@ class _VNPayReturnScreenState extends ConsumerState<VNPayReturnScreen> {
                         color: AppColors.goldenYellow.withValues(alpha: 0.35),
                       ),
                     ),
-                    child: const Row(
+                    child: Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Icon(
+                        const Icon(
                           Icons.info_outline_rounded,
                           color: AppColors.goldenYellow,
                           size: 18,
                         ),
-                        SizedBox(width: 8),
+                        const SizedBox(width: 8),
                         Expanded(
                           child: Text(
-                            'Nhà hàng đang chờ xác nhận từ VNPay. Nếu tài khoản đã bị trừ tiền, vui lòng giữ mã giao dịch để đối soát.',
-                            style: TextStyle(
+                            'Nhà hàng đang chờ xác nhận từ ${widget.gateway.label}. Nếu tài khoản đã bị trừ tiền, vui lòng giữ mã giao dịch để đối soát.',
+                            style: const TextStyle(
                               fontSize: 12.5,
                               color: AppColors.textSecondary,
                               height: 1.45,
@@ -344,7 +351,9 @@ class _VNPayReturnScreenState extends ConsumerState<VNPayReturnScreen> {
                 OutlinedButton.icon(
                   onPressed: _busy ? null : _refresh,
                   icon: const Icon(Icons.search_rounded),
-                  label: Text(_busy ? 'Đang kiểm tra…' : 'Kiểm tra lại kết quả'),
+                  label: Text(
+                    _busy ? 'Đang kiểm tra…' : 'Kiểm tra lại kết quả',
+                  ),
                 ),
                 const SizedBox(height: AppSpacing.sm),
                 TextButton.icon(
@@ -372,6 +381,7 @@ class _ReceiptCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final orderId = result['order_id'];
     final amount = (result['amount'] as num?)?.toDouble() ?? 0;
+    final sandboxAmount = result['sandbox_amount']?.toString();
     final txnId = result['transaction_id'] as String?;
     final paidAt = result['paid_at'] as String?;
 
@@ -398,6 +408,14 @@ class _ReceiptCard extends StatelessWidget {
               value: MoneyVnd.format(amount),
               valueColor: AppColors.spicyRed,
               bold: true,
+            ),
+          ],
+          if (sandboxAmount != null) ...[
+            const SizedBox(height: AppSpacing.xs),
+            _Row(
+              icon: Icons.currency_exchange_rounded,
+              label: 'PayPal Sandbox',
+              value: '$sandboxAmount USD',
             ),
           ],
           if (txnId != null) ...[

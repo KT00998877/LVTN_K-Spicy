@@ -66,6 +66,7 @@ const router = createRouter({
     history: createWebHistory(import.meta.env.BASE_URL),
     routes: [
         { path: '/payment/vnpay/result', name: 'vnpay-result', component: () => import('../views/VNPayResultView.vue'), meta: { requiresAuth: true, title: 'Kết quả thanh toán VNPay' } },
+        { path: '/payment/paypal/result', name: 'paypal-result', component: () => import('../views/VNPayResultView.vue'), meta: { requiresAuth: true, title: 'Kết quả thanh toán PayPal Sandbox' } },
         { path: '/lien-he', name: 'contact', component: () => import('../views/CustomerContentView.vue'), meta: { title: 'Liên hệ' } },
         { path: '/lien-he/phan-hoi/:id(\\d+)', name: 'contact-reply', component: () => import('../views/ContactReplyView.vue'), meta: { title: 'Theo dõi liên hệ' } },
         { path: '/tin-vui', redirect: '/tin-vui/tin-moi' },

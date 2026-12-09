@@ -19,6 +19,10 @@ Mỗi món thường có ô chọn riêng. Mì và nước thuộc combo nằm t
 - Mặc định theo giao diện hệ thống. Nút hình mặt trời hoặc mặt trăng trên màn đăng nhập, Tài khoản và Shipper cho phép chọn Theo hệ thống, Sáng hoặc Tối; lựa chọn được lưu trên thiết bị.
 - Nền, thẻ, điều hướng, ô nhập và chữ lấy từ `AppTheme`/`ColorScheme`. Thành phần mới dùng `AppTheme.background`, `surface`, `ink`, `mutedText` và `border` thay cho màu sáng cố định.
 
+## Thanh toán
+
+Đơn đặt trên ứng dụng giao tận nơi. Khách nhập địa chỉ và ghim vị trí trên bản đồ để xem phí giao hàng trước khi xác nhận đơn.
+
 ## Đặt bàn
 
 Phiếu sau khi gửi yêu cầu đặt bàn nằm trong vùng an toàn của màn hình. Khi thiếu chiều cao, khách có thể cuộn phiếu để đọc thông tin và đến hai nút điều hướng. Nhãn và giá trị tự xuống dòng trên màn hình hẹp hoặc khi tăng cỡ chữ.
@@ -54,3 +58,6 @@ Thẻ món có đánh giá hiển thị điểm trung bình và số lượt tr�
 Màn Thu nhập mở từ nút trên AppBar shipper, dùng bộ lọc Hôm nay/Tuần này/Tháng này, hai thẻ tổng quan và danh sách tiền công từng đơn. Hiển thị quãng đường thực, quãng đường tính công, đơn giá và tiền công từ API; không cộng COD thu hộ vào thu nhập.
 
 Màn hình shipper dùng bốn thẻ thống kê theo lưới hai cột trên điện thoại, thanh tab cuộn ngang theo thứ tự đơn gần nhất → được phân công → đang giao → chờ xác nhận → hoàn tất. Giữ trạng thái vị trí và lỗi API rõ ràng; lỗi của một nguồn dữ liệu không xóa dữ liệu đã tải từ nguồn khác. Thẻ đơn giữ các bước giao, thông tin người nhận, thanh toán và hành động tương ứng với trạng thái.
+# Completed order feedback
+
+After an order is completed, place the meal and delivery review actions near the top of its detail screen. A combo opens its own review screen; its component items remain visible in the order but do not show duplicate review buttons. Delivery feedback appears only for online orders.

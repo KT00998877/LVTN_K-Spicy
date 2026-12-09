@@ -77,6 +77,17 @@ lib/
 
 ---
 
+## Thanh toán trên Android/iOS
+
+VNPay và PayPal Sandbox dùng chung Laravel API với web. Giữ
+`VNPAY_RETURN_URL_MOBILE` trỏ tới endpoint VNPay mà trình duyệt trên điện thoại
+truy cập được. PayPal Sandbox dùng cùng host và đường dẫn
+`/api/payments/paypal/return`. Có thể đặt `PAYPAL_MOBILE_RETURN_URL` nếu cần URL
+khác. Khi chưa đặt cả hai, callback PayPal dùng `APP_URL` của Laravel.
+
+Sau khi thanh toán PayPal trong trình duyệt, nhấn **Mở ứng dụng K-Spicy** để
+xem kết quả. Build và cài lại app khi cập nhật cấu hình deep link Android/iOS.
+
 ## 🧪 Test
 
 ```bash

@@ -154,53 +154,8 @@ class CartRepository {
       );
       return CheckoutResult.fromJson(
         (res.data!['data'] as Map).cast<String, dynamic>(),
+        paymentProvider: payload['payment_provider'] as String?,
       );
-    } on DioException catch (e) {
-      throw apiExceptionFromDio(e);
-    }
-  }
-
-  /// POST /api/cart/checkout — tạo Order
-  Future<CheckoutResult> checkout({
-    required String orderType, // ONLINE | TAKEAWAY
-    required String paymentMethod, // COD | PREPAID
-    required String idempotencyKey,
-    required int cartVersion,
-    required String recipientName,
-    required String recipientPhone,
-    String? deliveryAddress,
-    double? deliveryLatitude,
-    double? deliveryLongitude,
-    int? pointsRedeemed,
-    String? voucherCode,
-    String? note,
-  }) async {
-    try {
-      final res = await _dio.post<Map<String, dynamic>>(
-        '/cart/checkout',
-        data: {
-          'idempotency_key': idempotencyKey,
-          'cart_version': cartVersion,
-          'order_type': orderType,
-          'payment_method': paymentMethod,
-          'recipient_name': recipientName,
-          'recipient_phone': recipientPhone,
-          if (deliveryAddress != null) 'delivery_address': deliveryAddress,
-          if (deliveryLatitude != null) 'delivery_latitude': deliveryLatitude,
-          if (deliveryLongitude != null)
-            'delivery_longitude': deliveryLongitude,
-          if (pointsRedeemed != null && pointsRedeemed > 0)
-            'points_redeemed': pointsRedeemed,
-          if (voucherCode != null && voucherCode.isNotEmpty)
-            'voucher_code': voucherCode,
-          if (note != null && note.isNotEmpty) 'note': note,
-        },
-      );
-      final data = res.data?['data'] as Map<String, dynamic>?;
-      if (data == null) {
-        throw const ApiException(message: 'Đặt món thất bại');
-      }
-      return CheckoutResult.fromJson(data);
     } on DioException catch (e) {
       throw apiExceptionFromDio(e);
     }
@@ -213,18 +168,24 @@ class CheckoutResult {
     required this.orderCode,
     required this.orderType,
     required this.paymentMethod,
+    this.paymentProvider,
   });
 
   final int orderId;
   final String orderCode;
   final String orderType;
   final String paymentMethod;
+  final String? paymentProvider;
 
-  factory CheckoutResult.fromJson(Map<String, dynamic> json) => CheckoutResult(
+  factory CheckoutResult.fromJson(
+    Map<String, dynamic> json, {
+    String? paymentProvider,
+  }) => CheckoutResult(
     orderId: json['order_id'] as int,
     orderCode: (json['order_code'] ?? '').toString(),
     orderType: (json['order_type'] ?? '').toString(),
     paymentMethod: (json['payment_method'] ?? '').toString(),
+    paymentProvider: paymentProvider,
   );
 }
 

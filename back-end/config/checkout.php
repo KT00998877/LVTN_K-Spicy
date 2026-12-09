@@ -11,4 +11,5 @@ return [
     'max_km' => 15,
     'point_value' => 1000,
     'max_discount_percent' => 30,
+    'cod_refusal_penalty' => 20000,
 ];

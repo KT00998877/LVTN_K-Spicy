@@ -102,6 +102,7 @@ export async function clearCart(): Promise<void> {
  * POST /api/cart/checkout — tạo Order từ cart hiện tại.
  */
 export async function checkout(payload: CheckoutPayload): Promise<CheckoutResponse['data']> {
-    const { data } = await apiClient.post<CheckoutResponse>(ENDPOINTS.checkout, payload)
+    const { payment_provider: _provider, ...order } = payload
+    const { data } = await apiClient.post<CheckoutResponse>(ENDPOINTS.checkout, order)
     return data.data
 }
