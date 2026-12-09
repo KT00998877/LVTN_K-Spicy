@@ -106,18 +106,17 @@ watch(isMobileMenuOpen, (open) => {
 
 // --- Primary destinations (Phase 2 §7-§9) ---
 // Order: commerce-first. Home is not a nav item — the wordmark logo IS Home.
-// Khuyến mãi currently resolves to the news section (project has no
-// dedicated /khuyen-mai route). Phase 3 may revisit if backend adds one.
 const primaryDestinations = [
     { name: 'menu',             label: 'Thực đơn',     path: '/thuc-don' },
     { name: 'best-sellers',     label: 'Món bán chạy', path: '/ban-chay' },
     { name: 'featured-menu',    label: 'Món đặc sắc',  path: '/mon-dac-sac' },
-    { name: 'promotion',        label: 'Khuyến mãi',   path: '/tin-vui/tin-khuyen-mai' },
+    { name: 'campaign-list',    label: 'Khuyến mãi',  path: '/tin-vui/tin-khuyen-mai' },
     { name: 'about',            label: 'Về chúng tôi', path: '/about' },
     { name: 'reservation',      label: 'Đặt bàn',      path: '/dat-ban' },
 ]
 
 const isPrimaryActive = (name: string) => route.name === name
+    || (name === 'campaign-list' && route.name === 'campaign-detail')
 
 // --- Commerce navigation ---
 function goToOrder() {

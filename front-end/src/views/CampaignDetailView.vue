@@ -16,14 +16,13 @@
         <template v-else-if="store.detail">
             <section class="hero">
                 <div v-if="store.detail.cover_image_url" class="cover">
-                    <img :src="store.detail.cover_image_url" :alt="store.detail.name" />
+                    <img :src="imageUrl(store.detail.cover_image_url)" :alt="store.detail.name" />
                 </div>
                 <div v-else class="cover fallback" :style="{ background: gradientFor(store.detail.slug) }">
                     <span>{{ initials(store.detail.name) }}</span>
                 </div>
 
                 <div class="hero-body">
-                    <span class="eyebrow">🎉 CHIẾN DỊCH ĐANG CHẠY</span>
                     <h1>{{ store.detail.name }}</h1>
                     <p v-if="store.detail.description" class="lead">{{ store.detail.description }}</p>
                     <p v-if="store.detail.starts_at || store.detail.ends_at" class="muted small">
@@ -32,12 +31,6 @@
                     </p>
                 </div>
             </section>
-
-            <AvailablePromotionsSection
-                v-if="store.detail.promotions.length || store.detail.vouchers.length"
-                :promotions="store.detail.promotions"
-                :vouchers="store.detail.vouchers"
-            />
 
             <section v-if="store.detail.promotions.length" class="detail-section">
                 <h2>Khuyến mãi tự động</h2>
@@ -57,8 +50,7 @@
             </section>
 
             <section v-if="store.detail.vouchers.length" class="detail-section">
-                <h2>Voucher tặng kèm</h2>
-                <p class="muted">Nhập mã ở bước thanh toán để được giảm.</p>
+                <h2>Mã giảm giá</h2>
                 <ul class="voucher-detail-list">
                     <li v-for="v in store.detail.vouchers" :key="v.id">
                         <span class="voucher-code">{{ v.code }}</span>
@@ -72,9 +64,21 @@
                             </small>
                         </div>
                         <span class="voucher-badge">{{ v.badge }}</span>
+                        <RouterLink v-if="!auth.isAuthenticated" class="page-button voucher-action" :to="{ name: 'login', query: { redirect: route.fullPath } }">
+                            Đăng nhập để lưu mã
+                        </RouterLink>
+                        <RouterLink v-else-if="savedCodes.has(v.code)" class="page-button voucher-action ghost" :to="{ name: 'account', query: { tab: 'promotions' } }">
+                            Đã lưu · Xem mã
+                        </RouterLink>
+                        <button v-else class="page-button voucher-action" type="button" :disabled="saving" @click="save(v)">
+                            {{ saving ? 'Đang lưu…' : 'Lưu mã giảm giá' }}
+                        </button>
                     </li>
                 </ul>
+                <p v-if="saveError" role="alert" class="state error">{{ saveError }}</p>
+                <p v-if="savedNotice" role="status">{{ savedNotice }}</p>
             </section>
+            <p v-else-if="!store.detail.promotions.length" class="detail-section">Chương trình hiện chưa có mã giảm giá để lưu.</p>
 
             <RouterLink to="/thuc-don" class="page-button cta">Khám phá thực đơn ngay</RouterLink>
         </template>
@@ -83,29 +87,71 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, watch } from 'vue'
+import { ref, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 import NavbarHome from '@/components/home/NavbarHome.vue'
 import FooterHome from '@/components/home/FooterHome.vue'
-import AvailablePromotionsSection from '@/components/menu/AvailablePromotionsSection.vue'
 import PromotionBadge from '@/components/menu/PromotionBadge.vue'
 import { usePublicCampaignsStore } from '@/stores/publicCampaigns'
+import { useAuthStore } from '@/stores/auth'
+import { savePublicCampaignVoucher } from '@/api/campaign'
+import { fetchMyVouchers } from '@/api/promotions'
+import type { PublicCampaignVoucher } from '@/types/campaign'
+import { imageUrl } from '@/utils/image'
 
 const route = useRoute()
 const store = usePublicCampaignsStore()
+const auth = useAuthStore()
+const saving = ref(false)
+const saveError = ref('')
+const savedNotice = ref('')
+const savedCodes = ref(new Set<string>())
 
 const slug = (): string => String(route.params.slug ?? '')
 
-watch(
-    () => route.params.slug,
-    () => {
-        if (slug()) void store.loadDetail(slug())
-    },
-)
+watch(slug, (value) => {
+    saveError.value = ''
+    savedNotice.value = ''
+    if (value) void store.loadDetail(value)
+}, { immediate: true })
 
-onMounted(() => {
-    void store.loadDetail(slug())
-})
+watch(() => auth.sessionRevision, async (revision) => {
+    savedCodes.value = new Set()
+    savedNotice.value = ''
+    saveError.value = ''
+    const token = auth.token
+    if (!token) return
+    try {
+        const vouchers = await fetchMyVouchers()
+        if (auth.isCurrentSession(revision, token)) {
+            savedCodes.value = new Set([...savedCodes.value, ...vouchers.map(voucher => voucher.voucher_code)])
+        }
+    } catch { /* Saving remains available if the wallet could not be loaded. */ }
+}, { immediate: true })
+
+async function save(voucher: PublicCampaignVoucher): Promise<void> {
+    if (saving.value) return
+    const currentSlug = slug()
+    const revision = auth.sessionRevision
+    const token = auth.token
+    if (!auth.isCurrentSession(revision, token)) return
+    saving.value = true
+    saveError.value = ''
+    try {
+        await savePublicCampaignVoucher(currentSlug, voucher.id)
+        if (auth.isCurrentSession(revision, token)) {
+            savedCodes.value.add(voucher.code)
+            if (slug() === currentSlug) savedNotice.value = 'Đã lưu mã vào Voucher của tôi.'
+        }
+    } catch (err) {
+        if (slug() === currentSlug && auth.isCurrentSession(revision, token)) {
+            saveError.value = (err as { response?: { data?: { message?: string } } }).response?.data?.message
+                || 'Không lưu được mã. Vui lòng thử lại.'
+        }
+    } finally {
+        saving.value = false
+    }
+}
 
 function formatDate(iso: string): string {
     return new Date(iso).toLocaleDateString('vi-VN')
@@ -199,13 +245,6 @@ function gradientFor(seed: string): string {
     flex-direction: column;
     gap: 8px;
 }
-.eyebrow {
-    display: inline-block;
-    font-size: 12px;
-    font-weight: 700;
-    letter-spacing: 1.4px;
-    color: var(--chili, #d71920);
-}
 .hero-body h1 {
     margin: 0;
     font-size: 30px;
@@ -270,7 +309,7 @@ function gradientFor(seed: string): string {
 }
 .voucher-detail-list li {
     display: grid;
-    grid-template-columns: 100px 1fr auto;
+    grid-template-columns: minmax(100px, 20%) minmax(0, 1fr) auto auto;
     gap: 12px;
     align-items: center;
     padding: 10px 12px;
@@ -286,6 +325,7 @@ function gradientFor(seed: string): string {
     font-size: 12px;
     font-weight: 700;
     text-align: center;
+    overflow-wrap: anywhere;
 }
 .voucher-badge {
     font-weight: 800;
@@ -316,6 +356,22 @@ function gradientFor(seed: string): string {
     font-weight: 700;
     text-decoration: none;
 }
+.voucher-action {
+    display: inline-flex;
+    min-height: 44px;
+    align-items: center;
+    justify-content: center;
+    border: 1px solid transparent;
+    border-radius: var(--radius-button);
+    padding: 8px 14px;
+    background: var(--color-brand-action);
+    color: var(--color-text-inverse);
+    text-decoration: none;
+    font: inherit;
+    font-weight: 700;
+    cursor: pointer;
+}
+.voucher-action:disabled { opacity: .65; cursor: default; }
 @media (max-width: 720px) {
     .hero {
         grid-template-columns: 1fr;
@@ -326,5 +382,7 @@ function gradientFor(seed: string): string {
     .hero-body h1 {
         font-size: 24px;
     }
+    .voucher-detail-list li { grid-template-columns: minmax(85px, 25%) minmax(0, 1fr) auto; }
+    .voucher-action { grid-column: 1 / -1; justify-self: start; }
 }
 </style>

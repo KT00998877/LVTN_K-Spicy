@@ -5,8 +5,10 @@ namespace App\Services;
 use App\Events\CustomerPromoNotificationCreated;
 use App\Models\MarketingCampaign;
 use App\Models\User;
+use App\Models\Voucher;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 
 /**
  * MarketingCampaignService — gửi ưu đãi theo thời điểm hẹn tới khách thân thiết.
@@ -98,13 +100,45 @@ class MarketingCampaignService
         return $query->orderByDesc('total_spent')->get();
     }
 
+    public function sendVoucher(int $voucherId, ?int $customerId): int
+    {
+        return DB::transaction(function () use ($voucherId, $customerId): int {
+            $voucher = Voucher::query()->lockForUpdate()->findOrFail($voucherId);
+            if (!$voucher->is_active || !$voucher->isWithinWindow() || !$voucher->hasGlobalQuota()) {
+                throw ValidationException::withMessages(['voucher' => 'Chỉ gửi được mã đang có hiệu lực và còn lượt sử dụng.']);
+            }
+
+            $customers = User::query()->where('is_active', true)
+                ->whereHas('roles', fn ($roles) => $roles->where('code', 'CUSTOMER'));
+            if ($customerId !== null) {
+                $customers->whereKey($customerId);
+                if (!$customers->exists()) {
+                    throw ValidationException::withMessages(['customer_id' => 'Khách đã chọn không còn hoạt động.']);
+                }
+            }
+
+            $wallet = app(VoucherService::class);
+            $sent = 0;
+            foreach ($customers->lazyById(200) as $customer) {
+                $wallet->saveFor($customer, $voucher);
+                $sent += (int) $this->notify($customer, [
+                    'event' => 'PROMO_CAMPAIGN',
+                    'name' => $voucher->name,
+                    'message' => $voucher->description ?: 'Bạn vừa nhận được mã giảm giá từ K-SPICY.',
+                    'voucher_code' => $voucher->code,
+                    'cta_text' => 'Dùng mã',
+                ], 'voucher:'.$voucher->id.':'.$customer->id);
+            }
+            return $sent;
+        }, 3);
+    }
+
     /**
      * Ghi thông báo một lần cho mỗi cặp chiến dịch và khách.
      */
     public function notifyUser(MarketingCampaign $campaign, User $user): bool
     {
-        $id = (string) Str::uuid();
-        $data = [
+        return $this->notify($user, [
             'event'        => 'PROMO_CAMPAIGN',
             'campaign_id'  => $campaign->id,
             'name'         => $campaign->name,
@@ -114,8 +148,12 @@ class MarketingCampaignService
             'accent_color' => $campaign->accent_color,
             'cta_text'     => $campaign->cta_text,
             'landing_url'  => $campaign->landing_url,
-        ];
+        ], 'promo:'.$campaign->id.':'.$user->id);
+    }
 
+    private function notify(User $user, array $data, string $deduplicationKey): bool
+    {
+        $id = (string) Str::uuid();
         $createdAt = now();
         $inserted = DB::table('notifications')->insertOrIgnore([
             'id' => $id,
@@ -123,7 +161,7 @@ class MarketingCampaignService
             'notifiable_type' => User::class,
             'notifiable_id' => $user->id,
             'data' => json_encode($data, JSON_THROW_ON_ERROR),
-            'deduplication_key' => 'promo:'.$campaign->id.':'.$user->id,
+            'deduplication_key' => $deduplicationKey,
             'created_at' => $createdAt,
             'updated_at' => $createdAt,
         ]);

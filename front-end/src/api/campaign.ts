@@ -114,3 +114,7 @@ export function getPublicCampaign(slug: string): Promise<PublicCampaignDetail> {
         .get<{ success: boolean; data: PublicCampaignDetail }>(`/campaigns/${slug}`)
         .then((r) => r.data.data)
 }
+
+export async function savePublicCampaignVoucher(slug: string, voucherId: number): Promise<void> {
+    await apiClient.post(`/campaigns/${encodeURIComponent(slug)}/save-voucher`, { voucher_id: voucherId })
+}

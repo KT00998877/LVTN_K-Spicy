@@ -74,6 +74,7 @@
                     type="button"
                     class="day-chip"
                     :class="{ on: isChannelActive(c.value) }"
+                    :aria-pressed="isChannelActive(c.value)"
                     :disabled="disabled"
                     @click="toggleChannel(c.value)"
                 >
@@ -96,7 +97,8 @@
 </template>
 
 <script setup lang="ts">
-import type { PromotionConditions } from '@/types/promotion'
+import { computed } from 'vue'
+import type { Channel, PromotionConditions } from '@/types/promotion'
 
 interface Props {
     modelValue: PromotionConditions
@@ -105,7 +107,7 @@ interface Props {
 const props = withDefaults(defineProps<Props>(), { disabled: false })
 const emit = defineEmits<{ 'update:modelValue': [PromotionConditions] }>()
 
-const conditions = props.modelValue ?? {}
+const conditions = computed(() => props.modelValue ?? {})
 
 const dayOptions = [
     { value: 0, label: 'CN' },
@@ -117,32 +119,37 @@ const dayOptions = [
     { value: 6, label: 'T7' },
 ]
 
-const channelOptions = [
-    { value: 'ONLINE', label: 'Online' },
-    { value: 'DINE_IN', label: 'Tại bàn' },
-    { value: 'TAKEAWAY', label: 'Mang đi' },
-] as const
+const channelOptions = computed(() => {
+    const options: { value: Channel; label: string }[] = [
+        { value: 'ONLINE', label: 'Online' },
+        { value: 'DINE_IN', label: 'Tại bàn' },
+    ]
+    if (conditions.value.channels?.includes('TAKEAWAY')) {
+        options.push({ value: 'TAKEAWAY', label: 'Mang đi (cấu hình cũ)' })
+    }
+    return options
+})
 
 function patch(values: Partial<PromotionConditions>): void {
-    emit('update:modelValue', { ...conditions, ...values })
+    emit('update:modelValue', { ...conditions.value, ...values })
 }
 
 function isDayActive(d: number): boolean {
-    return (conditions.days_of_week ?? []).includes(d)
+    return (conditions.value.days_of_week ?? []).includes(d)
 }
 
 function toggleDay(d: number): void {
-    const cur = conditions.days_of_week ?? []
+    const cur = conditions.value.days_of_week ?? []
     const next = cur.includes(d) ? cur.filter((x) => x !== d) : [...cur, d].sort()
     patch({ days_of_week: next })
 }
 
-function isChannelActive(c: 'ONLINE' | 'DINE_IN' | 'TAKEAWAY'): boolean {
-    return (conditions.channels ?? []).includes(c)
+function isChannelActive(c: Channel): boolean {
+    return (conditions.value.channels ?? []).includes(c)
 }
 
-function toggleChannel(c: 'ONLINE' | 'DINE_IN' | 'TAKEAWAY'): void {
-    const cur = conditions.channels ?? []
+function toggleChannel(c: Channel): void {
+    const cur = conditions.value.channels ?? []
     const next = cur.includes(c) ? cur.filter((x) => x !== c) : [...cur, c]
     patch({ channels: next })
 }

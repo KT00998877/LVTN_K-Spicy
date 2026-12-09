@@ -10,6 +10,7 @@ export interface ManagerCampaign {
     id: number
     slug: string
     name: string
+    voucher_code: string | null
     description: string | null
     cover_image_url: string | null
     starts_at: string | null
@@ -24,6 +25,7 @@ export interface ManagerCampaign {
 /** Campaign từ Manager API — chi tiết (kèm promotions). */
 export interface ManagerCampaignDetail extends ManagerCampaign {
     promotions: CampaignPromotionRef[]
+    voucher_id: number | null
 }
 
 export interface CampaignPromotionRef {
@@ -99,6 +101,7 @@ export interface CampaignStats {
 /** Payload cho store/update. */
 export interface CampaignPayload {
     name: string
+    voucher_id?: number
     slug?: string | null
     description?: string | null
     cover_image_url?: string | null

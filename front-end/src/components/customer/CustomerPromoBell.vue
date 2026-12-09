@@ -95,6 +95,7 @@ async function openNotification(item: PromoNotification) {
                     <strong v-else-if="item.data.event === 'FLASH_SALE'" class="notification-kind">Flash Sale</strong>
                     <strong v-else-if="item.data.event === 'COMBO_PROMOTION'" class="notification-kind">Combo món và nước</strong>
                     <strong v-else-if="item.data.event === 'RESERVATION_CONFIRMED' || item.data.event === 'RESERVATION_REJECTED' || item.data.event === 'RESERVATION_CANCELLED'" class="notification-kind">Cập nhật đặt bàn</strong>
+                    <strong v-else-if="item.data.event === 'CONTACT_REPLIED' || item.data.event === 'FOOD_REVIEW_REPLIED'" class="notification-kind">{{ item.data.name }}</strong>
                     <p class="promo-message">{{ item.data.message }}</p>
                     <div v-if="item.data.voucher_code" class="promo-code-row">
                         <code class="promo-code">{{ item.data.voucher_code }}</code>

@@ -2,10 +2,13 @@
     <NavbarHome />
     <main class="campaign-list">
         <header class="page-hero">
-            <span>MÌ CAY HÀN QUỐC</span>
             <h1>Tin khuyến mãi</h1>
-            <p>Tổng hợp các chương trình giảm giá, combo và ưu đãi đang chạy tại nhà hàng.</p>
+            <p>Khám phá các chương trình đang diễn ra và lưu mã giảm giá vào tài khoản.</p>
         </header>
+        <nav class="news-tabs" aria-label="Loại tin">
+            <RouterLink :to="{ name: 'customer-news' }">Tin mới</RouterLink>
+            <RouterLink :to="{ name: 'campaign-list' }">Tin khuyến mãi</RouterLink>
+        </nav>
 
         <p v-if="store.loading" class="state" role="status">Đang tải chiến dịch…</p>
         <p v-else-if="store.error" class="state error" role="alert">
@@ -15,8 +18,7 @@
 
         <template v-else>
             <p v-if="!store.rows.length" class="state empty">
-                <strong>Hiện chưa có chiến dịch nào đang chạy.</strong>
-                <small>Hãy quay lại sau hoặc đăng ký nhận tin để không bỏ lỡ ưu đãi.</small>
+                <strong>Hiện chưa có chương trình ưu đãi.</strong>
             </p>
 
             <section v-else class="campaign-grid">
@@ -27,7 +29,7 @@
                     class="card"
                 >
                     <div class="cover">
-                        <img v-if="c.cover_image_url" :src="c.cover_image_url" :alt="c.name" loading="lazy" />
+                        <img v-if="c.cover_image_url" :src="imageUrl(c.cover_image_url)" :alt="c.name" loading="lazy" />
                         <div v-else class="cover-fallback" :style="{ background: gradientFor(c.slug) }">
                             <span>{{ initials(c.name) }}</span>
                         </div>
@@ -71,6 +73,7 @@ import { RouterLink } from 'vue-router'
 import NavbarHome from '@/components/home/NavbarHome.vue'
 import FooterHome from '@/components/home/FooterHome.vue'
 import { usePublicCampaignsStore } from '@/stores/publicCampaigns'
+import { imageUrl } from '@/utils/image'
 
 const store = usePublicCampaignsStore()
 
@@ -105,6 +108,9 @@ onMounted(() => {
 </script>
 
 <style scoped>
+.news-tabs { display: flex; justify-content: center; gap: 12px; margin: 16px auto 24px; }
+.news-tabs a { padding: 8px 16px; border-radius: var(--radius-pill); color: var(--color-text); text-decoration: none; font-weight: 600; }
+.news-tabs a.router-link-active { color: var(--color-text-inverse); background: var(--color-brand-primary); }
 .campaign-list {
     min-height: 65vh;
     background: var(--color-cream);

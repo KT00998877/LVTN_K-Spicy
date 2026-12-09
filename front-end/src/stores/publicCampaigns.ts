@@ -6,6 +6,7 @@ import { defineStore } from 'pinia'
 import { listPublicCampaigns, getPublicCampaign, type ListPublicCampaignsParams } from '@/api/campaign'
 import type { PublicCampaign, PublicCampaignDetail } from '@/types/campaign'
 import type { Paginated } from '@/types/voucher'
+import { beginRead } from '@/utils/realtime'
 
 export const usePublicCampaignsStore = defineStore('publicCampaigns', {
     state: () => ({
@@ -40,18 +41,20 @@ export const usePublicCampaignsStore = defineStore('publicCampaigns', {
         },
 
         async loadDetail(slug: string): Promise<PublicCampaignDetail | null> {
+            const isCurrent = beginRead(this, 'detail', false)
             this.detailLoading = true
             this.detailError = ''
             this.detail = null
             try {
                 const d = await getPublicCampaign(slug)
+                if (!isCurrent()) return null
                 this.detail = d
                 return d
             } catch {
-                this.detailError = 'Chiến dịch không tồn tại hoặc đã kết thúc.'
+                if (isCurrent()) this.detailError = 'Chương trình không tồn tại hoặc đã kết thúc.'
                 return null
             } finally {
-                this.detailLoading = false
+                if (isCurrent()) this.detailLoading = false
             }
         },
     },

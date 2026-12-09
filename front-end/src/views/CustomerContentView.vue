@@ -230,7 +230,6 @@ interface Related {
 const home = useHomeStore(), route = useRoute()
 const sections = [
     { code: 'NEWS', path: 'tin-moi', title: 'Tin mới' },
-    { code: 'OPENING', path: 'tin-khai-truong', title: 'Tin khai trương' },
     { code: 'PROMOTION', path: 'tin-khuyen-mai', title: 'Tin khuyến mãi' },
 ] as const
 
@@ -266,7 +265,6 @@ const safeContent = computed(() => post.value?.content ?? '')
 
 function sectionBadge(s: string | undefined): string {
     switch (s) {
-        case 'OPENING': return 'Khai trương'
         case 'PROMOTION': return 'Khuyến mãi'
         case 'NEWS':
         default: return 'Tin mới'
@@ -391,7 +389,6 @@ function scrollTop() {
 
 watch(() => route.fullPath, () => {
     error.value = ''
-    notice.value = ''
     void fetchNews(1)
 })
 

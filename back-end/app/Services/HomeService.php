@@ -297,6 +297,7 @@ class HomeService
         return DB::table('blogs as b')
             ->leftJoin('users as u', 'u.id', '=', 'b.author_id')
             ->where('b.status', 'PUBLISHED')
+            ->where('b.news_section', 'NEWS')
             ->orderByDesc('b.published_at')
             ->limit($limit)
             ->get([

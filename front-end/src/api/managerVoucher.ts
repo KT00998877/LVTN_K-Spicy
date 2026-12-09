@@ -62,6 +62,25 @@ export function updateManagerVoucher(id: number, payload: VoucherPayload): Promi
         .then((r) => r.data.data)
 }
 
+export async function sendManagerVoucher(id: number, recipient: { audience: 'all' } | { audience: 'customer'; customer_id: number }): Promise<number> {
+    const { data } = await apiClient.post<{ data: { sent_count: number } }>(`/staff/manager/vouchers/${id}/send`, recipient)
+    return data.data.sent_count
+}
+
+export interface VoucherRecipient {
+    id: number
+    name: string
+    email: string
+    phone: string | null
+}
+
+export async function findVoucherRecipients(search: string): Promise<VoucherRecipient[]> {
+    const { data } = await apiClient.get<{ data: VoucherRecipient[] }>('/staff/dashboard/accounts', {
+        params: { role: 'CUSTOMER', active: '1', search },
+    })
+    return data.data
+}
+
 export function deleteManagerVoucher(id: number): Promise<{ message: string }> {
     return apiClient
         .delete<{ success: boolean; message: string }>(`/staff/manager/vouchers/${id}`)

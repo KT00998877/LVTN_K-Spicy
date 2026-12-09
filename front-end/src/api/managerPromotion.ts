@@ -86,7 +86,7 @@ export function listPromotionUsages(
 
 export interface PreviewPayload {
     subtotal: number
-    channel?: 'ONLINE' | 'DINE_IN' | 'TAKEAWAY'
+    channel?: 'ONLINE' | 'DINE_IN'
     items: PreviewCartItem[]
     user_total_orders?: number
     loyalty_tier_id?: number

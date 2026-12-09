@@ -39,6 +39,8 @@ Route::middleware('auth:sanctum')->get('/loyalty/me', [LoyaltyTierController::cl
 Route::get('/campaigns', [\App\Http\Controllers\Api\PublicCampaignController::class, 'index']);
 Route::get('/campaigns/{slug}', [\App\Http\Controllers\Api\PublicCampaignController::class, 'show'])
     ->where('slug', '[a-z0-9-]+');
+Route::post('/campaigns/{slug}/save-voucher', [\App\Http\Controllers\Api\PublicCampaignController::class, 'saveVoucher'])
+    ->where('slug', '[a-z0-9-]+')->middleware('auth:sanctum');
 
 // Phase 1 — Ưu đãi nổi bật (banner + mã voucher cho trang chủ, xem được khi chưa đăng nhập).
 Route::get('/promotions/featured', [\App\Http\Controllers\Api\CustomerNotificationController::class, 'featuredPromotions']);
@@ -454,6 +456,7 @@ Route::prefix('staff')->group(function () {
             Route::put('/{id}',           [$ctrl, 'update'])->whereNumber('id');
             Route::delete('/{id}',        [$ctrl, 'destroy'])->whereNumber('id');
             Route::post('/{id}/toggle',   [$ctrl, 'toggle'])->whereNumber('id');
+            Route::post('/{id}/send',     [$ctrl, 'send'])->whereNumber('id');
             Route::get('/{id}/usages',    [$ctrl, 'usages'])->whereNumber('id');
         });
 

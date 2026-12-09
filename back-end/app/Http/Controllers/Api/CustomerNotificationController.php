@@ -88,8 +88,8 @@ class CustomerNotificationController extends Controller
     {
         $campaigns = MarketingCampaign::live()
             ->whereHas('voucher', fn ($query) => $query
-                ->whereNull('ends_at')
-                ->orWhere('ends_at', '>=', now()))
+                ->where('is_public', true)
+                ->where(fn ($window) => $window->whereNull('ends_at')->orWhere('ends_at', '>=', now())))
             ->with('voucher')
             ->limit(10)
             ->get()
@@ -124,7 +124,7 @@ class CustomerNotificationController extends Controller
             }
 
             $voucher = $campaign->voucher;
-            if (!$voucher || !$voucher->is_active || !$voucher->isWithinWindow() || !$voucher->hasGlobalQuota()) {
+            if (!$voucher || $voucher->is_public === false || !$voucher->is_active || !$voucher->isWithinWindow() || !$voucher->hasGlobalQuota()) {
                 throw ValidationException::withMessages([
                     'promotion' => ['Ưu đãi đã hết hạn hoặc hết lượt sử dụng.'],
                 ]);
@@ -160,6 +160,18 @@ class CustomerNotificationController extends Controller
     public function myVouchers(Request $request): JsonResponse
     {
         $entries = collect();
+        $saved = DB::table('saved_vouchers')->join('vouchers', 'vouchers.id', '=', 'saved_vouchers.voucher_id')
+            ->where('saved_vouchers.user_id', $request->user()->id)
+            ->get(['vouchers.id', 'vouchers.code', 'saved_vouchers.saved_at']);
+        foreach ($saved as $voucher) {
+            $entries->push([
+                'id' => 'saved:'.$voucher->id,
+                'voucher_code' => $voucher->code,
+                'name' => null,
+                'message' => null,
+                'received_at' => $voucher->saved_at,
+            ]);
+        }
         $claims = MarketingCampaignClaim::query()
             ->where('user_id', $request->user()->id)
             ->with('campaign')

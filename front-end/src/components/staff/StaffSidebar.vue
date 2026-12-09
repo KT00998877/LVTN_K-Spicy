@@ -139,7 +139,7 @@ const managerGroups = [
         { path: '/staff/manager/online-orders', label: 'Đơn giao hàng' },
     ] },
     { id: 'promotions', label: 'Khuyến mãi & Voucher', items: [
-        { path: '/staff/manager/promotions', label: 'Mã giảm giá & Chiến dịch' },
+        { path: '/staff/manager/promotions', label: 'Khuyến mãi' },
         { path: '/staff/manager/flash-sales', label: 'Flash Sale' },
         { path: '/staff/manager/marketing', label: 'Quản lý bài viết' },
     ] },
@@ -204,7 +204,7 @@ const menuByRole: Record<StaffRole, MenuItem[]> = {
         { path: '/staff/manager/menu',       label: 'Quản lý món',       roles: ['MANAGER'] },
         { path: '/staff/manager/inventory',  label: 'Kho & Nguyên liệu', roles: ['MANAGER'] },
         { path: '/staff/manager/daily-stock', label: 'Sổ kho hằng ngày',roles: ['MANAGER'] },
-        { path: '/staff/manager/promotions', label: 'Khuyến mãi & Voucher', roles: ['MANAGER'] },
+        { path: '/staff/manager/promotions', label: 'Khuyến mãi', roles: ['MANAGER'] },
         { path: '/staff/manager/accounts',   label: 'Tài khoản & nhân viên', roles: ['MANAGER'] },
         { path: '/staff/manager/report',     label: 'Báo cáo',           roles: ['MANAGER'] },
     ],

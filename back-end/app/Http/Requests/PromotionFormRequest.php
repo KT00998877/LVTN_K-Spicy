@@ -3,6 +3,7 @@
 namespace App\Http\Requests;
 
 use App\Enums\{Channel, PromotionKind, StackingMode};
+use App\Models\Promotion;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
@@ -101,6 +102,13 @@ class PromotionFormRequest extends FormRequest
             $conditions = $this->input('conditions', []);
             if (isset($conditions['channels']) && is_array($conditions['channels'])) {
                 $valid = Channel::values();
+                $id = $this->route('id');
+                if ($id && in_array('TAKEAWAY', $conditions['channels'], true)) {
+                    $existing = Promotion::find($id)?->conditions['channels'] ?? [];
+                    if (in_array('TAKEAWAY', $existing, true)) {
+                        $valid[] = 'TAKEAWAY';
+                    }
+                }
                 foreach ($conditions['channels'] as $ch) {
                     if (!in_array($ch, $valid, true)) {
                         $v->errors()->add('conditions.channels', 'Kênh bán không hợp lệ: '.$ch);

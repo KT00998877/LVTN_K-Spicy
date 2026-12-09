@@ -4,7 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\{AuditLog, User, Voucher, VoucherUsage};
-use App\Services\{AuditLogService, Money, VoucherService};
+use App\Services\{AuditLogService, MarketingCampaignService, Money, VoucherService};
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -86,6 +86,19 @@ class ManagerVoucherController extends Controller
         return response()->json([
             'success' => true,
             'data'    => $this->format($voucher),
+        ]);
+    }
+
+    public function send(Request $request, int $id, MarketingCampaignService $campaigns): JsonResponse
+    {
+        $data = $request->validate([
+            'audience' => ['required', Rule::in(['all', 'customer'])],
+            'customer_id' => ['required_if:audience,customer', 'prohibited_if:audience,all', 'integer', 'min:1'],
+        ]);
+
+        return response()->json([
+            'success' => true,
+            'data' => ['sent_count' => $campaigns->sendVoucher($id, $data['customer_id'] ?? null)],
         ]);
     }
 
@@ -245,7 +258,7 @@ class ManagerVoucherController extends Controller
         $stub->id = -1;
 
         try {
-            $preview = app(VoucherService::class)->preview($stub, strtoupper($data['code']), (float) $data['subtotal']);
+            $preview = app(VoucherService::class)->preview($stub, strtoupper($data['code']), (float) $data['subtotal'], requireAccess: false);
         } catch (ValidationException $e) {
             return response()->json([
                 'success' => false,
@@ -311,6 +324,7 @@ class ManagerVoucherController extends Controller
 
         if ($voucher === null) {
             $payload['created_by'] = $request->user()->id;
+            $payload['is_public'] = false;
             return Voucher::create($payload);
         }
 

@@ -31,6 +31,7 @@ class MarketingCampaignClaimTest extends TestCase
         });
         Schema::create('vouchers', function (Blueprint $table): void {
             $table->id();
+            $table->boolean('is_public')->default(true);
             $table->string('code')->unique();
             $table->string('name');
             $table->string('type');
@@ -65,6 +66,12 @@ class MarketingCampaignClaimTest extends TestCase
             $table->unsignedBigInteger('created_by')->nullable();
             $table->timestamps();
             $table->softDeletes();
+        });
+        Schema::create('saved_vouchers', function (Blueprint $table): void {
+            $table->unsignedBigInteger('user_id');
+            $table->unsignedBigInteger('voucher_id');
+            $table->timestamp('saved_at');
+            $table->primary(['user_id', 'voucher_id']);
         });
         Schema::create('marketing_campaign_claims', function (Blueprint $table): void {
             $table->id();

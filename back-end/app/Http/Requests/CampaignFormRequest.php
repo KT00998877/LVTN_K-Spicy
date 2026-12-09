@@ -28,6 +28,7 @@ class CampaignFormRequest extends FormRequest
 
         return [
             'name'             => ['required', 'string', 'max:150'],
+            'voucher_id'       => ['sometimes', 'required', 'integer', 'exists:vouchers,id'],
             'slug'             => ['nullable', 'string', 'max:120', 'regex:/^[a-z0-9-]+$/',
                 Rule::unique('campaigns', 'slug')->ignore($id)],
             'description'      => ['nullable', 'string', 'max:2000'],

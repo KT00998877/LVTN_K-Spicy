@@ -37,9 +37,9 @@ class VoucherService
      *
      * @return array{code:string,name:string,type:string,value:float,discount:int,min_order_subtotal:int}
      */
-    public function preview(User $user, string $code, float $subtotal): array
+    public function preview(User $user, string $code, float $subtotal, bool $requireAccess = true): array
     {
-        $voucher = $this->findUsable($user, $code, $subtotal);
+        $voucher = $this->findUsable($user, $code, $subtotal, $requireAccess);
 
         $discount = $voucher->calculateDiscount($subtotal);
 
@@ -95,15 +95,28 @@ class VoucherService
         $usage->delete();
     }
 
+    public function saveFor(User $user, Voucher $voucher): void
+    {
+        DB::table('saved_vouchers')->insertOrIgnore([
+            'user_id' => $user->id,
+            'voucher_id' => $voucher->id,
+            'saved_at' => now(),
+        ]);
+    }
+
     /**
      * Lấy voucher + validate. Ném ValidationException nếu không dùng được.
      */
-    private function findUsable(User $user, string $code, float $subtotal): Voucher
+    private function findUsable(User $user, string $code, float $subtotal, bool $requireAccess = true): Voucher
     {
         $code = strtoupper(trim($code));
         $voucher = Voucher::where('code', $code)->first();
         if (!$voucher) {
             throw ValidationException::withMessages(['voucher_code' => 'Mã giảm giá không tồn tại.']);
+        }
+        if ($requireAccess && $voucher->is_public === false && !DB::table('saved_vouchers')
+            ->where('user_id', $user->id)->where('voucher_id', $voucher->id)->exists()) {
+            throw ValidationException::withMessages(['voucher_code' => 'Mã này cần được gửi cho bạn hoặc lưu từ chương trình ưu đãi.']);
         }
         if (!$voucher->is_active) {
             throw ValidationException::withMessages(['voucher_code' => 'Mã giảm giá đang tạm ngưng.']);

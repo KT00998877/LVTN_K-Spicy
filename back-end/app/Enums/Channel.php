@@ -5,24 +5,21 @@ namespace App\Enums;
 /**
  * Kênh bán hàng — dùng cho điều kiện promotion và voucher.
  *
- * Đồng bộ với giá trị `order_type` của bảng `orders` (siêu thị nhỏ: ONLINE / DINE_IN / TAKEAWAY).
+ * Kênh bán đang hỗ trợ: ONLINE và DINE_IN.
  *
  *  - ONLINE:   Khách đặt qua web/app, giao tận nơi (delivery).
  * - DINE_IN:  Khách ăn tại bàn nhà hàng.
- * - TAKEAWAY: Khách đến lấy mang đi (pickup).
  */
 enum Channel: string
 {
     case ONLINE  = 'ONLINE';
     case DINE_IN = 'DINE_IN';
-    case TAKEAWAY = 'TAKEAWAY';
 
     public function label(): string
     {
         return match ($this) {
             self::ONLINE   => 'Đặt online (giao tận nơi)',
             self::DINE_IN  => 'Ăn tại nhà hàng',
-            self::TAKEAWAY => 'Mang đi',
         };
     }
 

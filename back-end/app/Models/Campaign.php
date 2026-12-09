@@ -29,7 +29,7 @@ class Campaign extends Model
     protected $fillable = [
         'slug', 'name', 'cover_image_url', 'description',
         'starts_at', 'ends_at', 'is_active',
-        'marketing_meta', 'created_by',
+        'marketing_meta', 'created_by', 'voucher_id',
     ];
 
     protected function casts(): array
@@ -52,6 +52,11 @@ class Campaign extends Model
     public function promotions(): HasMany
     {
         return $this->hasMany(Promotion::class);
+    }
+
+    public function voucher(): BelongsTo
+    {
+        return $this->belongsTo(Voucher::class);
     }
 
     /** Hiện đang trong thời gian chạy (bỏ qua is_active). */

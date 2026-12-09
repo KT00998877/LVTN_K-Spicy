@@ -4,8 +4,11 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\{Campaign, Promotion, Voucher};
+use App\Services\VoucherService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 /**
  * PublicCampaignController — API cho khách (Phase 5).
@@ -50,38 +53,40 @@ class PublicCampaignController extends Controller
 
     public function show(string $slug): JsonResponse
     {
-        $campaign = Campaign::query()
+        $campaign = Campaign::live()
             ->where('slug', $slug)
-            ->with(['promotions' => function ($q) {
+            ->with(['voucher', 'promotions' => function ($q) {
                 $q->where('is_active', true)->orderByDesc('priority')->orderByDesc('id');
             }])
             ->firstOrFail();
 
-        if (!$campaign->is_active) {
-            // Không chặn 404 — trả 404 để khách biết campaign không còn chạy.
-            abort(404, 'Chiến dịch không còn hoạt động.');
-        }
-
-        $vouchers = Voucher::query()
-            ->where('is_active', true)
-            ->where(function ($q) {
-                $q->whereNull('starts_at')->orWhere('starts_at', '<=', now());
-            })
-            ->where(function ($q) {
-                $q->whereNull('ends_at')->orWhere('ends_at', '>=', now());
-            })
-            ->where(function ($q) use ($campaign) {
-                $q->where('campaign_id', $campaign->id)
-                    ->orWhereNull('campaign_id');
-            })
-            ->orderByDesc('id')
-            ->limit(20)
-            ->get(['id', 'code', 'name', 'type', 'value', 'min_order_subtotal', 'ends_at']);
-
         return response()->json([
             'success' => true,
-            'data'    => $this->formatDetail($campaign, $vouchers),
+            'data'    => $this->formatDetail($campaign, collect([$campaign->voucher])->filter($this->voucherAvailable(...))),
         ]);
+    }
+
+    public function saveVoucher(Request $request, string $slug, VoucherService $wallet): JsonResponse
+    {
+        $data = $request->validate(['voucher_id' => ['required', 'integer', 'min:1']]);
+        $user = $request->user();
+        abort_unless($user->is_active && $user->roles()->where('code', 'CUSTOMER')->exists(), 403);
+
+        DB::transaction(function () use ($user, $slug, $data, $wallet): void {
+            $campaign = Campaign::live()->where('slug', $slug)->lockForUpdate()->firstOrFail();
+            $voucher = $campaign->voucher()->lockForUpdate()->first();
+            if (!$this->voucherAvailable($voucher) || (int) $voucher->id !== (int) $data['voucher_id']) {
+                throw ValidationException::withMessages(['voucher_id' => 'Mã của chương trình đã thay đổi hoặc hết hiệu lực.']);
+            }
+            $wallet->saveFor($user, $voucher);
+        }, 3);
+
+        return response()->json(['success' => true, 'message' => 'Đã lưu mã vào tài khoản của bạn.']);
+    }
+
+    private function voucherAvailable(?Voucher $voucher): bool
+    {
+        return $voucher && $voucher->is_active && $voucher->isWithinWindow() && $voucher->hasGlobalQuota();
     }
 
     /* ============================================================ */

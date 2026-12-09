@@ -1,10 +1,9 @@
 <template>
-    <dialog ref="dialogEl" class="voucher-modal" @cancel="cancel" @click="backdrop">
+    <dialog ref="dialogEl" class="voucher-modal" aria-labelledby="voucher-form-title" @cancel.prevent="close" @click="backdrop">
         <form class="modal-form" @submit.prevent="submit">
             <header class="modal-head">
                 <div>
-                    <span class="eyebrow">{{ editingId ? 'CẬP NHẬT' : 'TẠO MỚI' }}</span>
-                    <h3>{{ editingId ? 'Sửa mã giảm giá' : 'Thêm mã giảm giá' }}</h3>
+                    <h3 id="voucher-form-title">{{ editingId ? 'Sửa mã giảm giá' : 'Tạo mã giảm giá' }}</h3>
                 </div>
                 <button type="button" class="icon-btn" :disabled="saving" aria-label="Đóng" @click="close">×</button>
             </header>
@@ -31,12 +30,7 @@
                         </label>
                     </div>
 
-                <label>
-                    Mô tả
-                    <textarea v-model="form.description" maxlength="500" rows="2" :disabled="saving" placeholder="Mô tả ngắn cho khách (tuỳ chọn)" />
-                </label>
-
-                <fieldset class="grid-3" :disabled="saving">
+                <fieldset class="grid-2" :disabled="saving">
                     <label>
                         Loại giảm
                         <select v-model="form.type">
@@ -49,13 +43,18 @@
                         <input v-model.number="form.value" type="number" min="0" step="1" required :disabled="saving" />
                         <small>{{ form.type === 'PERCENT' ? 'Từ 1 đến 100. Ví dụ 20 = 20%.' : 'Tối thiểu 1.000đ. Ví dụ 20000.' }}</small>
                     </label>
-                    <label v-if="form.type === 'PERCENT'">
-                        Trần giảm (đ)
-                        <input v-model.number="form.max_discount_amount" type="number" min="0" step="1000" placeholder="Không giới hạn" :disabled="saving" />
-                        <small>Giảm tối đa bao nhiêu đồng / đơn.</small>
-                    </label>
                 </fieldset>
 
+                <details class="settings">
+                    <summary>Điều kiện sử dụng và thời hạn (tùy chọn)</summary>
+                    <label>
+                        Lời nhắn cho khách
+                        <textarea v-model="form.description" maxlength="500" rows="2" :disabled="saving" />
+                    </label>
+                    <label v-if="form.type === 'PERCENT'">
+                        Giảm tối đa (đ)
+                        <input v-model.number="form.max_discount_amount" type="number" min="0" step="1000" placeholder="Không giới hạn" :disabled="saving" />
+                    </label>
                 <fieldset class="grid-2">
                     <label>
                         Đơn tối thiểu (đ)
@@ -90,20 +89,6 @@
                     <input v-model="form.is_active" type="checkbox" :disabled="saving" />
                     Đang kích hoạt
                 </label>
-
-                <details class="hint">
-                    <summary>Xem trước khách sẽ thấy</summary>
-                    <div class="preview-card">
-                        <div class="badge">{{ previewBadge }}</div>
-                        <div>
-                            <strong>{{ form.name || 'Tên mã voucher' }}</strong>
-                            <small>{{ form.description || 'Mô tả ngắn mô tả quyền lợi của khách.' }}</small>
-                            <small class="meta">
-                                <span v-if="form.min_order_subtotal">Đơn từ {{ formatMoney(form.min_order_subtotal) }}</span>
-                                <span v-if="form.ends_at">HSD: {{ formatDate(form.ends_at) }}</span>
-                            </small>
-                        </div>
-                    </div>
                 </details>
             </div>
 
@@ -118,12 +103,13 @@
 </template>
 
 <script setup lang="ts">
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, reactive, ref } from 'vue'
 import type { ManagerVoucher, VoucherPayload } from '@/api/managerVoucher'
 
 interface Props {
     /** Truyền voucher cần sửa; không truyền = tạo mới. */
     voucher?: ManagerVoucher | null
+    saving: boolean
 }
 
 const props = defineProps<Props>()
@@ -133,7 +119,6 @@ const emit = defineEmits<{
 }>()
 
 const dialogEl = ref<HTMLDialogElement>()
-const saving = ref(false)
 const formError = ref('')
 
 const originalUsedCount = computed<number | null>(() => props.voucher?.used_count ?? null)
@@ -157,10 +142,9 @@ const form = reactive(blankForm())
 
 const editingId = computed(() => props.voucher?.id ?? null)
 
-watch(
-    () => props.voucher,
-    (v) => {
-        if (!v) return
+function open(v?: ManagerVoucher): void {
+    Object.assign(form, blankForm())
+    if (v) {
         form.code = v.code
         form.name = v.name
         form.description = v.description || ''
@@ -173,20 +157,10 @@ watch(
         form.starts_at = toLocalInput(v.starts_at)
         form.ends_at = toLocalInput(v.ends_at)
         form.is_active = v.is_active
-    },
-    { immediate: true },
-)
-
-const previewBadge = computed(() => {
-    if (form.type === 'PERCENT' && form.value > 0) {
-        const n = Number(form.value)
-        return `-${Number.isInteger(n) ? n : n.toFixed(1)}%`
     }
-    if (form.type === 'FIXED' && form.value > 0) {
-        return `-${formatMoney(form.value)}`
-    }
-    return '—'
-})
+    formError.value = ''
+    dialogEl.value?.showModal()
+}
 
 const canSubmit = computed(() => {
     if (!form.code.trim() || !form.name.trim()) return false
@@ -201,51 +175,34 @@ function onCodeInput(e: Event) {
     form.code = target.value.toUpperCase().replace(/\s/g, '')
 }
 
-function open() {
-    formError.value = ''
-    dialogEl.value?.showModal()
-}
 function close() {
-    if (saving.value) return
+    if (props.saving) return
     dialogEl.value?.close()
     Object.assign(form, blankForm())
     emit('cancel')
-}
-function cancel(e: Event) {
-    if (saving.value) {
-        e.preventDefault()
-        return
-    }
-    Object.assign(form, blankForm())
 }
 function backdrop(e: MouseEvent) {
     if (e.target === dialogEl.value) close()
 }
 
 function submit() {
-    if (!canSubmit.value || saving.value) return
-    saving.value = true
-    try {
-        const payload: VoucherPayload & { id?: number } = {
-            code: form.code.trim(),
-            name: form.name.trim(),
-            description: form.description.trim() || null,
-            type: form.type,
-            value: Number(form.value),
-            max_discount_amount: form.max_discount_amount != null && form.max_discount_amount > 0 ? Number(form.max_discount_amount) : null,
-            min_order_subtotal: Number(form.min_order_subtotal) || 0,
-            usage_limit: form.usage_limit != null && form.usage_limit > 0 ? Number(form.usage_limit) : null,
-            usage_limit_per_user: form.usage_limit_per_user != null && form.usage_limit_per_user > 0 ? Number(form.usage_limit_per_user) : null,
-            starts_at: form.starts_at ? toIso(form.starts_at) : null,
-            ends_at: form.ends_at ? toIso(form.ends_at) : null,
-            is_active: form.is_active,
-        }
-        if (editingId.value) payload.id = editingId.value
-        emit('save', payload)
-        dialogEl.value?.close()
-    } finally {
-        saving.value = false
-    }
+    if (!canSubmit.value || props.saving) return
+    formError.value = ''
+    emit('save', {
+        id: editingId.value ?? undefined,
+        code: form.code.trim(),
+        name: form.name.trim(),
+        description: form.description.trim() || null,
+        type: form.type,
+        value: Number(form.value),
+        max_discount_amount: form.max_discount_amount != null && form.max_discount_amount > 0 ? Number(form.max_discount_amount) : null,
+        min_order_subtotal: Number(form.min_order_subtotal) || 0,
+        usage_limit: form.usage_limit != null && form.usage_limit > 0 ? Number(form.usage_limit) : null,
+        usage_limit_per_user: form.usage_limit_per_user != null && form.usage_limit_per_user > 0 ? Number(form.usage_limit_per_user) : null,
+        starts_at: form.starts_at ? toIso(form.starts_at) : null,
+        ends_at: form.ends_at ? toIso(form.ends_at) : null,
+        is_active: form.is_active,
+    })
 }
 
 function toLocalInput(iso: string | null): string {
@@ -260,16 +217,11 @@ function toIso(local: string): string {
     return d.toISOString()
 }
 
-function formatMoney(n: number): string {
-    return n.toLocaleString('vi-VN') + 'đ'
+function showError(message: string): void {
+    formError.value = message
 }
 
-function formatDate(iso: string): string {
-    const d = new Date(iso)
-    return d.toLocaleDateString('vi-VN')
-}
-
-defineExpose({ open, close })
+defineExpose({ open, close, showError })
 </script>
 
 <style scoped>
@@ -294,7 +246,6 @@ defineExpose({ open, close })
 }
 .modal-head { border-bottom: 1px solid rgba(26, 14, 6, 0.08); }
 .modal-foot { border-top: 1px solid rgba(26, 14, 6, 0.08); background: rgba(255, 255, 255, 0.6); }
-.eyebrow { display: inline-block; font-size: 11px; font-weight: 700; letter-spacing: 1.4px; color: var(--chili, #D71920); margin-bottom: 4px; }
 .modal-head h3 { margin: 0; font-size: 18px; font-weight: 700; }
 
 .modal-body { padding: 22px 24px; overflow: auto; display: flex; flex-direction: column; gap: 18px; }
@@ -314,7 +265,7 @@ defineExpose({ open, close })
     box-shadow: 0 0 0 3px rgba(215, 25, 32, 0.18);
 }
 
-.grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; border: 0; padding: 0; margin: 0; }
 .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; border: 0; padding: 0; margin: 0; }
 
 .checkbox { flex-direction: row !important; align-items: center; gap: 10px !important; font-weight: 500; }
@@ -345,16 +296,9 @@ defineExpose({ open, close })
 }
 .icon-btn:hover { background: rgba(26, 14, 6, 0.06); }
 
-.hint { border: 1px dashed rgba(26, 14, 6, 0.18); border-radius: 10px; padding: 12px 14px; background: rgba(255, 255, 255, 0.5); }
-.hint summary { cursor: pointer; font-size: 12px; color: #7a6e63; font-weight: 600; }
-.preview-card { margin-top: 10px; display: flex; align-items: center; gap: 12px; padding: 12px; background: #fff; border-radius: 10px; }
-.preview-card .badge {
-    background: var(--chili, #D71920); color: #fff; font-weight: 700;
-    padding: 8px 12px; border-radius: 8px; font-size: 16px; min-width: 64px; text-align: center;
-}
-.preview-card strong { display: block; }
-.preview-card small { display: block; color: #7a6e63; font-size: 12px; }
-.preview-card .meta { display: flex; gap: 12px; margin-top: 4px; }
+.settings { border-top: 1px solid var(--color-border); padding-top: 12px; }
+.settings summary { cursor: pointer; font-weight: 600; }
+.settings > :not(summary) { margin-top: 12px; }
 
 @media (max-width: 600px) {
     .grid-2, .grid-3 { grid-template-columns: 1fr; }

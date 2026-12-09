@@ -10,11 +10,11 @@ class CustomerPagesController extends Controller
 {
     public function __construct(private readonly BlogService $blogs) {}
 
-    private function published() { return Blog::query()->where('status','PUBLISHED')->whereNotNull('published_at')->where('published_at','<=',now()); }
+    private function published() { return Blog::query()->where('status','PUBLISHED')->where('news_section','!=','OPENING')->whereNotNull('published_at')->where('published_at','<=',now()); }
 
     public function news(Request $request)
     {
-        $d=$request->validate(['section'=>['required','in:NEWS,OPENING,PROMOTION']]);
+        $d=$request->validate(['section'=>['required','in:NEWS,PROMOTION']]);
         return response()->json($this->published()->where('news_section',$d['section'])->orderByDesc('published_at')->orderByDesc('id')->paginate(9,['id','title','slug','excerpt','cover_image','published_at','news_section','category','reading_time']));
     }
 

@@ -4,12 +4,13 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Http\Requests\CampaignFormRequest;
-use App\Models\{AuditLog, Campaign, Promotion};
+use App\Models\{AuditLog, Campaign, Promotion, Voucher};
 use App\Services\AuditLogService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 
 /**
  * ManagerCampaignController — CRUD campaign cho MANAGER (Phase 5).
@@ -36,6 +37,7 @@ class ManagerCampaignController extends Controller
     public function index(Request $request): JsonResponse
     {
         $query = Campaign::query()
+            ->with('voucher:id,code')
             ->withCount('promotions')
             ->orderByDesc('starts_at')
             ->orderByDesc('id');
@@ -131,7 +133,7 @@ class ManagerCampaignController extends Controller
             'ends_at'          => $campaign->ends_at?->toIso8601String(),
             'is_active'        => $campaign->is_active,
         ];
-        $payload = $this->payloadFromRequest($request);
+        $payload = $this->payloadFromRequest($request, $campaign);
         // Không cho phép đè slug=null khi update — giữ nguyên slug cũ nếu request không truyền.
         if (empty($payload['slug'])) {
             $payload['slug'] = $campaign->slug;
@@ -231,17 +233,13 @@ class ManagerCampaignController extends Controller
             ->selectRaw('COUNT(*) AS total_uses, COALESCE(SUM(discount_amount), 0) AS total_discount')
             ->first();
 
-        $vouchersCount = \DB::table('vouchers')
-            ->where('campaign_id', $campaign->id)
-            ->count();
-
         return response()->json([
             'success' => true,
             'data'    => [
                 'campaign_id'           => (int) $campaign->id,
                 'promotions_count'      => $campaign->promotions->count(),
                 'promotions_active'     => $campaign->promotions->where('is_active', true)->count(),
-                'vouchers_count'        => (int) $vouchersCount,
+                'vouchers_count'        => $campaign->voucher_id ? 1 : 0,
                 'total_uses'            => (int) ($row->total_uses ?? 0),
                 'total_discount'        => (float) ($row->total_discount ?? 0),
                 'is_live'               => $campaign->isLive(),
@@ -256,10 +254,22 @@ class ManagerCampaignController extends Controller
     /**
      * @return array<string, mixed>
      */
-    private function payloadFromRequest(CampaignFormRequest $request): array
+    private function payloadFromRequest(CampaignFormRequest $request, ?Campaign $campaign = null): array
     {
         $data = $request->validated();
+        if (isset($data['voucher_id']) && (int) $data['voucher_id'] !== (int) $campaign?->voucher_id) {
+            $voucher = Voucher::findOrFail($data['voucher_id']);
+            if (!$voucher->is_active || !$voucher->hasGlobalQuota() || $voucher->ends_at?->isPast()) {
+                throw ValidationException::withMessages(['voucher_id' => 'Chọn mã đang bật, còn hạn và còn lượt dùng.']);
+            }
+            $data['starts_at'] ??= $voucher->starts_at;
+            $data['ends_at'] ??= $voucher->ends_at;
+            if (isset($data['starts_at'], $data['ends_at']) && Carbon::parse($data['ends_at'])->lt(Carbon::parse($data['starts_at']))) {
+                throw ValidationException::withMessages(['ends_at' => 'Ngày kết thúc phải sau hoặc bằng ngày bắt đầu.']);
+            }
+        }
         return [
+            ...array_intersect_key($data, ['voucher_id' => true]),
             'name'             => $data['name'],
             'slug'             => $data['slug'] ?? null,
             'description'      => $data['description'] ?? null,
@@ -289,6 +299,7 @@ class ManagerCampaignController extends Controller
             'id'              => (int) $c->id,
             'slug'            => $c->slug,
             'name'            => $c->name,
+            'voucher_code'    => $c->voucher?->code,
             'description'     => $c->description,
             'cover_image_url' => $c->cover_image_url,
             'starts_at'       => $c->starts_at?->toIso8601String(),
@@ -300,6 +311,7 @@ class ManagerCampaignController extends Controller
             'is_within_window'=> $c->isWithinWindow(),
         ];
         if ($includePromotions) {
+            $out['voucher_id'] = $c->voucher_id ? (int) $c->voucher_id : null;
             $out['promotions'] = $c->promotions->map(fn (Promotion $p) => [
                 'id'         => (int) $p->id,
                 'slug'       => $p->slug,

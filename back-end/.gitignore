@@ -40,6 +40,7 @@ Thumbs.db
 !/tests/Feature/TablePaymentTest.php
 !/tests/Feature/GoogleLoginTest.php
 !/tests/Feature/ShipperEarningsTest.php
+!/tests/Feature/VoucherDistributionTest.php
 !/tests/Feature/IngredientRemovalTest.php
 !/tests/Feature/SupplierPricesSeederTest.php
 !/tests/Feature/SpicyRecipeSeederTest.php

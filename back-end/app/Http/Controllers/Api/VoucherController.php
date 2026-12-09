@@ -37,7 +37,7 @@ class VoucherController extends Controller
      */
     public function index(Request $request): JsonResponse
     {
-        $query = Voucher::query()->orderByDesc('id');
+        $query = Voucher::query()->where('is_public', true)->orderByDesc('id');
         if ($request->boolean('active')) {
             $query->where('is_active', true)
                 ->where(function ($q) {

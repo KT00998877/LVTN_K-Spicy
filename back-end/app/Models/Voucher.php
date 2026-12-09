@@ -27,7 +27,7 @@ class Voucher extends Model
         'code', 'name', 'description',
         'type', 'value', 'max_discount_amount', 'min_order_subtotal',
         'usage_limit', 'used_count', 'usage_limit_per_user',
-        'starts_at', 'ends_at', 'is_active', 'created_by',
+        'starts_at', 'ends_at', 'is_active', 'is_public', 'created_by',
     ];
 
     protected function casts(): array
@@ -42,6 +42,7 @@ class Voucher extends Model
             'starts_at'           => 'datetime',
             'ends_at'             => 'datetime',
             'is_active'           => 'boolean',
+            'is_public'           => 'boolean',
         ];
     }
 

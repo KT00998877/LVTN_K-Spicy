@@ -78,18 +78,9 @@
                         Danh mục
                         <select v-model="form.category" :disabled="saving">
                             <option value="NEWS">Tin mới</option>
-                            <option value="PROMOTION">Tin khuyến mãi</option>
                             <option value="NEW_DISH">Món mới</option>
                             <option value="EVENT">Sự kiện</option>
                             <option value="CULINARY">Cẩm nang ẩm thực</option>
-                        </select>
-                    </label>
-                    <label>
-                        Hiển thị ở mục (news_section)
-                        <select v-model="form.news_section" :disabled="saving">
-                            <option value="NEWS">Tin mới</option>
-                            <option value="OPENING">Tin khai trương</option>
-                            <option value="PROMOTION">Tin khuyến mãi</option>
                         </select>
                     </label>
                 </div>
@@ -152,7 +143,7 @@ import 'tinymce/plugins/charmap'
 import 'tinymce/plugins/searchreplace'
 import 'tinymce/plugins/wordcount'
 import { uploadBlogImage } from '@/api/managerBlog'
-import type { BlogPayload, ManagerBlog, BlogCategory, BlogSection, BlogStatus } from '@/api/managerBlog'
+import type { BlogPayload, ManagerBlog, BlogCategory, BlogStatus } from '@/api/managerBlog'
 
 interface Props {
     blog: ManagerBlog | null
@@ -224,8 +215,7 @@ function blankForm(): BlogPayload {
         excerpt: '',
         content: '',
         cover_image: '',
-        category: 'NEWS' as BlogCategory,
-        news_section: 'NEWS' as BlogSection,
+        category: 'NEW_DISH' as BlogCategory,
         status: 'DRAFT' as BlogStatus,
     }
 }
@@ -245,8 +235,7 @@ function loadFrom(b: ManagerBlog | null): void {
     form.excerpt = b.excerpt ?? ''
     form.content = b.content ?? ''
     form.cover_image = b.cover_image ?? ''
-    form.category = b.category
-    form.news_section = b.news_section
+    form.category = b.category === 'PROMOTION' ? 'NEWS' : b.category
     form.status = b.status
 }
 
@@ -306,7 +295,7 @@ function submit(): void {
         content: form.content,
         cover_image: (form.cover_image ?? '').trim() || null,
         category: form.category,
-        news_section: form.news_section,
+        news_section: 'NEWS',
         status: form.status,
     }
     emit('save', { ...payload, id: editingId.value } as BlogPayload & { id?: number })

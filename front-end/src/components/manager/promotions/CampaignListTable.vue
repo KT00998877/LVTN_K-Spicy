@@ -4,8 +4,7 @@
             <thead>
                 <tr>
                     <th>Tên &amp; thời gian</th>
-                    <th>Slug</th>
-                    <th>Khuyến mãi con</th>
+                    <th>Mã giảm giá</th>
                     <th>Trạng thái</th>
                     <th class="actions-col">Thao tác</th>
                 </tr>
@@ -23,11 +22,8 @@
                         </div>
                     </td>
                     <td>
-                        <code class="slug">/{{ c.slug }}</code>
-                    </td>
-                    <td>
-                        <strong>{{ c.promotions_count }}</strong>
-                        <small class="muted"> chương trình</small>
+                        <code v-if="c.voucher_code" class="slug">{{ c.voucher_code }}</code>
+                        <span v-else class="muted">Chưa gắn mã</span>
                     </td>
                     <td>
                         <button
@@ -46,7 +42,7 @@
                     </td>
                     <td class="actions-col">
                         <div class="row-actions">
-                            <button class="btn xs ghost" @click="$emit('view', c)">Xem</button>
+                            <RouterLink v-if="c.is_live" :to="{ name: 'campaign-detail', params: { slug: c.slug } }" class="btn xs ghost">Xem trang đăng</RouterLink>
                             <button class="btn xs ghost" @click="$emit('edit', c)">Sửa</button>
                             <button
                                 class="btn xs ghost danger"
@@ -72,7 +68,6 @@ interface Props {
 }
 withDefaults(defineProps<Props>(), { saving: false })
 defineEmits<{
-    view: [ManagerCampaign]
     edit: [ManagerCampaign]
     delete: [ManagerCampaign]
     toggle: [ManagerCampaign]
