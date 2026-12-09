@@ -217,8 +217,8 @@ class IntentClassifier:
 INTENT TAXONOMY:
 - greet_user: Chào hỏi, xin chào
 - knowledge_question: Câu hỏi về thực đơn chung, địa chỉ, giờ mở cửa, hotline, chính sách
-- business_read: Cần dữ liệu nghiệp vụ (giá cụ thể, tồn kho, đơn hàng, giỏ hàng, đặt bàn)
-- business_write: Yêu cầu thao tác ghi (thêm vào giỏ, đặt bàn)
+- business_read: Cần dữ liệu nghiệp vụ (giá cụ thể, tồn kho, đơn hàng, giỏ hàng) hoặc cần mở biểu mẫu đặt bàn
+- business_write: Yêu cầu thêm món vào giỏ
 - unsupported: Yêu cầu không liên quan đến nhà hàng hoặc không thể hỗ trợ
 - unknown: Không rõ
 
@@ -227,7 +227,8 @@ TOOLS CÓ THỂ ĐỀ XUẤT:
 - promotion_list (khuyến mãi)
 - reservation_options (quy trình đặt bàn)
 - cart_view, order_list, order_detail (dữ liệu nghiệp vụ cần đăng nhập)
-- cart_add_item, reservation_create (thao tác ghi - cần xác nhận)
+- cart_add_item (chuẩn bị thẻ xác nhận thêm món)
+- Chatbot mở biểu mẫu đặt bàn. Chatbot chưa hỗ trợ gửi đặt bàn, đặt đơn hoặc thanh toán thay khách.
 
 Câu hỏi của khách: "{message}"
 
@@ -290,13 +291,12 @@ Phân loại intent, trích xuất slots, đề xuất tool phù hợp."""
             )
         
         # Write operations
-        if any(k in msg for k in ["thêm vào giỏ", "cho vào giỏ", "đặt bàn", "đặt chỗ", "book"]):
-            tool = "reservation_create" if any(k in msg for k in ["đặt bàn", "đặt chỗ", "book"]) else "cart_add_item"
+        if any(k in msg for k in ["thêm vào giỏ", "cho vào giỏ"]):
             return IntentResult(
                 intent=IntentType.BUSINESS_WRITE,
                 confidence=0.85,
                 route="confirmation",
-                proposed_tool=tool,
+                proposed_tool="cart_add_item",
                 reason="Keyword match: write operation",
             )
         

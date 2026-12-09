@@ -27,9 +27,14 @@ from knowledge_base.loader import KnowledgeBaseLoader, get_kb_loader
 from prompts.chat_prompts import RAG_SYSTEM_PROMPT, TOOL_CALL_SYSTEM_PROMPT
 from prompts.base_rules import BASE_RULES
 from prompts.conversation import format_conversation_history
+from services.reservation_chat import is_reservation_followup, reservation_reply
 from services.chat_request import (
+    CART_ITEM_PROMPT,
+    CART_NOODLE_PROMPT,
+    CART_QUANTITY_PROMPT,
     CART_SIZE_PROMPT,
     CART_SIZE_REMINDER,
+    CART_SPICE_PROMPT,
     CartLine,
     cart_command_body,
     menu_name_key,
@@ -38,6 +43,7 @@ from services.chat_request import (
     normalize_diacritics,
     parse_cart_lines,
     promotion_query_tool,
+    single_cart_draft,
     split_chat_clauses,
 )
 
@@ -91,14 +97,13 @@ def matches_whole_word(text: str, keyword: str, tokens: list[str]) -> bool:
 # Words that mean the customer is ASKING ABOUT the process, not asking to book.
 _RESERVATION_QUESTION_WORDS = frozenset({
     "nhu the nao", "cach", "huong dan", "thu tu", "quy trinh",
-    "co the dat ban khong", "dat ban duoc khong", "co duoc khong",
 })
 
 
 def _reservation_tokens(tokens: list[str]) -> bool:
     """True when the message mentions booking at all."""
     stream = " ".join(tokens)
-    return any(
+    return bool(re.search(r"\bdat\s+(?:\d+|(?:giup|ho)\s+(?:minh|toi|em))\s+(?:ban|cho)\b", stream)) or any(
         marker in stream
         for marker in ("dat ban", "datban", "dat-ban", "dat cho", "datcho",
                        "booking", "book ban", "reserve", "reservation")
@@ -118,6 +123,14 @@ def is_reservation_question(message: str, tokens: list[str]) -> bool:
 
 def is_reservation_request(message: str, tokens: list[str]) -> bool:
     """True when the customer wants to book a table (open the form)."""
+    normalized = normalize_chat_text(message)
+    if re.search(r"\bcòn bàn\b", message, re.IGNORECASE) or re.search(
+        r"\b(?:lich trong|kiem tra ban trong|xem ban trong|"
+        r"con ban (?:trong khong|cho \d+ nguoi|(?:luc )?\d{1,2}(?:[h:]\d{0,2}| gio))|"
+        r"(?:hom nay|ngay mai|mai|toi nay|\d{1,2}h(?:\d{2})?)\s+con ban)\b",
+        normalized,
+    ):
+        return True
     if not _reservation_tokens(tokens):
         return False
     # "How do I book?" is a question, not a booking request.
@@ -140,6 +153,10 @@ def is_negated_cart_request(message: str) -> bool:
         re.search(r"\bgio(?: hang)?\b", normalized)
         or any(cart_command_body(clause) is not None for clause in split_chat_clauses(normalized))
     ))
+
+
+_MENU_AVAILABILITY = re.compile(r"(?:quan\s+)?co ban (?P<name>.+?) khong(?: a| nhi| vay)?[?!. ]*")
+_CHEAPEST_NOODLES = re.compile(r"(?:mon )?mi cay re nhat(?: la)?(?: gia)?(?: bao nhieu)?(?: vay| a)?[?!. ]*")
 
 
 def detect_intent(message: str) -> str:
@@ -172,11 +189,15 @@ def detect_intent(message: str) -> str:
         return "make_reservation"
 
     # Price queries
+    if _CHEAPEST_NOODLES.fullmatch(normalized.strip()):
+        return "get_price"
     price_keywords = ["giá", "bao nhiêu", "price", "tiền", "nhiều tiền"]
     if any(matches_whole_word(normalized, k, tokens) for k in price_keywords):
         return "get_price"
 
     # Menu queries
+    if _MENU_AVAILABILITY.fullmatch(normalized.strip()):
+        return "get_menu"
     menu_keywords = ["menu", "thực đơn", "danh mục", "món", "món gì", "có gì"]
     if any(matches_whole_word(msg_lower, k, tokens) for k in menu_keywords):
         return "get_menu"
@@ -239,6 +260,17 @@ def cart_write_issue(message: str) -> Optional[str]:
     normalized = normalize_diacritics(message)
     if is_negated_cart_request(message):
         return "not_requested"
+    draft = single_cart_draft(message)
+    if draft is not None:
+        if draft.spicy_level is not None and draft.spicy_level > 7:
+            return "invalid_spice"
+        if draft.name == "mi cay":
+            return "missing_item"
+        if draft.quantity is None or not 1 <= draft.quantity <= 99:
+            return "missing_quantity"
+        if draft.needs_item:
+            return "missing_item"
+        return None
     if not re.search(r"\b(?:them|cho)\b.*\bgio(?:\s+hang)?\b", normalized):
         return "not_requested"
     match = re.search(
@@ -644,7 +676,7 @@ class BusinessToolService:
             'get_price': {'menu_lookup', 'menu_item_detail'},
             'add_to_cart': {'menu_lookup', 'menu_item_detail', 'cart_add_item'},
             'get_promotion': {'promotion_list', 'flash_sale_list', 'voucher_preview'},
-            'make_reservation': {'reservation_options'},
+            'make_reservation': {'reservation_options', 'reservation_availability'},
             'reservation_info': {'reservation_options'},
             'get_cart': {'cart_view'},
             'track_order': {'order_list', 'order_detail'},
@@ -709,9 +741,24 @@ class BusinessToolService:
         intents = detect_intents(message)
         compound = len(intents) > 1
         write_issue = cart_write_issue(message)
-        if intent == "add_to_cart" and not compound and write_issue in {"missing_item", "missing_quantity"}:
-            needed = "tên món" if write_issue == "missing_item" else "số lượng"
-            return {"intent": "unknown", "reply": f"Bạn muốn thêm món nào và bao nhiêu phần? Mình cần {needed} trước khi chuẩn bị giỏ hàng nhé.", "model": "live-api"}
+        if intent == "add_to_cart" and not compound:
+            draft = single_cart_draft(message)
+            if write_issue == "invalid_spice":
+                reply = CART_SPICE_PROMPT
+            elif write_issue == "missing_item":
+                reply = CART_NOODLE_PROMPT if draft and draft.name == "mi cay" else CART_ITEM_PROMPT
+            elif write_issue == "missing_quantity":
+                reply = CART_QUANTITY_PROMPT if draft and not draft.needs_item else "Bạn muốn thêm món nào và bao nhiêu phần?"
+                if draft and draft.spicy_level is not None:
+                    reply = f"Cấp cay {draft.spicy_level} nhé. {reply}"
+                if draft and draft.quantity is not None:
+                    reply += " Mỗi món từ 1 đến 99 phần."
+            else:
+                reply = None
+            if reply:
+                return {"intent": "unknown", "reply": reply, "model": "live-api"}
+        if not compound and (intent == "make_reservation" or is_reservation_followup(message, messages or [])):
+            return await reservation_reply(message, messages or [], self._tool_executor)
         if not compound and not user_token and intent in {"get_cart", "add_to_cart", "track_order"}:
             return {"intent": intent, "reply": "Bạn vui lòng đăng nhập để sử dụng chức năng này nhé.", "model": "live-api"}
         if intent == "get_cart" and not compound:
@@ -719,6 +766,17 @@ class BusinessToolService:
             return answer or {"intent": "error", "reply": "Chưa lấy được giỏ hàng. Vui lòng thử lại.", "model": "live-api"}
 
         normalized_message = normalize_diacritics(message)
+        lookup = normalize_chat_text(message).strip()
+        availability_query = _MENU_AVAILABILITY.fullmatch(lookup)
+        if not compound and (availability_query or _CHEAPEST_NOODLES.fullmatch(lookup)):
+            name = None
+            if availability_query:
+                original_name = re.fullmatch(
+                    r"(?:qu[aá]n\s+)?c[oó] b[aá]n (.+?) (?:kh[oô]ng|ko|hok|khum)(?:\s+[^?!. ]+)?[?!. ]*",
+                    message.strip(), re.IGNORECASE,
+                )
+                name = original_name[1] if original_name else availability_query["name"]
+            return await self._answer_menu_question(name, user_id, user_token)
         menu_intents = {"get_menu", "get_price"}
         if (
             intent in menu_intents
@@ -788,7 +846,7 @@ class BusinessToolService:
         model_message = message
         if expanded_message != normalized_message:
             model_message += "\n\n(Bản chuẩn hóa cách viết: " + expanded_message + ")"
-        if write_issue in {"missing_item", "missing_quantity"}:
+        if write_issue in {"missing_item", "missing_quantity", "invalid_spice"}:
             system_prompt += "\nYêu cầu thêm giỏ còn thiếu món hoặc số lượng. Hãy trả lời phần tra cứu nếu có và hỏi lại thông tin thiếu; không nói rằng đã thêm món."
 
         # Get RAG context if enabled
@@ -796,34 +854,24 @@ class BusinessToolService:
         if use_rag:
             rag_context = await self._build_rag_context(message)
 
-        # Format conversation history
-        history_section = ""
-        if messages:
-            history_formatted = format_conversation_history(messages)
-            if history_formatted:
-                history_section = f"\n\n{history_formatted}"
-
         # If using RAG, combine with tool prompt
         if use_rag and rag_context:
             system_prompt = f"""{system_prompt}
 
 THÔNG TIN THAM KHẢO TỪ CƠ SỞ DỮ LIỆU:
 {rag_context}
-{history_section}
-
 Hãy sử dụng công cụ khi cần thông tin chính xác về giá, tồn kho, đơn hàng, giỏ hàng...
 Với các thông tin chung (địa chỉ, giờ mở cửa), bạn có thể trả lời dựa trên THÔNG TIN THAM KHẢO.
 """
-        elif history_section:
-            system_prompt = f"{system_prompt}\n{history_section}"
-
         # Call Gemini with function calling
         import time
         start = time.perf_counter()
 
         # Separate history from the current message: Gemini gets the current
         # message as its own turn, the history as prior turns.
-        prior_history = (messages or [])[:-1] if messages else []
+        prior_history = messages or []
+        if prior_history and prior_history[-1] == {"role": "user", "content": message}:
+            prior_history = prior_history[:-1]
 
         result = await asyncio.to_thread(self._gemini.generate_with_functions,
             prompt=model_message,
@@ -1234,12 +1282,81 @@ Với các thông tin chung (địa chỉ, giờ mở cửa), bạn có thể tr
         "label": "Đặt bàn",
         "title": "Đặt bàn tại K-Spicy",
     }
+    _RESERVATION_FORM_REPLY = "Bạn bấm Đặt bàn để chọn ngày, giờ và gửi yêu cầu nhé."
 
     def _build_quick_action(self, intent: str) -> Optional[dict[str, str]]:
         """Return the UI action the frontend should offer for this intent."""
         if intent == "make_reservation":
             return dict(self._RESERVATION_QUICK_ACTION)
         return None
+
+    async def _answer_menu_question(
+        self, name: str | None, user_id: int | None, user_token: str | None,
+    ) -> dict[str, Any]:
+        intent = "get_menu" if name else "get_price"
+        arguments = {"search": name} if name else {"category": "mi-cay-han-quoc", "sort": "price_asc"}
+        phrase = re.compile(r"\b" + re.escape(normalize_chat_text(name)) + r"\b") if name else None
+        page = 1
+        found_sold_out = False
+        while True:
+            result = await self._tool_executor.execute(
+                tool_name="menu_lookup", arguments={**arguments, "per_page": 50, "page": page},
+                user_id=user_id, user_token=user_token,
+            )
+            items = self._unwrap_data(result.data)
+            if not result.success or not isinstance(items, list):
+                return {"intent": "error", "reply": "Mình chưa tra được thực đơn. Bạn thử lại sau nhé.", "model": "live-api"}
+            matches = [item for item in items if phrase.search(normalize_chat_text(item.get("name", "")))] if phrase else items
+            available = [item for item in matches if item.get("is_available", True)]
+            if available:
+                item = available[0] if name else min(available, key=lambda row: row["price"])
+                price = f"{item['price']:,.0f}".replace(",", ".")
+                reply = (f"Quán có bán {item['name']}, giá {price} đ."
+                         if name else f"Mì cay đang bán rẻ nhất là {item['name']}, giá {price} đ.")
+                return {"intent": intent, "reply": reply, "model": "live-api"}
+            found_sold_out = found_sold_out or bool(matches)
+            meta = result.data.get("meta", {}) if isinstance(result.data, dict) else {}
+            if page >= meta.get("last_page", 1):
+                break
+            page += 1
+        if not name:
+            reply = "Hiện quán chưa có món mì cay nào đang bán."
+        elif found_sold_out:
+            reply = f"{name.capitalize()} đang tạm hết."
+        else:
+            reply = f"Quán không bán {name}."
+            if re.match(r"bun thai\b", normalize_chat_text(name)):
+                reply += await self._suggest_spicy_noodles(user_id, user_token)
+        return {"intent": intent, "reply": reply, "model": "live-api"}
+
+    async def _suggest_spicy_noodles(self, user_id: int | None, user_token: str | None) -> str:
+        result = await self._tool_executor.execute(
+            tool_name="menu_lookup",
+            arguments={"category": "mi-cay-han-quoc", "sort": "price_asc", "per_page": 50},
+            user_id=user_id,
+            user_token=user_token,
+        )
+        items = self._unwrap_data(result.data)
+        if not result.success or not isinstance(items, list):
+            return ""
+
+        available = [item for item in items if item.get("is_available")]
+        seafood = re.compile(r"\b(?:hai san|tom|muc|bach tuoc)\b")
+        available.sort(key=lambda item: not seafood.search(normalize_chat_text(item["name"])))
+        choices = []
+        names = set()
+        for item in available:
+            base_name = re.sub(r"\s+(nho|lon)$", "", normalize_chat_text(item["name"]))
+            if base_name in names:
+                continue
+            names.add(base_name)
+            price = f"{item['price']:,.0f}".replace(",", ".")
+            choices.append(f"- {item['name']}, {price} đ")
+            if len(choices) == 3:
+                break
+        if not choices:
+            return ""
+        return "\n\nNếu bạn thích món nước vị cay, mình gợi ý:\n" + "\n".join(choices)
 
     async def _read_only_fallback(self, message: str, user_id: Optional[int], user_token: Optional[str]) -> Optional[dict]:
         """Serve simple factual questions from live APIs when Gemini is unavailable.
@@ -1257,7 +1374,7 @@ Với các thông tin chung (địa chỉ, giờ mở cửa), bạn có thể tr
         }.get(intent)
         prefix = ""
         if intent == "make_reservation":
-            prefix = "Mình đặt bàn giúp bạn nhé. Bấm nút Đặt bàn bên dưới để điền thông tin liên hệ, ngày giờ và số khách.\n"
+            prefix = self._RESERVATION_FORM_REPLY + "\n"
         if not tool:
             return None
         arguments = {}

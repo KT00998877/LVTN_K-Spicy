@@ -909,10 +909,16 @@ class ChatbotController extends Controller
             ->get()
             ->reverse()
             ->values()
-            ->map(fn ($m) => [
-                'role' => $m->role,
-                'content' => $m->content,
-            ])
+            ->map(function ($message) {
+                $action = $message->metadata['quick_action'] ?? null;
+                return [
+                    'role' => $message->role,
+                    'content' => $message->content,
+                    ...($message->role === 'assistant' && ($action['type'] ?? null) === 'reservation_form'
+                        ? ['reservation_prefill' => (object) ($action['prefill'] ?? [])]
+                        : []),
+                ];
+            })
             ->toArray();
 
         // Add current message

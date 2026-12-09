@@ -13,6 +13,7 @@ import { ref, nextTick, onMounted, watch } from 'vue'
 import { storeToRefs } from 'pinia'
 import { RouterLink } from 'vue-router'
 import { useLiveChatStore } from '@/stores/liveChat'
+import LiveChatMark from './LiveChatMark.vue'
 import { useAuthStore } from '@/stores/auth'
 
 const liveChat = useLiveChatStore()
@@ -88,7 +89,8 @@ onMounted(() => {
         :aria-label="isOpen ? 'Đóng tư vấn trực tiếp' : 'Tư vấn trực tiếp với nhân viên'"
         @click="handleOpen"
     >
-        <span class="livechat-toggle__icon" aria-hidden="true">💬</span>
+        <LiveChatMark v-if="!isOpen" class="livechat-toggle__mark" />
+        <span v-else class="livechat-toggle__close" aria-hidden="true">×</span>
         <span v-if="staffJoined() && !isOpen" class="livechat-toggle__dot" aria-hidden="true"></span>
     </button>
 
@@ -97,7 +99,7 @@ onMounted(() => {
             <!-- Header -->
             <header class="livechat-panel__header">
                 <div class="livechat-panel__title">
-                    <span class="livechat-panel__avatar" aria-hidden="true">🍜</span>
+                    <span class="livechat-panel__avatar"><LiveChatMark /></span>
                     <div>
                         <h3 class="livechat-panel__heading">Tư vấn trực tiếp</h3>
                         <p class="livechat-panel__subtitle">
@@ -205,45 +207,51 @@ onMounted(() => {
 .livechat-toggle {
     position: fixed;
     right: 24px;
-    bottom: 92px;
-    width: 52px;
-    height: 52px;
+    bottom: 102px;
+    width: 60px;
+    height: 60px;
+    display: grid;
+    place-items: center;
+    padding: 0;
     border-radius: 50%;
-    border: 2px solid #fffaf2;
-    background: var(--color-brand-dark, #2b2320);
-    color: #fff;
-    font-size: 22px;
+    border: 2px solid #fff4e9;
+    background: #7b1d29;
+    color: #fff4e9;
     cursor: pointer;
-    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.18);
+    box-shadow: 0 12px 28px rgba(53, 16, 22, .28), 0 0 0 5px rgba(255, 250, 245, .86);
     z-index: 9989;
     transition: transform 0.2s ease, background 0.2s ease;
 }
 
 .livechat-toggle:hover {
-    transform: scale(1.06);
-    background: var(--color-chili-red, #d32f2f);
+    transform: translateY(-3px);
+    background: #9b2834;
 }
 
 .livechat-toggle.is-open {
-    background: var(--color-chili-red, #d32f2f);
+    background: #7b1d29;
 }
+
+.livechat-toggle:focus-visible { outline: 3px solid #f6b55c; outline-offset: 3px; }
+.livechat-toggle__mark { display: block; width: 42px; height: 42px; }
+.livechat-toggle__close { font-size: 33px; font-weight: 300; line-height: 1; }
 
 .livechat-toggle__dot {
     position: absolute;
-    top: 4px;
-    right: 4px;
-    width: 11px;
-    height: 11px;
+    top: 3px;
+    right: 3px;
+    width: 12px;
+    height: 12px;
     border-radius: 50%;
     background: #22c55e;
-    border: 2px solid #fff;
+    border: 2px solid #fff4e9;
 }
 
 /* ===== Panel ===== */
 .livechat-panel {
     position: fixed;
     right: 24px;
-    bottom: 156px;
+    bottom: 180px;
     width: 380px;
     max-width: calc(100vw - 32px);
     height: 520px;
@@ -298,9 +306,9 @@ onMounted(() => {
     background: rgba(255, 255, 255, 0.1);
     display: grid;
     place-items: center;
-    font-size: 18px;
     flex-shrink: 0;
 }
+.livechat-panel__avatar svg { width: 27px; height: 27px; color: #fff4e9; }
 
 .livechat-panel__heading {
     margin: 0;
@@ -515,6 +523,7 @@ onMounted(() => {
 }
 
 @media (prefers-reduced-motion: reduce) {
+    .livechat-toggle { transition: none; }
     .livechat-typing span { animation: none; }
     .livechat-panel-enter-active,
     .livechat-panel-leave-active { transition: none; }
@@ -569,15 +578,16 @@ onMounted(() => {
 
 @media (max-width: 480px) {
     .livechat-toggle {
-        right: 16px;
+        right: 12px;
         bottom: 84px;
-        width: 48px;
-        height: 48px;
+        width: 56px;
+        height: 56px;
     }
+    .livechat-toggle__mark { width: 39px; height: 39px; }
     .livechat-panel {
         right: 12px;
         left: 12px;
-        bottom: 140px;
+        bottom: 156px;
         width: auto;
         height: min(520px, calc(100vh - 160px));
     }

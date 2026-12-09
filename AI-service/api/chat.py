@@ -25,10 +25,39 @@ from schemas import (
     StructuredChatResponse,
 )
 from services.chat_service import chat_service, business_tool_service, detect_intents, is_negated_cart_request
-from services.chat_request import named_menu_query, promotion_query_tool, resume_cart_size, split_chat_clauses
+from services.chat_request import (
+    active_cart_draft,
+    named_menu_query,
+    normalize_chat_text,
+    promotion_query_tool,
+    resume_cart_details,
+    resume_cart_size,
+    resume_menu_question,
+    split_chat_clauses,
+)
 from services.reservation_prefill import extract_reservation_hints
+from services.reservation_chat import is_reservation_followup
 
 router = APIRouter(prefix="/chat", tags=["Chat"])
+
+_UNSUPPORTED_REPLY = (
+    "Mình xin lỗi, chatbot chưa hỗ trợ yêu cầu này. "
+    "Mình có thể giúp bạn xem thực đơn hoặc thêm món vào giỏ."
+)
+_PLACE_ORDER_REQUEST = re.compile(r"(?:dat|chot|xac nhan)\s+(?:luon\s+)?don(?: hang)?(?:\s+(?:giup|ho)(?:\s+(?:minh|toi|em))?)?")
+_PAY_FOR_CUSTOMER_REQUEST = re.compile(r"(?:thanh toan|tra tien)\s+(?:giup|ho)(?:\s+(?:minh|toi|em))?(?:\s+don(?: hang)?(?:\s+\w+)?)?")
+
+
+def _unavailable_action_response(message: str) -> str | None:
+    clauses = split_chat_clauses(message)
+    if len(clauses) != 1:
+        return None
+    action = re.sub(r"^(?:minh|toi|em)\s+(?:muon|can)\s+|\s+(?:nha|nhe|di|a)$", "", clauses[0])
+    if _PLACE_ORDER_REQUEST.fullmatch(action):
+        return "Mình chưa thể đặt đơn thay bạn. Mình có thể giúp thêm món vào giỏ để bạn tự đặt."
+    if _PAY_FOR_CUSTOMER_REQUEST.fullmatch(action):
+        return "Mình chưa thể thanh toán thay bạn. Bạn mở đơn hàng cần thanh toán để tiếp tục nhé."
+    return None
 
 
 @router.get("/metrics")
@@ -89,7 +118,8 @@ async def chat(
             # between the models it tries.
             with gemini_request_deadline(config.settings.chat_timeout_seconds):
                 result = await _process_chat(request)
-        if result.get("intent") == "make_reservation" and (result.get("quick_action") or {}).get("type") == "reservation_form":
+        quick_action = result.get("quick_action") or {}
+        if result.get("intent") == "make_reservation" and quick_action.get("type") == "reservation_form" and "prefill" not in quick_action:
             try:
                 hints = await asyncio.wait_for(extract_reservation_hints(request.message), timeout=3)
                 if hints:
@@ -134,12 +164,18 @@ async def chat(
 
 async def _process_chat(request: ChatRequest) -> dict:
     # Pass conversation history for multi-turn support
-    history = [msg.model_dump() for msg in request.messages] if request.messages else None
+    history = [msg.model_dump(exclude_none=True) for msg in request.messages] if request.messages else []
     message = request.message
-    if request.use_tools and is_negated_cart_request(request.message):
+    if history and history[-1]["role"] == "user" and history[-1]["content"] == message:
+        history.pop()
+    draft = active_cart_draft(history) if request.use_tools else None
+    short_cancellation = draft is not None and normalize_chat_text(message).rstrip(".!?") in {
+        "thoi", "bo qua", "huy di", "khong them nua", "khong can nua",
+    }
+    if request.use_tools and (is_negated_cart_request(message) or short_cancellation):
         result = {
             "intent": "unknown",
-            "reply": "Mình sẽ không thêm món nào vào giỏ. Bạn có thể xem thực đơn hoặc hỏi giá món nhé.",
+            "reply": "Mình sẽ không thêm món nào vào giỏ.",
             "model": "live-api",
             "latency_ms": 0,
         }
@@ -151,20 +187,30 @@ async def _process_chat(request: ChatRequest) -> dict:
             )
             result = {**reads, "reply": "Mình sẽ không thêm món nào vào giỏ.\n\n" + reads["reply"]}
         return result
+    if request.use_tools and (reply := _unavailable_action_response(message)):
+        return {"intent": IntentType.UNSUPPORTED, "reply": reply, "model": "intent-router"}
     if request.use_tools and history:
-        prior = history[:-1] if history[-1]["role"] == "user" and history[-1]["content"] == message else history
-        message = resume_cart_size(message, prior)
+        message = resume_cart_details(message, draft)
+        if message == request.message:
+            message = resume_cart_size(message, history)
+        if message == request.message:
+            message = resume_menu_question(message, history)
     intents = detect_intents(message)
-    route_to_rag = intents == ["get_info"]
+    booking_followup = request.use_tools and is_reservation_followup(message, history)
+    route_to_rag = intents == ["get_info"] and not booking_followup
 
-    if request.use_tools and not intents:
-        decision = await get_intent_classifier().classify(request.message)
+    if request.use_tools and not intents and not booking_followup:
+        decision = await get_intent_classifier().classify(message)
+        if decision.intent == IntentType.UNSUPPORTED:
+            return {"intent": IntentType.UNSUPPORTED, "reply": _UNSUPPORTED_REPLY, "model": "intent-router"}
         if decision.intent == IntentType.BUSINESS_WRITE or decision.needs_clarification or (
             decision.intent == IntentType.BUSINESS_READ and decision.confidence < 0.75
         ):
             return {
                 "intent": "unknown",
-                "reply": "Bạn muốn xem thông tin hay thêm món vào giỏ? Nếu muốn thêm món, hãy cho mình tên món và số lượng nhé.",
+                "reply": "Bạn muốn thêm món nào và bao nhiêu phần?"
+                if decision.proposed_tool == "cart_add_item"
+                else "Bạn nói rõ hơn điều bạn muốn hỏi nhé.",
                 "model": "intent-router",
                 "latency_ms": 0,
             }
@@ -185,7 +231,7 @@ async def _process_chat(request: ChatRequest) -> dict:
         # RAG-only path (default): cheaper and enough for FAQ / static info.
         result = await chat_service.process_message(
             session_id=request.session_id,
-            message=request.message,
+            message=message,
             system_prompt=None,  # Use RAG system prompt
             use_rag=True,
             messages=history,

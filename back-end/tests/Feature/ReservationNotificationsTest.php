@@ -20,9 +20,9 @@ class ReservationNotificationsTest extends TestCase
     {
         $this->seed(DatabaseSeeder::class);
         Event::fake([StaffNotificationCreated::class]);
-        $customer = User::where('email', 'customer@micay.local')->firstOrFail();
-        $cashier = User::where('email', 'cashier@micay.local')->firstOrFail();
-        $manager = User::where('email', 'manager@micay.local')->firstOrFail();
+        $customer = User::where('email', 'customer@kspicy.com')->firstOrFail();
+        $cashier = User::where('email', 'cashier@kspicy.com')->firstOrFail();
+        $manager = User::where('email', 'manager@kspicy.com')->firstOrFail();
         $roles = Role::whereIn('code', ['CASHIER', 'MANAGER'])->pluck('id');
         $dualRole = User::factory()->create(['is_active' => true]);
         $dualRole->roles()->attach($roles);
@@ -86,8 +86,8 @@ class ReservationNotificationsTest extends TestCase
     public function test_cashier_rejection_notifies_customer(): void
     {
         $this->seed(DatabaseSeeder::class);
-        $customer = User::where('email', 'customer@micay.local')->firstOrFail();
-        $cashier = User::where('email', 'cashier@micay.local')->firstOrFail();
+        $customer = User::where('email', 'customer@kspicy.com')->firstOrFail();
+        $cashier = User::where('email', 'cashier@kspicy.com')->firstOrFail();
         $key = (string) Str::uuid();
         $this->actingAs($customer)->postJson('/api/reservations', [
             'customer_name' => 'Khách Thanh', 'customer_phone' => '0901234567',
@@ -115,8 +115,8 @@ class ReservationNotificationsTest extends TestCase
         config(['broadcasting.default' => 'reverb']);
         $this->seed(DatabaseSeeder::class);
         require base_path('routes/channels.php');
-        $customer = User::where('email', 'customer@micay.local')->firstOrFail();
-        $cashier = User::where('email', 'cashier@micay.local')->firstOrFail();
+        $customer = User::where('email', 'customer@kspicy.com')->firstOrFail();
+        $cashier = User::where('email', 'cashier@kspicy.com')->firstOrFail();
         $socketId = '123.456';
 
         $this->actingAs($customer, 'sanctum')

@@ -78,7 +78,7 @@ class ToolRegistry:
                 "properties": {
                     "category": {
                         "type": "string",
-                        "description": "Category slug (e.g., 'mi-cay', 'tokbokki')"
+                        "description": "Category slug (e.g., 'mi-cay-han-quoc')"
                     },
                     "search": {
                         "type": "string", 
@@ -86,9 +86,9 @@ class ToolRegistry:
                     },
                     "spicy_level": {
                         "type": "integer",
-                        "description": "Filter by spicy level (0-5)",
+                        "description": "Filter by spicy level (0-7)",
                         "minimum": 0,
-                        "maximum": 5
+                        "maximum": 7
                     },
                     "min_price": {
                         "type": "number",
@@ -181,7 +181,7 @@ class ToolRegistry:
         
         self.register(ToolSpec(
             name="reservation_options",
-            description="Get reservation configuration including available time slots and locations.",
+            description="Get restaurant hours and rules for making a table reservation.",
             parameters={
                 "type": "object",
                 "properties": {},
@@ -189,6 +189,22 @@ class ToolRegistry:
             },
             requires_auth=False,
             laravel_endpoint="/api/reservations/options",
+            laravel_method="GET"
+        ))
+        self.register(ToolSpec(
+            name="reservation_availability",
+            description="Read available reservation times for a date, party size and optional floor.",
+            parameters={
+                "type": "object",
+                "properties": {
+                    "date": {"type": "string", "description": "Restaurant date in YYYY-MM-DD format"},
+                    "guest_count": {"type": "integer", "description": "Number of guests"},
+                    "location": {"type": "string", "enum": ["Tầng 1", "Tầng 2"]},
+                },
+                "required": ["date", "guest_count"],
+            },
+            requires_auth=False,
+            laravel_endpoint="/api/reservations/availability",
             laravel_method="GET"
         ))
         # Authenticated read tools

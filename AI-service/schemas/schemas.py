@@ -26,6 +26,10 @@ class ChatMessage(BaseModel):
         min_length=1,
         max_length=2000,
     )
+    reservation_prefill: dict | None = Field(
+        default=None,
+        description="Saved field values from the assistant's reservation form, if offered",
+    )
 
 
 class ToolCall(BaseModel):

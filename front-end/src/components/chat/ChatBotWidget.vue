@@ -15,6 +15,7 @@ import { useChatbotStore } from '@/stores/chatbot'
 import { storeToRefs } from 'pinia'
 import ConfirmationCard from './ConfirmationCard.vue'
 import ChatMessageText from './ChatMessageText.vue'
+import ChatBotMark from './ChatBotMark.vue'
 import { RouterLink } from 'vue-router'
 import { imageUrl } from '@/utils/image'
 
@@ -144,27 +145,27 @@ onMounted(async () => {
     <button
         class="chatbot-toggle"
         :class="{ 'is-open': isOpen }"
-        :aria-label="isOpen ? 'Đóng chat' : 'Mở chat'"
+        :aria-label="isOpen ? 'Đóng trợ lý K-SPICY' : 'Mở trợ lý món ăn K-SPICY'"
         @click="handleOpen"
     >
-        <span v-if="!isOpen" class="chatbot-toggle__icon" aria-hidden="true">🌶️</span>
-        <span v-else class="chatbot-toggle__icon" aria-hidden="true">✕</span>
+        <ChatBotMark v-if="!isOpen" class="chatbot-toggle__mark" />
+        <span v-else class="chatbot-toggle__close" aria-hidden="true">×</span>
     </button>
 
     <!-- Chat panel -->
     <Transition name="chatbot-panel">
-        <div v-if="isOpen" class="chatbot-panel" role="dialog" aria-label="Chat với trợ lý ảo">
+        <div v-if="isOpen" class="chatbot-panel" role="dialog" aria-label="Trợ lý món ăn K-SPICY">
             <!-- Header -->
             <header class="chatbot-panel__header">
                 <div class="chatbot-panel__title">
-                    <span class="chatbot-panel__avatar" aria-hidden="true">🌶️</span>
+                    <ChatBotMark class="chatbot-panel__avatar" />
                     <div>
-                        <h3 class="chatbot-panel__heading">Trợ lý ảo K-Spicy</h3>
+                        <h3 class="chatbot-panel__heading">K-SPICY đồng hành</h3>
                         <p class="chatbot-panel__subtitle">
                             <span v-if="loading">Đang tải...</span>
                             <span v-else-if="sessionStatus === 'closed'">Phiên đã đóng</span>
                             <span v-else-if="sending">Đang trả lời...</span>
-                            <span v-else>Sẵn sàng hỗ trợ</span>
+                            <span v-else><span class="chatbot-panel__status-dot" aria-hidden="true"></span> Sẵn sàng gợi ý món</span>
                         </p>
                     </div>
                 </div>
@@ -174,7 +175,7 @@ onMounted(async () => {
                     @click="handleStartNew"
                     aria-label="Bắt đầu hội thoại mới"
                 >
-                    ↻ Mới
+                    ↻ Chat mới
                 </button>
             </header>
 
@@ -193,7 +194,11 @@ onMounted(async () => {
 
                 <!-- Empty state with suggestions -->
                 <div v-else-if="messages.length === 0" class="chatbot-panel__empty">
-                    <p>Xin chào! Mình có thể giúp gì cho bạn?</p>
+                    <ChatBotMark class="chatbot-panel__welcome-mark" />
+                    <span class="chatbot-panel__welcome-kicker">TRỢ LÝ MÓN ĂN K-SPICY</span>
+                    <h4>Hôm nay bạn muốn ăn gì?</h4>
+                    <p>Mình giúp bạn chọn món hợp khẩu vị, tìm ưu đãi và hướng dẫn đặt bàn.</p>
+                    <span class="chatbot-panel__suggestions-label">Bắt đầu với một câu hỏi</span>
                     <div class="chatbot-panel__suggestions">
                         <button 
                             v-for="q in suggestedQuestions" 
@@ -215,6 +220,7 @@ onMounted(async () => {
                         class="chatbot-msg"
                         :class="`chatbot-msg--${msg.role}`"
                     >
+                        <ChatBotMark v-if="msg.role === 'assistant'" class="chatbot-msg__avatar" />
                         <div class="chatbot-msg__content">
                             <ChatMessageText
                                 v-if="msg.role === 'assistant'"
@@ -253,6 +259,7 @@ onMounted(async () => {
 
                 <!-- Typing indicator -->
                 <div v-if="sending" class="chatbot-msg chatbot-msg--assistant chatbot-msg--typing">
+                    <ChatBotMark class="chatbot-msg__avatar" />
                     <div class="chatbot-msg__content">
                         <span class="chatbot-typing"><span></span><span></span><span></span></span>
                     </div>
@@ -265,6 +272,7 @@ onMounted(async () => {
                         :key="pa.id"
                         class="chatbot-msg chatbot-msg--assistant"
                     >
+                        <ChatBotMark class="chatbot-msg__avatar" />
                         <ConfirmationCard
                             :action-id="pa.id"
                             :summary="pa.summary"
@@ -630,5 +638,91 @@ onMounted(async () => {
         right: 12px;
         bottom: 12px;
     }
+}
+
+/* K-SPICY assistant identity */
+.chatbot-toggle {
+    display: grid;
+    place-items: center;
+    width: 60px;
+    height: 60px;
+    border: 2px solid #8f2028;
+    background: #fff4e9;
+    box-shadow: 0 12px 28px rgba(53, 16, 22, .28), 0 0 0 5px rgba(255, 250, 245, .86);
+}
+.chatbot-toggle:hover { background: #fff4e9; transform: translateY(-3px); }
+.chatbot-toggle:focus-visible, .chatbot-panel button:focus-visible, .chatbot-panel input:focus-visible { outline: 3px solid #f6b55c; outline-offset: 3px; }
+.chatbot-toggle__mark { display: block; width: 48px; height: 48px; }
+.chatbot-toggle.is-open { border-color: #8f2028; background: #8f2028; }
+.chatbot-toggle__close { font-size: 33px; font-weight: 300; line-height: 1; }
+
+.chatbot-panel {
+    --cb-surface: #fffbf7;
+    --cb-background: #fbf3ed;
+    --cb-bubble: #fff;
+    --cb-ink: #2b1d1d;
+    --cb-muted: #6d5753;
+    --cb-line: #ead9d1;
+    right: 24px;
+    bottom: 96px;
+    width: 400px;
+    height: 610px;
+    max-height: calc(100dvh - 124px);
+    border: 1px solid #e7d5cb;
+    border-radius: 20px;
+    background: var(--cb-surface);
+    color: var(--cb-ink);
+    box-shadow: 0 22px 56px rgba(36, 16, 20, .24), 0 4px 12px rgba(36, 16, 20, .1);
+}
+:global(:root[data-theme='dark']) .chatbot-panel {
+    --cb-surface: #261d21;
+    --cb-background: #1d171a;
+    --cb-bubble: #34292d;
+    --cb-ink: #f7eeea;
+    --cb-muted: #d1bbb5;
+    --cb-line: #584147;
+    border-color: var(--cb-line);
+}
+.chatbot-panel__header { min-height: 82px; padding: 14px 18px; background: #84212b; border-bottom: 1px solid #a94b4d; }
+.chatbot-panel__title { min-width: 0; gap: 11px; }
+.chatbot-panel__avatar { display: block; flex: none; width: 46px; height: 46px; }
+.chatbot-panel__heading { font-size: 16px; letter-spacing: -.01em; }
+.chatbot-panel__subtitle { display: flex; align-items: center; gap: 5px; color: #ffe6db; opacity: 1; }
+.chatbot-panel__status-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: #b8f3c3; box-shadow: 0 0 0 3px rgba(184, 243, 195, .18); }
+.chatbot-panel__new { min-height: 36px; padding: 7px 10px; border-color: #d9908c; border-radius: 9px; background: rgba(255, 255, 255, .12); color: #fff; font-weight: 700; white-space: nowrap; }
+.chatbot-panel__new:hover { background: rgba(255, 255, 255, .22); }
+.chatbot-panel__messages { gap: 14px; padding: 18px; background: var(--cb-background); }
+.chatbot-panel__empty { display: flex; flex-direction: column; align-items: flex-start; padding: 12px 4px; text-align: left; color: var(--cb-ink); }
+.chatbot-panel__welcome-mark { width: 60px; height: 60px; margin-bottom: 13px; filter: drop-shadow(0 7px 12px rgba(111, 34, 37, .1)); }
+.chatbot-panel__welcome-kicker { color: #a33335; font-size: 10px; font-weight: 800; letter-spacing: .1em; }
+:global(:root[data-theme='dark']) .chatbot-panel__welcome-kicker { color: #ffb5a9; }
+.chatbot-panel__empty h4 { margin: 5px 0 6px; font-size: 21px; line-height: 1.25; letter-spacing: -.025em; }
+.chatbot-panel__empty p { margin: 0; color: var(--cb-muted); font-size: 13px; line-height: 1.55; }
+.chatbot-panel__suggestions-label { margin-top: 22px; color: var(--cb-muted); font-size: 11px; font-weight: 700; }
+.chatbot-panel__suggestions { width: 100%; margin-top: 9px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.chatbot-panel__suggestion { min-height: 54px; padding: 10px 11px; border-color: var(--cb-line); border-radius: 11px; background: var(--cb-bubble); color: var(--cb-ink); font-weight: 600; line-height: 1.35; }
+.chatbot-panel__suggestion:hover { border-color: #bb4a47; background: var(--cb-surface); }
+.chatbot-msg { max-width: 96%; align-items: flex-end; gap: 7px; }
+.chatbot-msg--user { max-width: 88%; }
+.chatbot-msg__avatar { flex: none; width: 27px; height: 27px; }
+.chatbot-msg__content { border-radius: 13px; line-height: 1.55; }
+.chatbot-msg--user .chatbot-msg__content { background: #a92730; color: #fff; }
+.chatbot-msg--assistant .chatbot-msg__content, .chatbot-msg--typing .chatbot-msg__content { border-color: var(--cb-line); background: var(--cb-bubble); color: var(--cb-ink); }
+.chatbot-msg__links a { border-color: var(--cb-line); background: var(--cb-surface); color: #a92730; }
+:global(:root[data-theme='dark']) .chatbot-msg__links a { color: #ffb6aa; }
+.chatbot-msg__item small { color: var(--cb-muted); }
+.chatbot-panel__input { gap: 9px; padding: 12px 14px; border-top-color: var(--cb-line); background: var(--cb-surface); }
+.chatbot-panel__input input { min-width: 0; min-height: 44px; border-color: var(--cb-line); background: var(--cb-background); color: var(--cb-ink); }
+.chatbot-panel__input input::placeholder { color: var(--cb-muted); }
+.chatbot-panel__input button { min-width: 56px; background: #a92730; }
+.chatbot-panel__input button:hover:not(:disabled) { background: #84212b; }
+.chatbot-panel__input button:disabled { background: #897b78; color: #fff; }
+@media (max-width: 480px) {
+    .chatbot-toggle { right: 12px; bottom: 12px; width: 56px; height: 56px; }
+    .chatbot-toggle__mark { width: 44px; height: 44px; }
+    .chatbot-panel { right: 8px; bottom: 80px; width: calc(100vw - 16px); height: min(610px, calc(100dvh - 96px)); max-height: calc(100dvh - 96px); }
+}
+@media (prefers-reduced-motion: reduce) {
+    .chatbot-toggle, .chatbot-panel-enter-active, .chatbot-panel-leave-active { transition: none; }
 }
 </style>
