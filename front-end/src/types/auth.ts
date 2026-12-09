@@ -37,8 +37,12 @@ export interface AuthUser {
     avatar_url: string | null
     is_active: boolean
     can_close_daily_stock: boolean
+    can_edit_daily_stock: boolean
+    can_report_sold_out: boolean
     /** Tổng điểm thưởng hiện tại của khách (chỉ áp dụng cho CUSTOMER). */
     loyalty_points?: number
+    cod_blocked?: boolean
+    cod_penalty_pending?: boolean
     /** Tổng chi tiêu tích lũy (VND) trên các đơn COMPLETED. */
     total_spent?: number
     /** Hạng hiện tại. Null nếu tài khoản chưa được gắn tier (rare). */

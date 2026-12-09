@@ -553,7 +553,11 @@ class AuthController extends Controller
                 : null,
             'is_active'      => (bool) $user->is_active,
             'can_close_daily_stock' => (bool) $user->can_close_daily_stock,
+            'can_edit_daily_stock' => (bool) $user->can_edit_daily_stock,
+            'can_report_sold_out' => (bool) $user->can_report_sold_out,
             'loyalty_points' => (int) ($user->loyalty_points ?? 0),
+            'cod_blocked' => (bool) ($user->cod_blocked ?? false),
+            'cod_penalty_pending' => (bool) ($user->cod_penalty_pending ?? false),
             'total_spent'    => (int) ($user->total_spent ?? 0),
             'tier'           => $current ? [
                 'id'           => (int) $current->id,

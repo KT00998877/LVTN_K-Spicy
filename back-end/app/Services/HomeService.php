@@ -55,14 +55,14 @@ class HomeService
     public function getRestaurantInfo(): array
     {
         return [
-            'name'        => 'Mì Cay Hàn Quốc - Korean Spice House',
+            'name'        => config('app.restaurant_name'),
             'slogan'      => 'Hương vị cay nồng chuẩn Hàn Quốc',
-            'description' => 'Nhà hàng chuyên mì cay Hàn Quốc với 6 cấp độ cay, topping tươi mỗi ngày, kimbap, tokbokki, gà rán và các món tráng miệng đặc trưng.',
+            'description' => 'Nhà hàng chuyên mì cay Hàn Quốc với cấp cay từ 0 đến 7, topping tươi mỗi ngày, kimbap, tokbokki, gà rán và các món tráng miệng đặc trưng.',
             'phone'       => '0901 234 567',
             'address'     => config('checkout.restaurant_address'),
             'open_hours'  => config('reservations.opens_at').' - '.config('reservations.closes_at'),
             'social'      => [
-                'facebook'  => 'https://facebook.com/micayhanquoc',
+                'facebook'  => 'https://www.facebook.com/profile.php?id=61596936786910&sk=about',
                 'instagram' => 'https://instagram.com/micayhanquoc',
                 'tiktok'    => 'https://tiktok.com/@micayhanquoc',
             ],

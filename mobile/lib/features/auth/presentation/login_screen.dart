@@ -14,6 +14,7 @@ import '../../../core/config.dart';
 import '../../../core/deep_link/deep_link_service.dart';
 import '../domain/app_user.dart';
 import 'auth_controller.dart';
+import 'forgot_password_dialog.dart';
 
 /// ============================================================
 /// 🔐 LOGIN SCREEN
@@ -60,19 +61,30 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   }
 
   Future<void> _completeGoogleLogin(Uri uri) async {
-    if (uri.scheme != 'micay' || uri.host != 'auth' || uri.path != '/google/callback') return;
+    if (uri.scheme != 'micay' ||
+        uri.host != 'auth' ||
+        uri.path != '/google/callback')
+      return;
     final prefs = await SharedPreferences.getInstance();
     final nonce = prefs.getString(_googleNonceKey);
     if (nonce == null || !mounted) return;
     await prefs.remove(_googleNonceKey);
     final ticket = uri.queryParameters['ticket'];
     if (ticket == null) {
-      setState(() => _errorMessage = 'Không thể đăng nhập bằng Google. Vui lòng thử lại.');
+      setState(
+        () => _errorMessage =
+            'Không thể đăng nhập bằng Google. Vui lòng thử lại.',
+      );
       return;
     }
-    setState(() { _isLoading = true; _errorMessage = null; });
+    setState(() {
+      _isLoading = true;
+      _errorMessage = null;
+    });
     try {
-      await ref.read(authControllerProvider.notifier).loginWithGoogleTicket(ticket, nonce);
+      await ref
+          .read(authControllerProvider.notifier)
+          .loginWithGoogleTicket(ticket, nonce);
     } on ApiException catch (error) {
       if (mounted) setState(() => _errorMessage = error.message);
     } finally {
@@ -83,18 +95,31 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   Future<void> _loginWithGoogle() async {
     if (_isLoading) return;
     final random = Random.secure();
-    final nonce = List<int>.generate(32, (_) => random.nextInt(256))
-        .map((byte) => byte.toRadixString(16).padLeft(2, '0'))
-        .join();
-    await (await SharedPreferences.getInstance()).setString(_googleNonceKey, nonce);
-    final start = Uri.parse('${ApiConfig.baseUrl.replaceAll(RegExp(r'/$'), '')}/auth/google/start')
-        .replace(queryParameters: {'nonce': nonce, 'platform': 'mobile'});
+    final nonce = List<int>.generate(
+      32,
+      (_) => random.nextInt(256),
+    ).map((byte) => byte.toRadixString(16).padLeft(2, '0')).join();
+    await (await SharedPreferences.getInstance()).setString(
+      _googleNonceKey,
+      nonce,
+    );
+    final start = Uri.parse(
+      '${ApiConfig.baseUrl.replaceAll(RegExp(r'/$'), '')}/auth/google/start',
+    ).replace(queryParameters: {'nonce': nonce, 'platform': 'mobile'});
     try {
-      if (!await launchUrl(start, mode: LaunchMode.externalApplication) && mounted) {
-        setState(() => _errorMessage = 'Không mở được trình duyệt để đăng nhập Google.');
+      if (!await launchUrl(start, mode: LaunchMode.externalApplication) &&
+          mounted) {
+        setState(
+          () =>
+              _errorMessage = 'Không mở được trình duyệt để đăng nhập Google.',
+        );
       }
     } catch (_) {
-      if (mounted) setState(() => _errorMessage = 'Không mở được trình duyệt để đăng nhập Google.');
+      if (mounted)
+        setState(
+          () =>
+              _errorMessage = 'Không mở được trình duyệt để đăng nhập Google.',
+        );
     }
   }
 
@@ -309,6 +334,21 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                         },
                       ),
                     ),
+                    if (!widget.register && _role == UserRole.customer)
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: TextButton(
+                          onPressed: _isLoading
+                              ? null
+                              : () => showDialog<void>(
+                                  context: context,
+                                  builder: (_) => ForgotPasswordDialog(
+                                    email: _emailCtrl.text,
+                                  ),
+                                ),
+                          child: const Text('Quên mật khẩu?'),
+                        ),
+                      ),
                     if (widget.register) ...[
                       const SizedBox(height: AppSpacing.md),
                       TextFormField(
@@ -415,7 +455,7 @@ class _BrandHeader extends StatelessWidget {
           child: Image.asset('assets/images/logo.png', fit: BoxFit.cover),
         ),
         const SizedBox(height: AppSpacing.sm),
-        Text('Mì Cay', style: Theme.of(context).textTheme.displaySmall),
+        Text('K-Spicy', style: Theme.of(context).textTheme.displaySmall),
         Text(
           'Hệ thống nhà hàng Hàn Quốc',
           style: Theme.of(context).textTheme.bodyMedium,

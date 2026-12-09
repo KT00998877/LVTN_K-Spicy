@@ -41,7 +41,6 @@ const ManagerMenuView      = () => import('../views/staff/manager/ManagerCatalog
 const ManagerFlashSaleView = () => import('../views/staff/manager/ManagerMenuView.vue')
 const ManagerInventoryView = () => import('../views/staff/manager/ManagerStockView.vue')
 const ManagerWarehouseSection = () => import('../views/staff/manager/ManagerWarehouseSection.vue')
-const ManagerStaffView     = () => import('../views/staff/manager/ManagerStaffView.vue')
 const ManagerReportView    = () => import('../views/staff/manager/ManagerReportView.vue')
 // Phase 7 — Statistics dashboard (end-to-end với Phase 6 API).
 const ManagerStatisticsView = () => import('../views/staff/manager/ManagerStatisticsView.vue')
@@ -278,7 +277,7 @@ const router = createRouter({
                 { path: 'combos',    name: 'manager-combos',    component: ManagerSuggestionsView, meta: { title: 'Combo nước uống', subtitle: 'Gợi ý món đi kèm và giá combo' } },
                 { path: 'delivery-ratings', name: 'manager-delivery-ratings', component: ManagerDeliveryRatingView, meta: { title: 'Đánh giá giao hàng', subtitle: 'Chấm điểm dịch vụ giao và phân tích theo shipper' } },
                 { path: 'food-reviews', name: 'manager-food-reviews', component: ManagerFoodReviewsView, meta: { title: 'Đánh giá món', subtitle: 'Phản hồi và quản lý đánh giá của khách' } },
-                { path: 'staff',     name: 'manager-staff',     component: ManagerStaffView,     meta: { title: 'Quản lý nhân viên',  subtitle: 'Tài khoản, phân quyền' } },
+                { path: 'staff', name: 'manager-staff', redirect: (to) => ({ name: 'manager-accounts', query: { ...to.query, staff: '1' }, hash: to.hash }) },
                 { path: 'statistics', name: 'manager-statistics', component: ManagerStatisticsView, meta: { title: 'Thống kê tổng quan', subtitle: 'Dashboard end-to-end: KPI · Charts · Kho' } },
                 { path: 'promotions', name: 'manager-promotions', component: ManagerPromotionsView, meta: { title: 'Khuyến mãi & Voucher', subtitle: 'Quản lý mã giảm giá và chương trình khuyến mãi' } },
                 { path: 'flash-sales', name: 'manager-flash-sales', component: ManagerFlashSaleView, meta: { title: 'Flash Sale', subtitle: 'Đặt lịch giảm giá theo món' } },

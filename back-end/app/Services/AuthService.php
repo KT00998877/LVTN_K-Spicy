@@ -368,6 +368,8 @@ class AuthService
                 $user->forceFill([
                     'password' => $password,
                     'password_changed_at' => now(),
+                    'failed_login_count' => 0,
+                    'locked_until' => null,
                 ])->save();
 
                 // Xóa tất cả token hiện tại để bắt buộc đăng nhập lại

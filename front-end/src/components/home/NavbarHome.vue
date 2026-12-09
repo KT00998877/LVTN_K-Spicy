@@ -42,6 +42,7 @@ const homeStore = useHomeStore()
 const promoStore = useCustomerNotificationsStore()
 const appDialog = useAppDialog()
 const { isAuthenticated, displayName } = storeToRefs(authStore)
+const accountGreeting = computed(() => displayName.value.trim() ? `Hello, ${displayName.value.trim()}` : 'Hello!')
 const { totalQuantity } = storeToRefs(cartStore)
 
 // --- Navbar state machine (Phase 2) ---
@@ -259,15 +260,18 @@ const showMobileCTA = computed(() => !['menu', 'cart', 'checkout', 'checkout-vou
                 <div ref="accountWrap" class="account-wrap">
                     <button
                         class="icon-btn account-btn"
+                        :class="{ 'account-btn--greeted': isAuthenticated }"
+                        type="button"
                         :aria-expanded="isAccountMenuOpen"
                         aria-controls="account-dropdown"
-                        :aria-label="isAuthenticated ? `Tài khoản ${displayName || ''}` : 'Đăng nhập'"
+                        :aria-label="isAuthenticated ? `${accountGreeting}. Tài khoản` : 'Đăng nhập'"
                         @click="toggleAccountMenu"
                     >
                         <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                             <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/>
                             <circle cx="12" cy="7" r="4"/>
                         </svg>
+                        <span v-if="isAuthenticated" class="account-button-greeting">{{ accountGreeting }}</span>
                     </button>
                     <div
                         v-if="isAccountMenuOpen"
@@ -317,7 +321,7 @@ const showMobileCTA = computed(() => !['menu', 'cart', 'checkout', 'checkout-vou
                 </button>
 
                 <!-- Primary CTA: desktop -->
-                <button
+                <!-- <button
                     v-if="showMobileCTA"
                     class="nav-cta nav-cta--desktop"
                     type="button"
@@ -329,7 +333,7 @@ const showMobileCTA = computed(() => !['menu', 'cart', 'checkout', 'checkout-vou
                         <line x1="3" y1="12" x2="21" y2="12"/>
                         <line x1="3" y1="18" x2="13" y2="18"/>
                     </svg>
-                </button>
+                </button> -->
 
                 <!-- Mobile menu trigger -->
                 <button
@@ -337,10 +341,11 @@ const showMobileCTA = computed(() => !['menu', 'cart', 'checkout', 'checkout-vou
                     :class="{ active: isMobileMenuOpen }"
                     :aria-expanded="isMobileMenuOpen"
                     aria-controls="mobile-menu"
-                    :aria-label="isMobileMenuOpen ? 'Đóng menu' : 'Mở menu'"
+                    :aria-label="isMobileMenuOpen ? 'Đóng menu' : isAuthenticated ? 'Hello. Mở menu' : 'Mở menu'"
                     @click="toggleMobileMenu"
                 >
                     <span></span><span></span><span></span>
+                    <small v-if="isAuthenticated" class="menu-toggle-greeting">Hello</small>
                 </button>
             </div>
         </div>
@@ -388,7 +393,7 @@ const showMobileCTA = computed(() => !['menu', 'cart', 'checkout', 'checkout-vou
                 <span class="mobile-menu-account-title">Tài khoản</span>
                 <template v-if="isAuthenticated">
                     <router-link to="/tai-khoan" class="mobile-menu-account-link" @click="closeMobileMenu">
-                        {{ displayName }}
+                        {{ accountGreeting }}
                     </router-link>
                     <router-link to="/mon-yeu-thich" class="mobile-menu-account-link" @click="closeMobileMenu">
                         Món yêu thích
@@ -681,6 +686,23 @@ const showMobileCTA = computed(() => !['menu', 'cart', 'checkout', 'checkout-vou
 .account-wrap {
     position: relative;
 }
+.account-btn--greeted {
+    width: auto;
+    gap: var(--space-1);
+    padding-inline: var(--space-2);
+}
+.account-btn--greeted svg {
+    flex-shrink: 0;
+}
+.account-button-greeting {
+    max-width: clamp(55px, 8vw, 140px);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-family: var(--font-ui);
+    font-size: 13px;
+    font-weight: var(--weight-semibold);
+}
 .account-dropdown {
     position: absolute;
     top: calc(100% + 8px);
@@ -774,6 +796,9 @@ const showMobileCTA = computed(() => !['menu', 'cart', 'checkout', 'checkout-vou
     transition:
         transform var(--dur-base) var(--ease-out),
         opacity var(--dur-fast) var(--ease-out);
+}
+.menu-toggle-greeting {
+    display: none;
 }
 .menu-toggle.active span:nth-child(1) {
     transform: translateY(6px) rotate(45deg);
@@ -974,6 +999,28 @@ const showMobileCTA = computed(() => !['menu', 'cart', 'checkout', 'checkout-vou
     .account-btn {
         display: none;
     }
+    .menu-toggle-greeting {
+        display: block;
+        margin-top: 2px;
+        font-size: 11px;
+        font-weight: var(--weight-semibold);
+        line-height: 1.2;
+    }
+}
+
+@media (max-width: 360px) {
+    .navbar-inner {
+        grid-template-columns: auto 1fr;
+        gap: var(--space-1);
+        padding-inline: var(--space-2);
+    }
+    .navbar-actions {
+        justify-self: end;
+        gap: var(--space-1);
+    }
+    .brand { gap: var(--space-1); }
+    .brand-logo-image { width: 36px; height: 36px; }
+    .brand-name { font-size: 18px; }
 }
 
 /* Reduced motion */

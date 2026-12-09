@@ -162,8 +162,12 @@
     border-radius: 10px;
     font-size: 15px;
     background: #fff;
+    color: #241b1e;
+    caret-color: #241b1e;
     transition: all 0.18s;
 }
+
+.au-input::placeholder { color: #746568; }
 
 .au-input:focus {
     outline: none;
@@ -325,6 +329,19 @@
     gap: 8px;
     transition: all 0.18s;
     color: var(--au-text);
+}
+
+:root[data-theme='dark'] .au-input {
+    background: var(--color-background-alt);
+    color: var(--color-text);
+    caret-color: var(--color-text);
+}
+
+:root[data-theme='dark'] .au-input::placeholder { color: var(--color-text-muted); }
+
+:root[data-theme='dark'] .au-social-btn {
+    background: var(--color-background-alt);
+    color: var(--color-text);
 }
 
 .au-social-btn:hover {

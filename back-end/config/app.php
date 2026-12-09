@@ -67,6 +67,9 @@ return [
 
     'timezone' => 'UTC',
 
+    'frontend_url' => env('FRONTEND_URL', env('FE_URL', 'http://localhost:5173')),
+    'restaurant_name' => env('RESTAURANT_NAME', 'K-SPICY'),
+
     /*
     |--------------------------------------------------------------------------
     | Application Locale Configuration

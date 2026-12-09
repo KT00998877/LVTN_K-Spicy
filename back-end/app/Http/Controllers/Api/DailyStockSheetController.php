@@ -95,6 +95,7 @@ class DailyStockSheetController extends Controller
 
     public function save(Request $request, string $date): JsonResponse
     {
+        abort_unless($request->user()->can_edit_daily_stock, 403, 'Tài khoản không có quyền nhập sổ kho.');
         $this->validDate($date, true);
         $data = $request->validate([
             'items' => ['required', 'array'],

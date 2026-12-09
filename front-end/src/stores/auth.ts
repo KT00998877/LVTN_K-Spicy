@@ -1,5 +1,6 @@
 import { beginRead } from '@/utils/realtime'
 import { defineStore } from 'pinia'
+import { useToast } from '@/composables/useStaffUtils'
 import { useStaffStore } from './staff'
 import { useCartStore } from './cart'
 import { useOrderStore } from './orders'
@@ -146,6 +147,7 @@ export const useAuthStore = defineStore('auth', {
                 this.token = result.token
                 this.persist()
                 this.justRegistered = false
+                useToast().success('Đăng nhập thành công.')
                 return 'authenticated'
             } catch (err) {
                 const e = err as AuthError
@@ -167,6 +169,7 @@ export const useAuthStore = defineStore('auth', {
                 this.user = result.user
                 this.token = result.token
                 this.persist()
+                useToast().success('Đăng nhập thành công.')
                 return true
             } catch (err) {
                 const e = err as { response?: { data?: { message?: string } } }
@@ -211,11 +214,12 @@ export const useAuthStore = defineStore('auth', {
         },
 
         /**
-         * Đăng xuất — gọi API để revoke token, rồi xóa local.
+         * Đăng xuất trên thiết bị hiện tại và thu hồi token trên máy chủ.
          */
-        async logout(): Promise<void> {
+        async logout({ notify = true } = {}): Promise<void> {
             const token = this.token
             this.clearSession()
+            if (token && notify) useToast().success('Bạn đã đăng xuất khỏi thiết bị này.')
             try {
                 if (token) await authApi.logout(token)
             } catch {
@@ -248,7 +252,7 @@ export const useAuthStore = defineStore('auth', {
                 this.user = user
                 this.persist()
             } catch {
-                if (this.isCurrentSession(revision, token)) await this.logout()
+                if (this.isCurrentSession(revision, token)) await this.logout({ notify: false })
             }
         },
 

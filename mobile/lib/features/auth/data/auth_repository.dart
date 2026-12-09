@@ -39,6 +39,19 @@ class AuthRepository {
   }
 
   // ────────────────── Customer ─────────────────────────────
+  Future<String> requestPasswordReset(String email) async {
+    try {
+      final res = await _dio.publicPost<Map<String, dynamic>>(
+        '${AppConfig.customerAuthPath}/forgot-password',
+        data: {'email': email.trim()},
+      );
+      return res.data?['message'] as String? ??
+          'Nếu email tồn tại, bạn sẽ nhận được liên kết đặt lại mật khẩu.';
+    } on DioException catch (e) {
+      throw e.error is ApiException ? e.error! : apiExceptionFromDio(e);
+    }
+  }
+
   Future<AuthResult> loginCustomer({
     required String email,
     required String password,

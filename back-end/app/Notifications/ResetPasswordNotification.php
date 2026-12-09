@@ -19,7 +19,7 @@ class ResetPasswordNotification extends BaseResetPassword
      */
     protected function resetUrl($notifiable): string
     {
-        $frontend = rtrim((string) env('FE_URL', config('app.url')), '/');
+        $frontend = rtrim((string) config('app.frontend_url'), '/');
         return $frontend . '/dat-lai-mat-khau'
             . '?token=' . $this->token
             . '&email=' . urlencode($notifiable->getEmailForPasswordReset());
@@ -30,12 +30,12 @@ class ResetPasswordNotification extends BaseResetPassword
         $url = $this->resetUrl($notifiable);
 
         return (new MailMessage)
-            ->subject(Lang::get('Đặt lại mật khẩu - Mì Cay Hàn Quốc'))
+            ->subject('Đặt lại mật khẩu - '.config('app.restaurant_name'))
             ->greeting('Xin chào ' . $notifiable->name . '!')
             ->line('Bạn nhận được email này vì chúng tôi nhận được yêu cầu đặt lại mật khẩu cho tài khoản của bạn.')
             ->action(Lang::get('Đặt lại mật khẩu'), $url)
             ->line(Lang::get('Link này sẽ hết hạn sau :count phút.', ['count' => config('auth.passwords.'.config('auth.defaults.passwords').'.expire')]))
             ->line('Nếu bạn không yêu cầu đặt lại mật khẩu, vui lòng bỏ qua email này.')
-            ->salutation('Trân trọng, Mì Cay Hàn Quốc - Korean Spice House');
+            ->salutation('Trân trọng, '.config('app.restaurant_name'));
     }
 }

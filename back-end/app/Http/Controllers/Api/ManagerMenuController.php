@@ -78,6 +78,7 @@ class ManagerMenuController extends Controller
 
     public function setAvailability(Request $request, int $id)
     {
+        abort_unless($request->user()->roles()->where('code', 'MANAGER')->exists() || $request->user()->can_report_sold_out, 403, 'Tài khoản không có quyền báo hết món.');
         $data = $request->validate([
             'is_available' => ['required', 'boolean'],
             'reason' => ['nullable', 'string', 'max:255'],

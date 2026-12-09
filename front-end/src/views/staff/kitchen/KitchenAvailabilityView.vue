@@ -2,6 +2,10 @@
 import { computed, onMounted, ref } from 'vue'
 import api from '@/api/client'
 import IngredientStockChips from '@/components/manager/IngredientStockChips.vue'
+import { useStaffStore } from '@/stores/staff'
+
+const staff = useStaffStore()
+const canReport = computed(() => staff.currentRole === 'MANAGER' || !!staff.user?.can_report_sold_out)
 
 type Item = { id: number; name: string; category: string | null; is_available: boolean; sold_out_reason?: string | null; effective_availability: { is_available: boolean; reason: string | null } }
 const items = ref<Item[]>([])
@@ -23,6 +27,7 @@ async function load() {
 }
 
 async function toggle(item: Item) {
+    if (!canReport.value) return
     saving.value = item.id
     error.value = ''
     try {
@@ -51,7 +56,7 @@ onMounted(load)
                     <small>{{ item.category }} · {{ !item.is_available ? 'Bếp báo hết' : item.effective_availability.reason === 'ingredient' ? 'Hết nguyên liệu' : item.effective_availability.reason === 'insufficient_data' ? 'Chưa đủ dữ liệu kho, bếp quyết định thủ công' : 'Đang bán' }}</small>
                     <IngredientStockChips v-if="!item.is_available || item.effective_availability.reason === 'ingredient' || item.effective_availability.reason === 'insufficient_data'" :menu-item-id="item.id" />
                 </div>
-                <button type="button" :disabled="saving !== null" @click="toggle(item)">{{ saving === item.id ? 'Đang lưu…' : item.is_available ? 'Báo hết' : 'Mở bán' }}</button>
+                <button v-if="canReport" type="button" :disabled="saving !== null" @click="toggle(item)">{{ saving === item.id ? 'Đang lưu…' : item.is_available ? 'Báo hết' : 'Mở bán' }}</button>
             </li>
         </ul>
     </section>

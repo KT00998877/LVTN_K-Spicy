@@ -34,8 +34,12 @@ class User extends Authenticatable
         'password',
         'is_active',
         'loyalty_points',
+        'cod_blocked',
+        'cod_penalty_pending',
         'avatar_path',
         'can_close_daily_stock',
+        'can_edit_daily_stock',
+        'can_report_sold_out',
     ];
 
     protected $hidden = [
@@ -59,7 +63,11 @@ class User extends Authenticatable
             'two_factor_confirmed_at' => 'datetime',
             'is_active'             => 'boolean',
             'can_close_daily_stock' => 'boolean',
+            'can_edit_daily_stock'  => 'boolean',
+            'can_report_sold_out'   => 'boolean',
             'loyalty_points'        => 'integer',
+            'cod_blocked'           => 'boolean',
+            'cod_penalty_pending'   => 'boolean',
             'total_spent'           => 'integer',
             'tier_updated_at'       => 'datetime',
         ];

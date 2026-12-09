@@ -52,6 +52,8 @@ export interface StaffUser {
     phone: string | null
     is_active: boolean
     can_close_daily_stock: boolean
+    can_edit_daily_stock: boolean
+    can_report_sold_out: boolean
     created_at: string | null
 }
 

@@ -173,7 +173,7 @@ const loading = ref(false)
 const saving = ref(false)
 const error = ref('')
 const success = ref('')
-const canEdit = computed(() => staff.currentRole === 'KITCHEN' && selectedDate.value === today && sheet.value?.status !== 'CLOSED')
+const canEdit = computed(() => staff.currentRole === 'KITCHEN' && !!staff.user?.can_edit_daily_stock && selectedDate.value === today && sheet.value?.status !== 'CLOSED')
 const canClose = computed(() => canEdit.value && !!staff.user?.can_close_daily_stock)
 const countedCount = computed(() => rows.value.filter(row => row.counted_input.trim() !== '').length)
 const needsAttention = (row: EditableItem) => stockDifference(row) !== null && stockDifference(row) !== 0
