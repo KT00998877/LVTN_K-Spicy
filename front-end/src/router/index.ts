@@ -67,6 +67,7 @@ const router = createRouter({
     routes: [
         { path: '/payment/vnpay/result', name: 'vnpay-result', component: () => import('../views/VNPayResultView.vue'), meta: { requiresAuth: true, title: 'Kết quả thanh toán VNPay' } },
         { path: '/lien-he', name: 'contact', component: () => import('../views/CustomerContentView.vue'), meta: { title: 'Liên hệ' } },
+        { path: '/lien-he/phan-hoi/:id(\\d+)', name: 'contact-reply', component: () => import('../views/ContactReplyView.vue'), meta: { title: 'Theo dõi liên hệ' } },
         { path: '/tin-vui', redirect: '/tin-vui/tin-moi' },
         { path: '/tin-vui/tin-moi', name: 'customer-news', component: () => import('../views/CustomerContentView.vue'), meta: { title: 'Tin mới' } },
         { path: '/tin-vui/tin-khai-truong', redirect: { name: 'customer-news' } },
@@ -247,6 +248,7 @@ const router = createRouter({
                 { path: 'invoices', name: 'manager-invoices', component: () => import('../views/staff/manager/ManagerSalesView.vue'), meta: { title: 'Quản lý hóa đơn' } },
                 { path: 'online-orders', name: 'manager-online-orders', component: () => import('../views/staff/manager/ManagerOnlineOrdersView.vue'), meta: { title: 'Đơn giao hàng', subtitle: 'Xác nhận, từ chối, bàn giao shipper' } },
                 { path: 'live-chat', name: 'manager-live-chat', component: () => import('../views/staff/manager/ManagerLiveChatView.vue'), meta: { title: 'Tư vấn trực tiếp', subtitle: 'Trả lời khách đang chờ' } },
+                { path: 'contacts', name: 'manager-contacts', component: () => import('../views/staff/manager/ManagerContactsView.vue'), meta: { title: 'Liên hệ khách hàng', subtitle: 'Đọc lời nhắn và phản hồi cho khách' } },
                 {
                     path: 'inventory',
                     component: ManagerWarehouseSection,
@@ -291,7 +293,7 @@ const router = createRouter({
     ],
     scrollBehavior(to, from, savedPosition) {
         if (savedPosition) return savedPosition
-        if (to.hash) return { el: to.hash, behavior: 'smooth' }
+        if (to.hash && to.name !== 'contact-reply') return { el: to.hash, behavior: 'smooth' }
         return { top: 0 }
     },
 })

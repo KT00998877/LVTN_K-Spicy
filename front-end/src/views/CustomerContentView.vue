@@ -4,7 +4,30 @@
         <header class="page-hero"><span>MÌ CAY HÀN QUỐC</span><h1>{{ title }}</h1><p>{{ contact ? 'Chúng tôi luôn sẵn sàng lắng nghe bạn.' : 'Khám phá những câu chuyện và trải nghiệm tại nhà hàng.' }}</p></header>
         <div v-if="contact" class="contact-grid">
             <section class="contact-info"><h2>{{ home.restaurant?.name || 'Mì Cay Hàn Quốc' }}</h2><template v-if="home.restaurant"><dl><dt>Địa chỉ</dt><dd>{{ home.restaurant.address }}</dd><dt>Điện thoại</dt><dd><a :href="'tel:' + home.restaurant.phone">{{ home.restaurant.phone }}</a></dd><dt>Giờ mở cửa</dt><dd>{{ home.restaurant.open_hours }}</dd></dl><a class="page-button" :href="'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(home.restaurant.address)" target="_blank" rel="noopener">Xem đường đi trên bản đồ</a></template><p v-else>{{ home.error ? 'Chưa tải được thông tin liên hệ.' : 'Đang tải thông tin…' }}</p></section>
-            <form class="contact-form" @submit.prevent="send"><h2>Gửi lời nhắn</h2><fieldset :disabled="sending"><label>Họ và tên *<input v-model="form.name" required maxlength="100" autocomplete="name" /></label><label>Email *<input v-model="form.email" type="email" required maxlength="150" autocomplete="email" /></label><label>Số điện thoại<input v-model="form.phone" type="tel" maxlength="20" autocomplete="tel" /></label><label>Địa chỉ<input v-model="form.address" maxlength="255" autocomplete="street-address" /></label><label>Nội dung cần liên hệ *<select v-model="form.topic"><option value="FEEDBACK">Góp ý dịch vụ</option><option value="FRANCHISE">Hợp tác / nhượng quyền</option><option value="OTHER">Khác</option></select></label><label>Lời nhắn *<textarea v-model="form.message" required maxlength="5000" rows="5" /></label><button class="page-button">{{ sending ? 'Đang gửi…' : 'Gửi lời nhắn' }}</button></fieldset><p v-if="notice" role="status">{{ notice }}</p><p v-if="error" role="alert" class="error">{{ error }}</p></form>
+            <section v-if="!auth.isAuthenticated" class="contact-form">
+                <h2>Gửi lời nhắn</h2>
+                <p>Đăng nhập để gửi lời nhắn và xem phản hồi của nhà hàng.</p>
+                <RouterLink class="page-button" :to="{ name: 'login', query: { redirect: route.fullPath } }">Đăng nhập</RouterLink>
+            </section>
+            <form v-else class="contact-form" @submit.prevent="send">
+                <h2>Gửi lời nhắn</h2>
+                <fieldset :disabled="sending">
+                    <label>Họ và tên *<input v-model="form.name" required maxlength="100" autocomplete="name" /></label>
+                    <label>Email *<input v-model="form.email" type="email" required maxlength="150" autocomplete="email" /></label>
+                    <label>Số điện thoại<input v-model="form.phone" type="tel" maxlength="20" autocomplete="tel" /></label>
+                    <label>Địa chỉ<input v-model="form.address" maxlength="255" autocomplete="street-address" /></label>
+                    <label>Nội dung cần liên hệ *
+                        <select v-model="form.topic">
+                            <option v-for="(label, topic) in contactTopics" :key="topic" :value="topic">{{ label }}</option>
+                        </select>
+                    </label>
+                    <label>Lời nhắn *<textarea v-model="form.message" required maxlength="5000" rows="5" /></label>
+                    <button class="page-button">{{ sending ? 'Đang gửi…' : 'Gửi lời nhắn' }}</button>
+                </fieldset>
+                <p v-if="error" role="alert" class="error">{{ error }}</p>
+                <p v-if="contactNotice" role="status">{{ contactNotice }}</p>
+            </form>
+            <ContactHistory v-if="auth.isAuthenticated" :key="auth.sessionRevision" :revision="contactRevision" />
         </div>
 
         <!-- ============ BLOG LIST ============ -->
@@ -199,7 +222,10 @@ import BestSellersSection from '@/components/home/BestSellersSection.vue'
 import TablesSection from '@/components/home/TablesSection.vue'
 import ReservationSection from '@/components/home/ReservationSection.vue'
 import { useHomeStore } from '@/stores/home'
+import { useAuthStore } from '@/stores/auth'
 import api from '@/api/client'
+import { contactTopics, sendContact, type ContactDraft } from '@/api/contact'
+import ContactHistory from '@/components/customer/ContactHistory.vue'
 import { imageUrl } from '@/utils/image'
 import '@/components/home/home.css'
 
@@ -228,6 +254,7 @@ interface Related {
 }
 
 const home = useHomeStore(), route = useRoute()
+const auth = useAuthStore()
 const sections = [
     { code: 'NEWS', path: 'tin-moi', title: 'Tin mới' },
     { code: 'PROMOTION', path: 'tin-khuyen-mai', title: 'Tin khuyến mãi' },
@@ -255,7 +282,8 @@ const page = ref(1)
 const lastPage = ref(1)
 const loading = ref(false)
 const error = ref('')
-const notice = ref('')
+const contactNotice = ref('')
+const contactRevision = ref(0)
 const sending = ref(false)
 const showBackTop = ref(false)
 const copyToast = ref('')
@@ -293,7 +321,17 @@ function formatDate(s: string | null | undefined): string {
     }
 }
 
-const form = reactive({ name: '', email: '', phone: '', address: '', topic: 'FEEDBACK', message: '' })
+const form = reactive<ContactDraft>({ name: '', email: '', phone: '', address: '', topic: 'FEEDBACK', message: '' })
+watch([() => contact.value, () => auth.sessionRevision, () => auth.user?.id], () => {
+    if (!contact.value) return
+    Object.assign(form, {
+        name: auth.displayName, email: auth.user?.email ?? '', phone: auth.user?.phone ?? '',
+        address: '', topic: 'FEEDBACK', message: '',
+    })
+    sending.value = false
+    error.value = ''
+    contactNotice.value = ''
+}, { immediate: true })
 
 let requestId = 0
 async function fetchNews(p = 1, quiet = false) {
@@ -341,18 +379,23 @@ async function fetchNews(p = 1, quiet = false) {
 }
 
 async function send() {
-    if (sending.value) return
+    if (sending.value || !auth.isAuthenticated) return
+    const session = auth.sessionRevision
     sending.value = true
     error.value = ''
-    notice.value = ''
+    contactNotice.value = ''
     try {
-        await api.post('/contact', form)
-        notice.value = 'Đã tiếp nhận lời nhắn. Cảm ơn bạn đã liên hệ!'
+        await sendContact(form)
+        if (session !== auth.sessionRevision || !contact.value) return
         form.message = ''
+        contactNotice.value = 'Đã gửi lời nhắn. Bạn có thể xem trạng thái trong Lời nhắn của bạn.'
+        contactRevision.value++
     } catch (e: any) {
-        error.value = Object.values(e?.response?.data?.errors || {}).flat().join(' ') || 'Chưa gửi được lời nhắn. Vui lòng thử lại sau.'
+        if (session !== auth.sessionRevision || !contact.value) return
+        error.value = Object.values(e?.response?.data?.errors || {}).flat().join(' ')
+            || (e?.response?.status === 429 ? 'Bạn đã gửi quá nhiều lời nhắn. Vui lòng thử lại sau.' : 'Chưa gửi được lời nhắn. Vui lòng thử lại.')
     } finally {
-        sending.value = false
+        if (session === auth.sessionRevision) sending.value = false
     }
 }
 
@@ -451,25 +494,27 @@ useRealtimeRefresh(
 }
 
 /* ====================================================================
-   CONTACT (giữ nguyên layout cũ)
+   CONTACT
    ==================================================================== */
 .contact-grid {
     max-width: 1150px;
     margin: 48px auto;
     display: grid;
-    grid-template-columns: 1fr 1.1fr;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
     gap: 28px;
     padding: 0 24px;
 }
 .contact-info,
 .contact-form {
-    padding: 32px;
+    min-width: 0;
+    padding: clamp(20px, 4vw, 32px);
     border-radius: var(--radius-xl);
 }
-.contact-info { background: var(--color-brand-dark); color: var(--color-cream); }
+.contact-info { background: var(--color-brand-dark); color: var(--color-cream); overflow-wrap: anywhere; }
 .contact-form { background: var(--color-surface); border: 1px solid var(--color-gray-200); box-shadow: var(--shadow-sm); }
 .contact-form h2 { font-size: 20px; font-weight: 800; margin: 0 0 24px; color: var(--color-charcoal-black); }
-fieldset { border: 0; padding: 0; display: flex; flex-direction: column; gap: 16px; }
+.contact-form p { margin: 12px 0; }
+fieldset { min-width: 0; border: 0; padding: 0; display: flex; flex-direction: column; gap: 16px; }
 .contact-info h2 { color: var(--color-white); font-size: 22px; font-weight: 800; margin: 0 0 8px; }
 label { display: flex; flex-direction: column; gap: 6px; font-size: 13px; font-weight: 600; color: var(--color-gray-700); }
 input, select, textarea {
@@ -504,6 +549,9 @@ input:focus, select:focus, textarea:focus {
 .page-button:hover { background: var(--color-dark-red); box-shadow: var(--shadow-red); }
 .contact-info .page-button { background: var(--color-surface); color: var(--color-chili-red); margin-top: 24px; font-weight: 700; }
 .contact-info .page-button:hover { background: var(--color-cream-dark); color: var(--color-dark-red); }
+@media (max-width: 760px) {
+    .contact-grid { grid-template-columns: minmax(0, 1fr); gap: 16px; margin: 24px auto; padding-inline: 16px; }
+}
 
 /* ====================================================================
    BLOG LIST — TABS + CARDS

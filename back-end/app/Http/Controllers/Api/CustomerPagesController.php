@@ -4,7 +4,6 @@ use App\Http\Controllers\Controller;
 use App\Models\Blog;
 use App\Services\BlogService;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
 
 class CustomerPagesController extends Controller
 {
@@ -41,9 +40,4 @@ class CustomerPagesController extends Controller
         return response()->json(['data' => $payload]);
     }
 
-    public function contact(Request $request) {
-        $d=$request->validate(['name'=>['required','string','max:100'],'email'=>['required','email','max:150'],'phone'=>['nullable','string','max:20'],'address'=>['nullable','string','max:255'],'topic'=>['required','in:FEEDBACK,FRANCHISE,OTHER'],'message'=>['required','string','max:5000']]);
-        DB::table('contact_messages')->insert($d+['created_at'=>now(),'updated_at'=>now()]);
-        return response()->json(['message'=>'Đã tiếp nhận lời nhắn của bạn.'],201);
-    }
 }

@@ -19,7 +19,14 @@ use App\Http\Controllers\Api\MenuController;
 use App\Http\Controllers\Api\FavoriteMenuItemController;
 Route::get('/news', [\App\Http\Controllers\Api\CustomerPagesController::class,'news']);
 Route::get('/news/{slug}', [\App\Http\Controllers\Api\CustomerPagesController::class,'article']);
-Route::post('/contact', [\App\Http\Controllers\Api\CustomerPagesController::class,'contact'])->middleware('throttle:5,1');
+Route::post('/contact', [\App\Http\Controllers\Api\ContactMessageController::class, 'store'])->middleware('throttle:5,1');
+Route::get('/contact/{id}', [\App\Http\Controllers\Api\ContactMessageController::class, 'tracking'])
+    ->whereNumber('id')->middleware('throttle:30,1');
+Route::middleware('auth:sanctum')->prefix('contact/me')->controller(\App\Http\Controllers\Api\ContactMessageController::class)->group(function () {
+    Route::get('/', 'mine');
+    Route::post('/', 'store')->middleware('throttle:5,1');
+    Route::get('/{id}', 'myMessage')->whereNumber('id');
+});
 use App\Http\Controllers\Api\OrderController;
 use App\Http\Controllers\Api\StaffAuthController;
 use App\Http\Controllers\Api\StaffDashboardController;
@@ -337,6 +344,12 @@ Route::prefix('staff')->group(function () {
             Route::get('/categories', [\App\Http\Controllers\Api\ManagerMenuController::class, 'categories']);
             Route::post('/categories', [\App\Http\Controllers\Api\ManagerMenuController::class, 'saveCategory']);
             Route::patch('/categories/{id}', [\App\Http\Controllers\Api\ManagerMenuController::class, 'saveCategory'])->whereNumber('id');
+        });
+
+        Route::middleware('staff:MANAGER')->prefix('manager/contacts')->controller(\App\Http\Controllers\Api\ContactMessageController::class)->group(function () {
+            Route::get('/', 'index');
+            Route::get('/{id}', 'show')->whereNumber('id');
+            Route::post('/{id}/reply', 'reply')->whereNumber('id');
         });
         // ----- Dashboard (quản lý) -----
         Route::get('/dashboard/stats',                                 [StaffDashboardController::class, 'stats'])->middleware('staff:MANAGER');

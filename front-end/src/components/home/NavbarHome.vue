@@ -112,6 +112,7 @@ const primaryDestinations = [
     { name: 'featured-menu',    label: 'Món đặc sắc',  path: '/mon-dac-sac' },
     { name: 'campaign-list',    label: 'Khuyến mãi',  path: '/tin-vui/tin-khuyen-mai' },
     { name: 'about',            label: 'Về chúng tôi', path: '/about' },
+    { name: 'contact',          label: 'Liên hệ',      path: '/lien-he' },
     { name: 'reservation',      label: 'Đặt bàn',      path: '/dat-ban' },
 ]
 
