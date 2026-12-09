@@ -18,12 +18,16 @@ export async function submitDeliveryRating(
     const fd = new FormData()
     fd.append('rating', String(payload.rating))
     if (payload.comment != null) fd.append('comment', payload.comment)
+    if (payload.keepPhotoIds !== undefined) fd.append('keep_photo_ids', JSON.stringify(payload.keepPhotoIds))
     ;(payload.photos ?? []).forEach((file) => fd.append('photos[]', file, file.name))
 
     const { data } = await apiClient.post<{ success: boolean; data: DeliveryRating }>(
         `/orders/me/${orderId}/delivery-rating`,
         fd,
-        { headers: { 'Content-Type': 'multipart/form-data' } },
+        {
+            headers: { 'Content-Type': 'multipart/form-data' },
+            ...(payload.photos?.length ? { timeout: 60000 } : {}),
+        },
     )
     return data.data
 }

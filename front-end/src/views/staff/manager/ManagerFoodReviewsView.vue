@@ -2,6 +2,10 @@
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { fetchManagerReviews, saveManagerReply, setReviewHidden, suggestManagerReply } from '@/api/review'
 import type { Review } from '@/types/review'
+import AsyncPhoto from '@/components/ui/AsyncPhoto.vue'
+import { useAppDialog } from '@/composables/useAppDialog'
+
+const appDialog = useAppDialog()
 
 const items = ref<Review[]>([])
 const page = ref(1)
@@ -42,6 +46,11 @@ async function load() {
       ...(replyFilter.value !== 'all' ? { reply: replyFilter.value } : {}),
     })
     if (current !== requestId) return
+    if (page.value > result.meta.last_page) {
+      page.value = result.meta.last_page
+      await load()
+      return
+    }
     items.value = result.items
     lastPage.value = result.meta.last_page
     total.value = result.meta.total
@@ -112,6 +121,11 @@ async function save(item: Review) {
 }
 
 async function toggle(item: Review) {
+  if (!item.is_hidden && !await appDialog.confirm({
+    title: 'Ẩn đánh giá này?',
+    message: 'Dùng cho đánh giá có nội dung vi phạm. Nhận xét chê món hoặc chấm ít sao vẫn có thể được hiển thị.',
+    confirmLabel: 'Ẩn đánh giá',
+  })) return
   busyId.value = item.id
   error.value = ''
   try {
@@ -166,7 +180,7 @@ function date(value: string | null) { return value ? new Date(value).toLocaleDat
         <template v-else>
           <header class="rm-detail-head"><div><span class="rm-eyebrow">CHI TIẾT ĐÁNH GIÁ #{{ selected.id }}</span><h2>{{ selected.menu_item?.name ?? `Món #${selected.menu_item_id}` }}</h2></div><span :class="selected.is_hidden ? 'rm-tag rm-tag--hidden' : 'rm-tag rm-tag--visible'">{{ selected.is_hidden ? 'Đã ẩn' : 'Đang hiển thị' }}</span></header>
           <div class="rm-reviewer"><span class="rm-avatar" aria-hidden="true">{{ (selected.user?.name ?? 'K').charAt(0).toUpperCase() }}</span><div><strong>{{ selected.user?.name ?? 'Khách hàng' }}</strong><span>{{ date(selected.created_at) }}</span></div><span class="rm-reviewer__rating" :aria-label="`${selected.rating} trên 5 sao`">★ {{ selected.rating }}/5</span></div>
-          <div class="rm-review-body"><p class="rm-detail-label">NỘI DUNG ĐÁNH GIÁ</p><p class="rm-comment">{{ selected.comment || 'Khách hàng đã chấm sao nhưng không viết nhận xét.' }}</p><div v-if="selected.photos.length" class="rm-photos"><a v-for="photo in selected.photos" :key="photo.id" :href="photo.url" target="_blank" rel="noopener noreferrer" :aria-label="`Mở ảnh đánh giá món ${selected.menu_item?.name ?? ''}`"><img :src="photo.url" :alt="`Ảnh khách hàng đánh giá món ${selected.menu_item?.name ?? ''}`" loading="lazy" /></a></div></div>
+          <div class="rm-review-body"><p class="rm-detail-label">NỘI DUNG ĐÁNH GIÁ</p><p class="rm-comment">{{ selected.comment || 'Khách hàng đã chấm sao nhưng không viết nhận xét.' }}</p><div v-if="selected.photos.length" class="rm-photos"><a v-for="photo in selected.photos" :key="photo.id" :href="photo.url" target="_blank" rel="noopener noreferrer" :aria-label="`Mở ảnh đánh giá món ${selected.menu_item?.name ?? ''}`"><AsyncPhoto :src="photo.url" :alt="`Ảnh khách hàng đánh giá món ${selected.menu_item?.name ?? ''}`" lazy /></a></div></div>
           <div v-if="selected.manager_reply && !editing" class="rm-saved-reply"><span class="rm-detail-label">PHẢN HỒI TỪ K-SPICY</span><p>{{ selected.manager_reply }}</p><small>Đã phản hồi {{ date(selected.manager_replied_at ?? null) }}</small></div>
           <div v-if="editing" class="rm-editor"><div class="rm-editor__heading"><div><span class="rm-detail-label">SOẠN PHẢN HỒI</span><p>Phản hồi sẽ hiển thị với khách. Kiểm tra nội dung trước khi lưu.</p></div><span>{{ draft.length }}/1000</span></div><label :for="`reply-${selected.id}`" class="sr-only">Phản hồi khách hàng</label><textarea :id="`reply-${selected.id}`" v-model="draft" maxlength="1000" rows="5" placeholder="Viết lời cảm ơn hoặc giải đáp cụ thể cho khách…" :disabled="busyId === selected.id" /><button type="button" class="rm-ai" :disabled="suggesting || busyId === selected.id" @click="suggest(selected)">{{ suggesting ? 'Đang tạo gợi ý…' : '✦ Gợi ý phản hồi bằng AI' }}</button><div v-if="suggestions.length" class="rm-suggestions"><strong>Chọn bản nháp phù hợp</strong><button v-for="(text, index) in suggestions" :key="index" type="button" :class="{ selected: draft === text }" :aria-pressed="draft === text" @click="draft = text"><span>PHƯƠNG ÁN {{ index + 1 }}</span>{{ text }}</button></div><div class="rm-actions"><button type="button" @click="editing = false; suggestions = []">Hủy</button><button type="button" class="rm-primary" :disabled="busyId === selected.id" @click="save(selected)">{{ busyId === selected.id ? 'Đang lưu…' : 'Lưu phản hồi' }}</button></div></div>
           <p v-if="error && selected" class="rm-error" role="alert">{{ error }}</p><p v-if="notice" class="rm-notice" role="status">{{ notice }}</p>
@@ -178,6 +192,7 @@ function date(value: string | null) { return value ? new Date(value).toLocaleDat
 </template>
 
 <style scoped>
+.rm-photos a { --photo-size: 88px; border-radius: 10px; overflow: hidden; }
 .reviews-manager{--rm-accent:var(--color-brand-action);--rm-soft:var(--color-background-alt);color:var(--color-text);max-width:1560px;display:grid;gap:24px}
 :global(:root[data-theme='dark']) .reviews-manager{--rm-accent:#ff8a82}
 .rm-header{display:flex;align-items:end;justify-content:space-between;gap:20px}.rm-eyebrow,.rm-detail-label{color:var(--rm-accent);font-size:11px;font-weight:800;letter-spacing:.14em}.rm-header h1{font:800 clamp(28px,3vw,40px)/1.15 var(--font-display);margin:8px 0}.rm-header p{color:var(--color-text-muted);margin:0;line-height:1.6}

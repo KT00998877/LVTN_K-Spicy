@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import AsyncPhoto from '@/components/ui/AsyncPhoto.vue'
+import { imageUrl } from '@/utils/image'
 /**
  * DeliveryRatingSection — Phase 4: khách chấm điểm dịch vụ giao hàng.
  *
@@ -13,17 +15,17 @@
  * Emits:
  *  - submitted: đánh giá vừa gửi (payload mới)
  */
-import { ref, computed, watch } from 'vue'
+import { ref, computed, watch, onUnmounted } from 'vue'
 import StarRating from '@/components/review/StarRating.vue'
 import { submitDeliveryRating } from '@/api/deliveryRating'
-import type { DeliveryRating } from '@/types/deliveryRating'
+import type { DeliveryPhoto, DeliveryRating } from '@/types/deliveryRating'
 
 const props = defineProps<{
     orderId: number
     rating?: number | null
     comment?: string | null
     ratedAt?: string | null
-    photos?: { id: number; url: string }[]
+    photos?: DeliveryPhoto[]
     shipperName?: string | null
 }>()
 
@@ -37,7 +39,8 @@ const ALLOWED_TYPES = ['image/jpeg', 'image/png', 'image/webp']
 
 const editing = ref(false)
 const selected = ref(0)
-const comment = ref('')
+const draftComment = ref('')
+const keptPhotos = ref<DeliveryPhoto[]>([])
 const files = ref<File[]>([])
 const previews = ref<string[]>([])
 const loading = ref(false)
@@ -45,12 +48,20 @@ const error = ref<string | null>(null)
 
 const hasRated = computed(() => (props.rating ?? 0) > 0)
 const canSubmit = computed(() => selected.value >= 1 && !loading.value)
+const photoCount = computed(() => keptPhotos.value.length + files.value.length)
+
+function clearPreviews() {
+    previews.value.forEach(url => URL.revokeObjectURL(url))
+    files.value = []
+    previews.value = []
+}
+onUnmounted(clearPreviews)
 
 function reset() {
     selected.value = props.rating ?? 0
-    comment.value = props.comment ?? ''
-    files.value = []
-    previews.value = []
+    draftComment.value = props.comment ?? ''
+    keptPhotos.value = [...(props.photos ?? [])]
+    clearPreviews()
     error.value = null
 }
 
@@ -60,12 +71,7 @@ function startEdit() {
 }
 
 function cancelEdit() {
-    files.value.forEach((_, i) => {
-        const url = previews.value[i]
-        if (url) URL.revokeObjectURL(url)
-    })
-    files.value = []
-    previews.value = []
+    clearPreviews()
     editing.value = false
     error.value = null
 }
@@ -81,13 +87,15 @@ function onFiles(e: Event) {
             return false
         }
         if (f.size > MAX_SIZE_KB * 1024) {
-            error.value = `Ảnh "${f.name}" quá lớn (tối đa ${MAX_SIZE_KB}KB).`
+            error.value = `Ảnh "${f.name}" quá lớn. Vui lòng chọn ảnh tối đa ${MAX_SIZE_KB / 1024} MB.`
             return false
         }
         return true
     })
 
-    const take = filtered.slice(0, Math.max(0, MAX_PHOTOS - files.value.length))
+    const remaining = Math.max(0, MAX_PHOTOS - photoCount.value)
+    if (filtered.length > remaining) error.value = `Tối đa ${MAX_PHOTOS} ảnh cho mỗi đánh giá.`
+    const take = filtered.slice(0, remaining)
     files.value = [...files.value, ...take]
     previews.value = [...previews.value, ...take.map((f) => URL.createObjectURL(f))]
     input.value = ''
@@ -107,16 +115,20 @@ async function submit() {
     try {
         const result = await submitDeliveryRating(props.orderId, {
             rating: selected.value,
-            comment: comment.value.trim() || null,
+            comment: draftComment.value.trim() || null,
+            keepPhotoIds: keptPhotos.value.map(photo => photo.id),
             photos: files.value,
         })
         emit('submitted', result)
         editing.value = false
-        files.value = []
-        previews.value = []
+        clearPreviews()
     } catch (e: any) {
         const resp = e?.response?.data
-        if (resp?.errors) {
+        if (e?.response?.status === 413) {
+            error.value = 'Tổng dung lượng ảnh quá lớn. Vui lòng xóa bớt ảnh hoặc chọn ảnh nhỏ hơn.'
+        } else if (e?.code === 'ECONNABORTED' || e?.code === 'ETIMEDOUT') {
+            error.value = 'Gửi đánh giá quá lâu. Vui lòng kiểm tra kết nối rồi thử lại.'
+        } else if (resp?.errors) {
             const first = Object.values(resp.errors)[0] as string[]
             error.value = first?.[0] || resp.message || 'Đã có lỗi xảy ra.'
         } else {
@@ -158,7 +170,7 @@ watch(() => props.rating, (v) => {
 
         <!-- Chưa chấm: mời chấm -->
         <div v-if="!hasRated && !editing" class="dr-cta">
-            <p class="dr-cta-text">Món ăn đã ổn rồi? Dành 10 giây để chấm điểm giúp nhà hàng cải thiện dịch vụ giao.</p>
+            <p class="dr-cta-text">Đơn được giao đến tay bạn thế nào? Đánh giá để K-SPICY cải thiện dịch vụ giao hàng.</p>
             <button type="button" class="dr-btn dr-btn-primary" @click="startEdit">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                     <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon>
@@ -171,7 +183,7 @@ watch(() => props.rating, (v) => {
         <div v-if="hasRated && !editing" class="dr-cta">
             <p v-if="comment" class="dr-existing-comment">“{{ comment }}”</p>
             <div v-if="photos && photos.length" class="dr-existing-photos">
-                <img v-for="p in photos" :key="p.id" :src="p.url" alt="Ảnh đánh giá giao hàng" loading="lazy" />
+                <AsyncPhoto v-for="p in photos" :key="p.id" :src="imageUrl(p.url)" alt="Ảnh đánh giá giao hàng" class="dr-existing-photo" lazy />
             </div>
             <button type="button" class="dr-btn dr-btn-ghost" @click="startEdit">Sửa đánh giá</button>
         </div>
@@ -197,21 +209,26 @@ watch(() => props.rating, (v) => {
                 <label class="dr-label" for="dr-comment">Nhận xét (tùy chọn)</label>
                 <textarea
                     id="dr-comment"
-                    v-model="comment"
+                    v-model="draftComment"
                     class="dr-textarea"
                     rows="3"
                     maxlength="500"
                     placeholder="Giao nhanh không? Món còn nóng? Shipper có thân thiện không?"
                 ></textarea>
-                <div class="dr-char-count">{{ comment.length }}/500</div>
+                <div class="dr-char-count">{{ draftComment.length }}/500</div>
             </div>
 
             <div class="dr-field">
                 <span class="dr-label">Hình ảnh (tối đa {{ MAX_PHOTOS }})</span>
-                <div v-if="previews.length" class="dr-photo-grid">
+                <div v-if="photoCount" class="dr-photo-grid">
+                    <div v-for="photo in keptPhotos" :key="photo.id" class="dr-photo-item">
+                        <AsyncPhoto :src="imageUrl(photo.url)" alt="Ảnh đã lưu kèm đánh giá" class="dr-photo-preview" />
+                        <button type="button" class="dr-photo-remove" aria-label="Xóa ảnh đã lưu" :disabled="loading"
+                            @click="keptPhotos = keptPhotos.filter(item => item.id !== photo.id)">×</button>
+                    </div>
                     <div v-for="(url, i) in previews" :key="url" class="dr-photo-item">
                         <img :src="url" alt="Ảnh sẽ gửi" />
-                        <button type="button" class="dr-photo-remove" aria-label="Xoá ảnh" @click="removePhoto(i)">
+                        <button type="button" class="dr-photo-remove" aria-label="Xoá ảnh mới" :disabled="loading" @click="removePhoto(i)">
                             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round">
                                 <line x1="18" y1="6" x2="6" y2="18"></line>
                                 <line x1="6" y1="6" x2="18" y2="18"></line>
@@ -219,13 +236,13 @@ watch(() => props.rating, (v) => {
                         </button>
                     </div>
                 </div>
-                <label v-if="previews.length < MAX_PHOTOS" class="dr-upload">
+                <label v-if="photoCount < MAX_PHOTOS" class="dr-upload">
                     <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                         <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"></path>
                         <circle cx="12" cy="13" r="4"></circle>
                     </svg>
                     <span>Thêm ảnh</span>
-                    <input type="file" accept="image/jpeg,image/png,image/webp" multiple class="sr-only" @change="onFiles" />
+                    <input type="file" accept="image/jpeg,image/png,image/webp" multiple class="sr-only" :disabled="loading" @change="onFiles" />
                 </label>
             </div>
 
@@ -234,7 +251,7 @@ watch(() => props.rating, (v) => {
             <div class="dr-actions">
                 <button type="button" class="dr-btn dr-btn-ghost" :disabled="loading" @click="cancelEdit">Huỷ</button>
                 <button type="submit" class="dr-btn dr-btn-primary" :disabled="!canSubmit">
-                    {{ loading ? 'Đang gửi…' : 'Gửi đánh giá' }}
+                    {{ loading ? 'Đang lưu…' : hasRated ? 'Lưu đánh giá' : 'Gửi đánh giá' }}
                 </button>
             </div>
         </form>
@@ -243,8 +260,16 @@ watch(() => props.rating, (v) => {
 
 <style scoped>
 .dr-section {
-    background: var(--color-white, #fff);
-    border: 1px solid var(--color-gray-100, #f3f4f6);
+    --color-white: var(--color-surface);
+    --color-charcoal-black: var(--color-text);
+    --color-gray-100: var(--color-border);
+    --color-gray-200: var(--color-border-strong);
+    --color-gray-400: var(--color-text-muted);
+    --color-gray-500: var(--color-text-muted);
+    --color-gray-600: var(--color-text-muted);
+    --color-gray-700: var(--color-text);
+    background: var(--color-surface);
+    border: 1px solid var(--color-border);
     border-radius: var(--radius-2xl, 20px);
     padding: 24px;
 }
@@ -314,10 +339,8 @@ watch(() => props.rating, (v) => {
     flex-wrap: wrap;
 }
 
-.dr-existing-photos img {
-    width: 72px;
-    height: 72px;
-    object-fit: cover;
+.dr-existing-photo {
+    --photo-size: 72px;
     border-radius: var(--radius-md, 10px);
     border: 1px solid var(--color-gray-200, #e5e7eb);
 }
@@ -423,7 +446,8 @@ watch(() => props.rating, (v) => {
     height: 76px;
 }
 
-.dr-photo-item img {
+.dr-photo-item img,
+.dr-photo-preview {
     width: 100%;
     height: 100%;
     object-fit: cover;

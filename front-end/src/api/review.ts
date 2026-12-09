@@ -117,10 +117,10 @@ export async function deleteReview(id: number): Promise<void> {
  * Lấy review của user hiện tại (cho AccountView).
  * Endpoint: GET /api/reviews/me (auth)
  */
-export async function fetchMyReviews(page = 1, perPage = 20) {
+export async function fetchMyReviews(page = 1, perPage = 20, reviewId?: string) {
     const { data } = await apiClient.get<{
         success: boolean
         data: { items: Review[]; meta: { current_page: number; last_page: number; per_page: number; total: number } }
-    }>('/reviews/me', { params: { page, per_page: perPage } })
+    }>('/reviews/me', { params: { page, per_page: perPage, review_id: reviewId } })
     return data.data
 }

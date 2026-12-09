@@ -37,6 +37,7 @@ class ManagerReviewReplyTest extends TestCase
             $table->timestamps();
         });
         (require database_path('migrations/2026_11_27_000000_add_manager_reply_to_reviews.php'))->up();
+        (require database_path('migrations/2026_09_30_000001_create_staff_notifications_table.php'))->up();
         Schema::create('review_photos', function (Blueprint $table) {
             $table->id(); $table->foreignId('review_id'); $table->string('url'); $table->integer('sort_order')->default(0);
         });
@@ -69,9 +70,11 @@ class ManagerReviewReplyTest extends TestCase
         $this->patchJson('/api/reviews/8/hide', ['is_hidden' => true])->assertOk()
             ->assertJsonPath('data.is_hidden', true);
         $this->getJson('/api/menu-items/3/reviews')->assertOk()->assertJsonCount(0, 'data.items');
+        $this->getJson('/api/menu-items/3/reviews/summary')->assertOk()->assertJsonPath('data.count', 0);
         $this->getJson('/api/reviews?is_hidden=1')->assertOk()->assertJsonCount(1, 'data.items');
         $this->patchJson('/api/reviews/8/hide', ['is_hidden' => false])->assertOk();
         $this->getJson('/api/menu-items/3/reviews')->assertJsonCount(1, 'data.items');
+        $this->getJson('/api/menu-items/3/reviews/summary')->assertOk()->assertJsonPath('data.count', 1);
     }
 
     public function test_customer_cannot_reply_or_hide(): void
@@ -79,6 +82,31 @@ class ManagerReviewReplyTest extends TestCase
         $this->login(false);
         $this->putJson('/api/reviews/8/reply', ['reply' => 'Không hợp lệ'])->assertForbidden();
         $this->patchJson('/api/reviews/8/hide', ['is_hidden' => true])->assertForbidden();
+    }
+
+    public function test_first_review_reply_notifies_only_the_reviewer(): void
+    {
+        $this->login(false);
+        $customer = User::findOrFail(1);
+        $this->login(true);
+        $path = '/api/reviews/8/reply';
+        $reply = ['reply' => 'Cảm ơn bạn đã đánh giá món.'];
+        $this->putJson($path, $reply)->assertOk();
+        $this->putJson($path, $reply)->assertOk();
+        $this->putJson($path, ['reply' => 'Cảm ơn bạn đã góp ý cho nhà hàng.'])->assertOk();
+        $this->assertDatabaseCount('notifications', 1);
+        $this->assertDatabaseHas('notifications', [
+            'type' => 'customer.reply', 'notifiable_type' => User::class,
+            'notifiable_id' => $customer->id, 'deduplication_key' => 'FOOD_REVIEW_REPLIED:8',
+            'read_at' => null,
+        ]);
+        $data = json_decode(DB::table('notifications')->value('data'), true);
+        $this->assertSame('/tai-khoan?tab=reviews&review=8', $data['url']);
+        $this->getJson('/api/reviews/me?review_id=8')->assertOk()->assertJsonCount(0, 'data.items');
+
+        Sanctum::actingAs($customer);
+        $this->getJson('/api/reviews/me?review_id=8')->assertOk()->assertJsonPath('data.items.0.manager_reply', 'Cảm ơn bạn đã góp ý cho nhà hàng.');
+        $this->getJson('/api/reviews/me?review_id=9')->assertOk()->assertJsonCount(0, 'data.items');
     }
 
     public function test_manager_can_search_and_filter_reviews_across_pages(): void
@@ -105,7 +133,10 @@ class ManagerReviewReplyTest extends TestCase
 
     public function test_manager_can_request_ai_draft_without_publishing_it(): void
     {
-        config()->set('ai.providers.gemini.api_key', 'test-key');
+        config()->set([
+            'ai.providers.gemini.api_key' => 'test-key',
+            'ai.providers.gemini.model' => 'gemini-2.5-flash',
+        ]);
         $suggestions = [
             'K-SPICY cảm ơn bạn đã đánh giá món Mì cay. Chúng tôi rất vui khi bạn thấy món ăn ngon.',
             'Cảm ơn bạn đã dành 4 sao cho món Mì cay tại K-SPICY. Nhận xét của bạn là động lực để chúng tôi tiếp tục chăm chút món ăn.',
@@ -118,11 +149,17 @@ class ManagerReviewReplyTest extends TestCase
         $this->postJson('/api/reviews/8/suggest-reply')->assertOk()
             ->assertJsonCount(3, 'data.suggestions')
             ->assertJsonPath('data.suggestions.0', $suggestions[0]);
-        Http::assertSent(fn ($request) => str_contains($request['contents'][0]['parts'][0]['text'], 'Số sao: 4/5'));
+        Http::assertSent(fn ($request) =>
+            str_contains($request['contents'][0]['parts'][0]['text'], 'Số sao: 4/5')
+            && data_get($request->data(), 'generationConfig.thinkingConfig.thinkingBudget') === 0
+            && data_get($request->data(), 'generationConfig.responseMimeType') === 'application/json'
+            && data_get($request->data(), 'generationConfig.responseJsonSchema.properties.suggestions.minItems') === 3
+            && data_get($request->data(), 'generationConfig.responseJsonSchema.properties.suggestions.maxItems') === 3
+        );
         $this->assertDatabaseHas('reviews', ['id' => 8, 'manager_reply' => null]);
     }
 
-    public function test_incomplete_ai_reply_is_not_offered_to_manager(): void
+    public function test_manager_can_save_a_manual_reply_after_incomplete_ai_drafts(): void
     {
         config()->set('ai.providers.gemini.api_key', 'test-key');
         Http::fake(['*generateContent' => Http::response([
@@ -131,6 +168,8 @@ class ManagerReviewReplyTest extends TestCase
         $this->login(true);
         $this->postJson('/api/reviews/8/suggest-reply')->assertStatus(502);
         $this->assertDatabaseHas('reviews', ['id' => 8, 'manager_reply' => null]);
+        $this->putJson('/api/reviews/8/reply', ['reply' => 'Cảm ơn bạn đã góp ý.'])
+            ->assertOk()->assertJsonPath('data.manager_reply', 'Cảm ơn bạn đã góp ý.');
     }
 
     public function test_customer_cannot_request_ai_draft(): void

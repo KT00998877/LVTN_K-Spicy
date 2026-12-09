@@ -134,6 +134,21 @@ class DeliveryRatingTest extends TestCase
             $table->timestamps();
         });
 
+        Schema::create('menu_items', function (Blueprint $table) {
+            $table->id();
+            $table->string('slug');
+        });
+        Schema::create('order_combo_discounts', function (Blueprint $table) {
+            $table->id();
+            $table->foreignId('order_id');
+            $table->foreignId('suggestion_id')->nullable();
+            $table->foreignId('main_item_id');
+            $table->foreignId('suggested_item_id');
+            $table->string('main_item_name');
+            $table->string('suggested_item_name');
+            $table->unsignedSmallInteger('quantity');
+        });
+
         Schema::create('order_item_toppings', function (Blueprint $table) {
             $table->id();
             $table->foreignId('order_item_id')->constrained('order_items')->cascadeOnDelete();
@@ -331,6 +346,61 @@ class DeliveryRatingTest extends TestCase
             'delivery_rating'  => 5,
             'delivery_comment' => 'Lần này giao nhanh hơn',
         ]);
+    }
+
+    public function test_edit_keeps_saved_photos_and_can_add_or_remove_individual_photos(): void
+    {
+        Storage::fake('public');
+        $customer = $this->customer();
+        Sanctum::actingAs($customer);
+        $order = $this->onlineOrder($customer);
+        $url = "/api/orders/me/{$order->id}/delivery-rating";
+        $headers = ['Accept' => 'application/json'];
+
+        $original = $this->post($url, [
+            'rating' => 5,
+            'photos' => [$this->fakeImage('first.jpg'), $this->fakeImage('second.jpg')],
+        ], $headers)->assertOk()->json('data.photos');
+        $this->postJson($url, ['rating' => 4, 'comment' => 'Sửa nhận xét'])
+            ->assertOk()->assertJsonPath('data.comment', 'Sửa nhận xét')
+            ->assertJsonPath('data.photos', $original);
+
+        $updated = $this->post($url, [
+            'rating' => 4,
+            'keep_photo_ids' => json_encode([$original[1]['id']]),
+            'photos' => [$this->fakeImage('third.jpg')],
+        ], $headers)->assertOk()->assertJsonCount(2, 'data.photos')
+            ->assertJsonPath('data.photos.0', $original[1])->json('data.photos');
+        Storage::disk('public')->assertMissing(substr($original[0]['url'], strlen('/storage/')));
+        Storage::disk('public')->assertExists(substr($original[1]['url'], strlen('/storage/')));
+
+        $this->post($url, ['rating' => 3, 'keep_photo_ids' => '[]'], $headers)
+            ->assertOk()->assertJsonPath('data.photos', []);
+        Storage::disk('public')->assertMissing(array_map(fn ($photo) => substr($photo['url'], strlen('/storage/')), $updated));
+    }
+
+    public function test_edit_validates_saved_photo_ids_and_combined_photo_limit(): void
+    {
+        Storage::fake('public');
+        $customer = $this->customer();
+        Sanctum::actingAs($customer);
+        $order = $this->onlineOrder($customer);
+        $url = "/api/orders/me/{$order->id}/delivery-rating";
+        $headers = ['Accept' => 'application/json'];
+        $original = $this->post($url, [
+            'rating' => 5,
+            'photos' => array_map(fn ($n) => $this->fakeImage("photo{$n}.jpg"), range(1, 4)),
+        ], $headers)->assertOk()->json('data.photos');
+
+        $this->post($url, [
+            'rating' => 1,
+            'keep_photo_ids' => json_encode(array_column($original, 'id')),
+            'photos' => [$this->fakeImage('new1.jpg'), $this->fakeImage('new2.jpg')],
+        ], $headers)->assertUnprocessable()->assertJsonValidationErrors('photos');
+        $this->postJson($url, ['rating' => 1, 'keep_photo_ids' => [999999]])
+            ->assertUnprocessable()->assertJsonValidationErrors('keep_photo_ids');
+        $this->assertEquals(5, $order->fresh()->delivery_rating);
+        $this->assertCount(4, Storage::disk('public')->allFiles());
     }
 
     public function test_khong_danh_gia_duoc_don_chua_hoan_thanh(): void

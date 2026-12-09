@@ -18,6 +18,7 @@ export interface DeliveryRating {
 export interface DeliveryRatingPayload {
     rating: number
     comment?: string | null
+    keepPhotoIds?: number[]
     /** File ảnh từ input type=file (tối đa 5) */
     photos?: File[]
 }
@@ -38,6 +39,7 @@ export interface DeliveryRatingRecent {
     rating: number
     comment: string | null
     rated_at: string | null
+    photos: DeliveryPhoto[]
 }
 
 export interface DeliveryRatingSummary {

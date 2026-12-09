@@ -39,7 +39,7 @@ class DeliveryRatingService
     /**
      * Chấm điểm dịch vụ giao cho 1 đơn.
      *
-     * @param array $data { rating:int, comment?:string|null }
+     * @param array $data { rating:int, comment?:string|null, keep_photo_ids?:array<int> }
      * @param array<int, UploadedFile> $photos
      */
     public function submit(User $user, Order $order, array $data, array $photos = []): Order
@@ -84,30 +84,52 @@ class DeliveryRatingService
             ]);
         }
 
-        return DB::transaction(function () use ($order, $rating, $comment, $photos) {
-            $order->forceFill([
-                'delivery_rating'   => $rating,
-                'delivery_comment'  => $comment !== '' ? $comment : null,
-                'delivery_rated_at' => now(),
-            ])->save();
-
-            // Đánh giá lại → thay toàn bộ ảnh cũ.
-            $this->deletePhotos($order);
-
-            foreach ($photos as $i => $file) {
-                $photo = $this->storePhoto($file);
-                OrderDeliveryPhoto::create([
-                    'order_id'   => $order->id,
-                    'path'       => $photo['path'],
-                    'url'        => $photo['url'],
-                    'mime'       => $photo['mime'],
-                    'size_kb'    => $photo['size_kb'],
-                    'sort_order' => $i,
-                ]);
+        $uploaded = [];
+        try {
+            foreach ($photos as $file) {
+                $uploaded[] = $this->storePhoto($file);
             }
 
-            return $order->fresh(['deliveryPhotos']);
-        });
+            return DB::transaction(function () use ($order, $rating, $comment, $data, $uploaded) {
+                $locked = Order::query()->lockForUpdate()->findOrFail($order->id);
+                $existing = $locked->deliveryPhotos()->get();
+                // Old clients that send new files still replace the gallery.
+                $keepIds = $data['keep_photo_ids'] ?? ($uploaded ? [] : $existing->modelKeys());
+                $kept = $existing->whereIn('id', $keepIds)->values();
+                if ($kept->count() !== count($keepIds)) {
+                    throw ValidationException::withMessages(['keep_photo_ids' => 'Ảnh đánh giá đã thay đổi. Vui lòng tải lại đơn rồi thử lại.']);
+                }
+                if ($kept->count() + count($uploaded) > self::MAX_PHOTOS) {
+                    throw ValidationException::withMessages(['photos' => 'Tối đa '.self::MAX_PHOTOS.' ảnh cho mỗi đánh giá.']);
+                }
+
+                $locked->forceFill([
+                    'delivery_rating' => $rating,
+                    'delivery_comment' => $comment !== '' ? $comment : null,
+                    'delivery_rated_at' => now(),
+                ])->save();
+
+                $removed = $existing->whereNotIn('id', $keepIds);
+                if ($removed->isNotEmpty()) {
+                    $locked->deliveryPhotos()->whereIn('id', $removed->modelKeys())->delete();
+                    $retired = $removed->pluck('path')->filter()->all();
+                    DB::afterCommit(fn () => rescue(fn () => Storage::disk('public')->delete($retired)));
+                }
+                foreach ($kept as $index => $photo) {
+                    if ((int) $photo->sort_order !== $index) {
+                        $photo->update(['sort_order' => $index]);
+                    }
+                }
+                foreach ($uploaded as $index => $photo) {
+                    $locked->deliveryPhotos()->create($photo + ['sort_order' => $kept->count() + $index]);
+                }
+
+                return $locked->load('deliveryPhotos');
+            });
+        } catch (\Throwable $error) {
+            Storage::disk('public')->delete(array_column($uploaded, 'path'));
+            throw $error;
+        }
     }
 
     /**
@@ -169,17 +191,20 @@ class DeliveryRatingService
         $recent = (clone $base)
             ->orderByDesc('delivery_rated_at')
             ->limit($limit)
-            ->get(['id', 'code', 'shipper_id', 'delivery_rating', 'delivery_comment', 'delivery_rated_at'])
+            ->get(['id', 'code', 'shipper_id', 'delivery_rating', 'delivery_comment', 'delivery_rated_at']);
+        $photos = OrderDeliveryPhoto::whereIn('order_id', $recent->pluck('id'))
+            ->orderBy('sort_order')->orderBy('id')->get()->groupBy('order_id');
+        $shippers = User::whereIn('id', $recent->pluck('shipper_id')->filter()->unique())->pluck('name', 'id');
+        $recent = $recent
             ->map(fn ($row) => [
                 'order_id'    => (int) $row->id,
                 'order_code'  => $row->code,
                 'shipper_id'  => $row->shipper_id !== null ? (int) $row->shipper_id : null,
-                'shipper_name'=> $row->shipper_id !== null
-                    ? User::whereKey($row->shipper_id)->value('name')
-                    : null,
+                'shipper_name'=> $shippers->get($row->shipper_id),
                 'rating'      => (int) $row->delivery_rating,
                 'comment'     => $row->delivery_comment,
                 'rated_at'    => $row->delivery_rated_at,
+                'photos'      => $photos->get($row->id, collect())->map->publicData()->values()->all(),
             ])
             ->values()
             ->all();
@@ -203,10 +228,7 @@ class DeliveryRatingService
             'comment'   => $order->delivery_comment,
             'rated_at'  => $order->delivery_rated_at?->toIso8601String(),
             'photos'    => $order->relationLoaded('deliveryPhotos')
-                ? $order->deliveryPhotos->map(fn (OrderDeliveryPhoto $p) => [
-                    'id'  => (int) $p->id,
-                    'url' => $p->url,
-                ])->values()->all()
+                ? $order->deliveryPhotos->map->publicData()->values()->all()
                 : [],
         ];
     }
@@ -238,7 +260,9 @@ class DeliveryRatingService
         $filename = sprintf('%d-%s.%s', time(), bin2hex(random_bytes(4)), $extension);
         $relativePath = 'delivery-photos/'.$filename;
 
-        $disk->put($relativePath, file_get_contents($file->getRealPath()));
+        if (!$disk->put($relativePath, file_get_contents($file->getRealPath()))) {
+            throw ValidationException::withMessages(['photos' => 'Không lưu được ảnh. Vui lòng thử lại.']);
+        }
         $url = $disk->url($relativePath);
         $sizeKb = (int) ceil($file->getSize() / 1024);
 
@@ -250,15 +274,4 @@ class DeliveryRatingService
         ];
     }
 
-    private function deletePhotos(Order $order): void
-    {
-        $photos = OrderDeliveryPhoto::where('order_id', $order->id)->get();
-        $disk = Storage::disk('public');
-        foreach ($photos as $p) {
-            if ($p->path && $disk->exists($p->path)) {
-                $disk->delete($p->path);
-            }
-        }
-        OrderDeliveryPhoto::where('order_id', $order->id)->delete();
-    }
 }

@@ -263,11 +263,12 @@ class ReviewService
     /**
      * Lấy review của 1 user (AccountView dùng).
      */
-    public function listForUser(User $user, int $perPage = 20): array
+    public function listForUser(User $user, int $perPage = 20, ?int $reviewId = null): array
     {
         $page = Review::query()
             ->with(['photos', 'menuItem'])
             ->where('user_id', $user->id)
+            ->when($reviewId, fn ($query) => $query->whereKey($reviewId))
             ->orderByDesc('id')
             ->paginate(max(1, min($perPage, 50)));
 

@@ -24,6 +24,19 @@ class BackendImage extends StatelessWidget {
   final Widget Function(BuildContext, String)? placeholder;
   final Widget Function(BuildContext, String, Object)? errorWidget;
 
+  static Widget reviewPlaceholder(BuildContext context, String url) {
+    return Center(
+      child: TweenAnimationBuilder<double>(
+        tween: Tween(begin: .3, end: 1),
+        duration: MediaQuery.disableAnimationsOf(context)
+            ? Duration.zero
+            : const Duration(milliseconds: 350),
+        builder: (context, opacity, child) => Opacity(opacity: opacity, child: child),
+        child: const Icon(Icons.image_outlined, size: 20, semanticLabel: 'Đang tải ảnh'),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final url = backendImageUrl(imageUrl);

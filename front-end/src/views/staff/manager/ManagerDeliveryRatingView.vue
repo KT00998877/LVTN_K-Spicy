@@ -110,6 +110,12 @@
                 <span class="recent-date">{{ formatDate(r.rated_at) }}</span>
               </div>
               <p v-if="r.comment" class="recent-comment">“{{ r.comment }}”</p>
+              <div v-if="r.photos?.length" class="recent-photos">
+                <a v-for="photo in r.photos" :key="photo.id" :href="imageUrl(photo.url)" target="_blank" rel="noopener"
+                   :aria-label="`Mở ảnh đánh giá đơn ${r.order_code}`">
+                  <AsyncPhoto :src="imageUrl(photo.url)" alt="Ảnh đánh giá giao hàng" lazy />
+                </a>
+              </div>
             </li>
           </ul>
         </section>
@@ -119,6 +125,8 @@
 </template>
 
 <script setup lang="ts">
+import AsyncPhoto from '@/components/ui/AsyncPhoto.vue'
+import { imageUrl } from '@/utils/image'
 import { computed, onMounted, ref } from 'vue'
 import { fetchDeliveryRatingSummary } from '@/api/deliveryRating'
 import type { DeliveryRatingSummary } from '@/types/deliveryRating'
@@ -390,6 +398,8 @@ th {
   font-style: italic;
   line-height: 1.6;
 }
+.recent-photos { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.recent-photos a { --photo-size: 72px; border-radius: 8px; overflow: hidden; }
 
 @media (max-width: 640px) {
   .breakdown li {

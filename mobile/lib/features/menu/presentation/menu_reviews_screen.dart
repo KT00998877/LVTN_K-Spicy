@@ -130,7 +130,7 @@ class _MenuReviewCard extends StatelessWidget {
         title: const Text('Ảnh đánh giá'),
         content: AspectRatio(
           aspectRatio: 1,
-          child: BackendImage(imageUrl: url, fit: BoxFit.contain),
+          child: BackendImage(imageUrl: url, fit: BoxFit.contain, placeholder: BackendImage.reviewPlaceholder),
         ),
         actions: [
           TextButton(
@@ -204,6 +204,7 @@ class _MenuReviewCard extends StatelessWidget {
                               child: ExcludeSemantics(
                                 child: BackendImage(
                                   imageUrl: photo.url,
+                                  placeholder: BackendImage.reviewPlaceholder,
                                   fit: BoxFit.cover,
                                 ),
                               ),

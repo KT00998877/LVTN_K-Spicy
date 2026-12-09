@@ -89,6 +89,7 @@ class DeliveryRatingSection extends ConsumerWidget {
                       borderRadius: BorderRadius.circular(AppRadius.sm),
                       child: BackendImage(
                         imageUrl: photo.url,
+                        placeholder: BackendImage.reviewPlaceholder,
                         width: 72,
                         height: 72,
                         fit: BoxFit.cover,
@@ -127,9 +128,11 @@ class _DeliveryRatingFormState extends ConsumerState<_DeliveryRatingForm> {
     text: widget.order.deliveryComment ?? '',
   );
   late int _rating = widget.order.deliveryRating ?? 0;
+  late final _keptPhotos = [...widget.order.deliveryPhotos];
   final _photos = <XFile>[];
   bool _saving = false;
   String? _error;
+  int get _photoCount => _keptPhotos.length + _photos.length;
 
   @override
   void dispose() {
@@ -155,7 +158,7 @@ class _DeliveryRatingFormState extends ConsumerState<_DeliveryRatingForm> {
           setState(() => _error = 'Mỗi ảnh tối đa 4 MB.');
           return;
         }
-        if (next.length >= 5) {
+        if (_keptPhotos.length + next.length >= 5) {
           setState(() => _error = 'Tối đa 5 ảnh cho một đánh giá.');
           return;
         }
@@ -189,6 +192,7 @@ class _DeliveryRatingFormState extends ConsumerState<_DeliveryRatingForm> {
             widget.order.id,
             rating: _rating,
             comment: _comment.text,
+            keepPhotoIds: _keptPhotos.map((photo) => photo.id).toList(),
             photos: _photos,
           );
       if (mounted) Navigator.of(context).pop(true);
@@ -273,19 +277,23 @@ class _DeliveryRatingFormState extends ConsumerState<_DeliveryRatingForm> {
             ),
             const SizedBox(height: AppSpacing.sm),
             OutlinedButton.icon(
-              onPressed: _saving || _photos.length >= 5 ? null : _pickPhotos,
+              onPressed: _saving || _photoCount >= 5 ? null : _pickPhotos,
               icon: const Icon(Icons.add_photo_alternate_outlined),
-              label: Text('Thêm ảnh (${_photos.length}/5)'),
+              label: Text('Thêm ảnh ($_photoCount/5)'),
             ),
-            if (widget.order.deliveryPhotos.isNotEmpty && _photos.isEmpty)
-              Text(
-                'Lưu lại sẽ xóa ảnh cũ nếu bạn không chọn ảnh mới.',
-                style: Theme.of(context).textTheme.bodySmall,
-              ),
-            if (_photos.isNotEmpty)
+            if (_photoCount > 0)
               Wrap(
                 spacing: AppSpacing.xs,
                 children: [
+                  for (final (index, photo) in _keptPhotos.indexed)
+                    InputChip(
+                      avatar: BackendImage(imageUrl: photo.url, fit: BoxFit.cover),
+                      label: Text('Ảnh đã lưu ${index + 1}'),
+                      deleteButtonTooltipMessage: 'Xóa ảnh đã lưu ${index + 1}',
+                      onDeleted: _saving
+                          ? null
+                          : () => setState(() => _keptPhotos.remove(photo)),
+                    ),
                   for (final photo in _photos)
                     InputChip(
                       label: Text(photo.name, overflow: TextOverflow.ellipsis),

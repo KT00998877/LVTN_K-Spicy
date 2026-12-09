@@ -35,19 +35,21 @@ const BROADCAST_AUTH_URL = '/broadcasting/auth'
 /** Endpoint phía nhân viên nhưng không nằm dưới /staff/ (live chat manager). */
 const STAFF_LIVE_CHAT_URL = '/live-chat/manager/'
 
-/** URL này dùng token staff (đăng nhập khu vực nhân viên). */
-function isStaffUrl(url: string | undefined): boolean {
+/** Request này dùng token staff (đăng nhập khu vực nhân viên). */
+function isStaffRequest(config: InternalAxiosRequestConfig | undefined): boolean {
+    const { url, method } = config ?? {}
     if (!url) return false
     return url.includes('/staff/') || url.includes('/broadcasting/auth') || url.includes(STAFF_LIVE_CHAT_URL)
-        || url === '/reviews' || /^\/reviews\/\d+\/(hide|reply|suggest-reply)$/.test(url)
+        || (method === 'get' && url === '/reviews') || /^\/reviews\/\d+\/(hide|reply|suggest-reply)$/.test(url)
 }
 
 /** Credentials never cross the customer/staff boundary. */
-function pickToken(url: string | undefined): string | null {
+function pickToken(config: InternalAxiosRequestConfig): string | null {
+    const { url } = config
     if (!url) return null
     // Caller tự gắn Authorization header — không suy diễn ở đây.
     if (url.includes(LIVE_CHAT_AUTH_URL)) return null
-    if (isStaffUrl(url)) {
+    if (isStaffRequest(config)) {
         return localStorage.getItem('staff_token')
     }
     return localStorage.getItem('auth_token')
@@ -55,7 +57,7 @@ function pickToken(url: string | undefined): string | null {
 
 apiClient.interceptors.request.use((config: InternalAxiosRequestConfig) => {
     if (['post', 'put', 'patch', 'delete'].includes(config.method ?? '')) markDataWrite()
-    const token = pickToken(config.url)
+    const token = pickToken(config)
     if (token && !config.headers.Authorization) {
         config.headers.Authorization = `Bearer ${token}`
     }
@@ -80,7 +82,7 @@ function staleSession(config: InternalAxiosRequestConfig | undefined): boolean {
         return sent !== `Bearer ${localStorage.getItem('staff_token')}`
             && sent !== `Bearer ${localStorage.getItem('auth_token')}`
     }
-    const current = pickToken(config.url)
+    const current = pickToken(config)
     return sent !== (current ? `Bearer ${current}` : null)
 }
 
@@ -108,7 +110,7 @@ apiClient.interceptors.response.use(
                 // phiên đăng nhập nào ở đây.
                 return Promise.reject(error)
             }
-            if (isStaffUrl(url)) {
+            if (isStaffRequest(error.config)) {
                 // Token staff hết hạn → xoá staff_token + staff_session
                 localStorage.removeItem('staff_token')
                 localStorage.removeItem('staff_session')

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AsyncPhoto from '@/components/ui/AsyncPhoto.vue'
 /**
  * ReviewFormModal — modal tạo/sửa review.
  *
@@ -259,7 +260,7 @@ const ineligible = computed(() => {
                                 <div class="photo-list">
                                     <!-- Existing photos -->
                                     <div v-for="(url, idx) in existingPhotoUrls" :key="`old-${idx}`" class="photo-thumb existing">
-                                        <img :src="url" alt="" />
+                                        <AsyncPhoto :src="url" alt="Ảnh đã gửi kèm đánh giá" />
                                         <button type="button" class="remove-photo" @click="removeOldPhoto" aria-label="Xóa ảnh cũ">×</button>
                                         <span class="badge-old">Cũ</span>
                                     </div>
@@ -321,6 +322,17 @@ const ineligible = computed(() => {
 }
 
 .review-modal {
+    color-scheme: light;
+    --color-white: #fff;
+    --color-cream: #fdf8f4;
+    --color-charcoal-black: #251b1e;
+    --color-gray-100: #f5efec;
+    --color-gray-200: #ded2ce;
+    --color-gray-300: #b9a9a5;
+    --color-gray-400: #806f70;
+    --color-gray-500: #695a5c;
+    --color-gray-600: #544648;
+    color: #251b1e;
     background: var(--color-white, #fff);
     width: 100%;
     max-width: 560px;

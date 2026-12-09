@@ -24,6 +24,10 @@ export function imageUrl(path: string | null | undefined): string {
     // Relative path bắt đầu bằng / — ưu tiên giữ nguyên để đi qua Vite proxy /storage
     // (cùng origin với frontend nên không bị CORS).
     if (path.startsWith('/storage/')) {
+        const apiBase: string | undefined = import.meta.env.VITE_API_BASE_URL
+        if (import.meta.env.PROD && apiBase && /^https?:\/\//.test(apiBase)) {
+            return new URL(path, apiBase).href
+        }
         return path
     }
     // Các relative path khác: fallback về backend origin

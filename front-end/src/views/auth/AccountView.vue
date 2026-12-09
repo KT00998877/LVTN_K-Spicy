@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AsyncPhoto from '@/components/ui/AsyncPhoto.vue'
 import '@/assets/rank.css'
 import { useRealtimeRefresh } from '@/composables/useRealtimeRefresh'
 import { ref, reactive, computed, onMounted, watch } from 'vue'
@@ -294,18 +295,23 @@ const reviewsMeta = ref({ current_page: 1, last_page: 1, per_page: 20, total: 0 
 const reviewsLoading = ref(false)
 const reviewsError = ref<string | null>(null)
 const reviewsRefreshKey = ref(0)
+const requestedReview = computed(() => route.query.tab === 'reviews'
+    && typeof route.query.review === 'string' && /^[1-9]\d*$/.test(route.query.review) ? route.query.review : undefined)
+let reviewRequest = 0
 
 async function loadMyReviews(page = 1) {
+    const request = ++reviewRequest
     reviewsLoading.value = true
     reviewsError.value = null
     try {
-        const data = await fetchMyReviews(page, 10)
+        const data = await fetchMyReviews(page, 10, requestedReview.value)
+        if (request !== reviewRequest) return
         myReviews.value = data.items
         reviewsMeta.value = data.meta
     } catch (e: any) {
-        reviewsError.value = e?.response?.data?.message ?? 'Không tải được danh sách đánh giá.'
+        if (request === reviewRequest) reviewsError.value = e?.response?.data?.message ?? 'Không tải được danh sách đánh giá.'
     } finally {
-        reviewsLoading.value = false
+        if (request === reviewRequest) reviewsLoading.value = false
     }
 }
 
@@ -352,13 +358,14 @@ onMounted(() => {
 })
 
 // Watch query change (trường hợp navigate trong cùng route)
-watch(() => route.query.tab, (newTab) => {
+watch([() => route.query.tab, requestedReview], ([newTab]) => {
     if (newTab === 'orders' || newTab === 'reservations' || newTab === 'promotions' || newTab === 'profile' || newTab === 'security' || newTab === 'loyalty' || newTab === 'tier' || newTab === 'reviews') {
         activeTab.value = newTab as TabKey
         if (newTab === 'loyalty' && loyaltyEntries.value.length === 0 && !loyaltyMeta.value.total) {
             loadLoyalty()
         }
-        if (newTab === 'reviews' && myReviews.value.length === 0 && !reviewsMeta.value.total) {
+        if (newTab === 'reviews') {
+            myReviews.value = []
             loadMyReviews()
         }
     }
@@ -382,11 +389,13 @@ useRealtimeRefresh(() => orderStore.fetchList(orderStore.lastQuery, false, true)
                         :aria-label="user?.avatar_url ? 'Đổi ảnh đại diện' : 'Thêm ảnh đại diện'"
                         @click="openAvatarPicker"
                     >
-                        <img
+                        <AsyncPhoto
                             v-if="user?.avatar_url"
                             :src="user.avatar_url"
                             :alt="user.full_name || user.name"
-                        />
+                        >
+                            <template #fallback><span class="account-avatar__initial">{{ avatarInitial }}</span></template>
+                        </AsyncPhoto>
                         <span v-else class="account-avatar__initial">{{ avatarInitial }}</span>
                         <span
                             v-if="avatarUploading"
@@ -847,7 +856,7 @@ useRealtimeRefresh(() => orderStore.fetchList(orderStore.lastQuery, false, true)
                 <div v-else-if="!loyaltyMeta.total" class="order-state empty">
                     <svg width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon></svg>
                     <h3>Chưa có giao dịch điểm nào</h3>
-                    <p>Bạn sẽ nhận điểm khi xác nhận "Tôi đã nhận hàng" cho đơn giao/mang đi.</p>
+                    <p>Bạn sẽ nhận điểm khi xác nhận "Tôi đã nhận hàng" cho đơn giao hàng.</p>
                 </div>
 
                 <div v-else class="loyalty-list">
@@ -907,6 +916,7 @@ useRealtimeRefresh(() => orderStore.fetchList(orderStore.lastQuery, false, true)
                 <p style="color: var(--color-gray-500); margin: 0 0 24px; font-size: 14px;">
                     Những đánh giá bạn đã viết cho các món ăn sau khi hoàn thành đơn hàng.
                 </p>
+                <router-link v-if="requestedReview" :to="{ name: 'account', query: { tab: 'reviews' } }">Xem tất cả đánh giá</router-link>
 
                 <div v-if="reviewsLoading && myReviews.length === 0" class="order-state">
                     <div class="spinner"></div>
@@ -918,6 +928,7 @@ useRealtimeRefresh(() => orderStore.fetchList(orderStore.lastQuery, false, true)
                     <span>{{ reviewsError }}</span>
                 </div>
 
+                <p v-else-if="requestedReview && !reviewsMeta.total" class="order-state empty">Không tìm thấy đánh giá trong tài khoản của bạn.</p>
                 <div v-else-if="!reviewsMeta.total" class="order-state empty">
                     <svg width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon></svg>
                     <h3>Chưa có đánh giá nào</h3>
@@ -1018,14 +1029,6 @@ useRealtimeRefresh(() => orderStore.fetchList(orderStore.lastQuery, false, true)
 .account-avatar:focus-visible {
     outline: 3px solid var(--color-chili-red);
     outline-offset: 3px;
-}
-
-.account-avatar img {
-    width: 100%;
-    height: 100%;
-    border-radius: 50%;
-    object-fit: cover;
-    display: block;
 }
 
 .account-avatar__initial {

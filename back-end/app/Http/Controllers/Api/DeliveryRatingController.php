@@ -22,15 +22,23 @@ class DeliveryRatingController extends Controller
 
     /**
      * POST /api/orders/me/{id}/delivery-rating  (multipart/form-data)
-     * Body: rating (1-5), comment?, photos[]?
+     * Body: rating (1-5), comment?, photos[]?, keep_photo_ids?
      */
     public function submit(Request $request, int $id): JsonResponse
     {
+        // Multipart sends the keep list as JSON, including [] when all photos are removed.
+        if (is_string($request->input('keep_photo_ids'))) {
+            $request->merge(['keep_photo_ids' => json_decode($request->input('keep_photo_ids'))]);
+        }
         $data = $request->validate([
             'rating'   => ['required', 'integer', 'between:'.DeliveryRatingService::RATING_MIN.','.DeliveryRatingService::RATING_MAX],
             'comment'  => ['nullable', 'string', 'max:'.DeliveryRatingService::COMMENT_MAX],
             'photos'   => ['nullable', 'array', 'max:'.DeliveryRatingService::MAX_PHOTOS],
             'photos.*' => ['file', 'mimes:jpg,jpeg,png,webp', 'max:'.DeliveryRatingService::MAX_PHOTO_KB],
+            'keep_photo_ids' => ['sometimes', 'array', 'list', 'max:'.DeliveryRatingService::MAX_PHOTOS],
+            'keep_photo_ids.*' => ['required', 'integer', 'distinct', 'min:1'],
+        ], [
+            'photos.*.uploaded' => 'Máy chủ không nhận được ảnh. Vui lòng chọn ảnh có dung lượng nhỏ hơn.',
         ]);
 
         /** @var \App\Models\User $user */
@@ -38,9 +46,7 @@ class DeliveryRatingController extends Controller
         $order = Order::where('customer_id', $user->id)->findOrFail($id);
 
         $photos = $request->file('photos', []) ?? [];
-        $this->service->submit($user, $order, $data, $photos);
-
-        $order->load('deliveryPhotos');
+        $order = $this->service->submit($user, $order, $data, $photos);
 
         return response()->json([
             'success' => true,

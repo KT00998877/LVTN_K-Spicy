@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AsyncPhoto from '@/components/ui/AsyncPhoto.vue'
 /**
  * ReviewList — hiển thị danh sách reviews + summary rating + phân trang.
  *
@@ -156,14 +157,14 @@ function loadPage(p: number) {
                 </div>
 
                 <p v-if="r.comment" class="review-comment">{{ r.comment }}</p>
-                <div v-if="r.manager_reply && !r.is_hidden" class="manager-reply">
+                <div v-if="r.manager_reply && (!r.is_hidden || showMenuItemInfo)" class="manager-reply">
                     <strong>Phản hồi từ nhà hàng</strong>
                     <p>{{ r.manager_reply }}</p>
                 </div>
 
                 <div v-if="r.photos && r.photos.length > 0" class="review-photos">
                     <a v-for="p in r.photos" :key="p.id" :href="p.url" target="_blank" rel="noopener" class="photo">
-                        <img :src="p.url" :alt="`Ảnh đánh giá #${p.id}`" loading="lazy" />
+                        <AsyncPhoto :src="p.url" :alt="`Ảnh đánh giá #${p.id}`" lazy />
                     </a>
                 </div>
             </li>
@@ -353,7 +354,6 @@ function loadPage(p: number) {
 }
 
 .photo:hover { transform: scale(1.04); }
-.photo img { width: 100%; height: 100%; object-fit: cover; display: block; }
 
 /* Empty / Loading */
 .review-empty, .review-loading {

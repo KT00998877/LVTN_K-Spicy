@@ -33,4 +33,9 @@ class OrderDeliveryPhoto extends Model
     {
         return $this->belongsTo(Order::class);
     }
+
+    public function publicData(): array
+    {
+        return ['id' => (int) $this->id, 'url' => $this->path ? '/storage/'.ltrim($this->path, '/') : $this->url];
+    }
 }

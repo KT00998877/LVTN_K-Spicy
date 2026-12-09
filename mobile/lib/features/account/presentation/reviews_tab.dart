@@ -6,6 +6,7 @@ import 'package:intl/intl.dart';
 
 import '../../../app/theme.dart';
 import '../../../core/utils/backend_image_url.dart';
+import '../../../shared/widgets/backend_image.dart';
 import '../../../shared/widgets/common_widgets.dart';
 import '../domain/review_models.dart';
 import 'account_controller.dart';
@@ -276,8 +277,9 @@ class _ReviewCard extends StatelessWidget {
                 separatorBuilder: (_, __) => const SizedBox(width: AppSpacing.xs),
                 itemBuilder: (_, i) => ClipRRect(
                   borderRadius: BorderRadius.circular(AppRadius.sm),
-                  child: CachedNetworkImage(
-                    imageUrl: backendImageUrl(review.photos[i].url),
+                  child: BackendImage(
+                    imageUrl: review.photos[i].url,
+                    placeholder: BackendImage.reviewPlaceholder,
                     width: 76,
                     height: 76,
                     fit: BoxFit.cover,

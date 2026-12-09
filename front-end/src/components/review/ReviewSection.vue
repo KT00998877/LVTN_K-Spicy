@@ -216,6 +216,17 @@ onMounted(() => {
     border-color: var(--color-chili-red, #D71920);
     color: var(--color-chili-red, #D71920);
 }
+:global(:root[data-theme='dark']) .btn-outline {
+    background: #302428;
+    color: #fff4ef;
+    border-color: #8b6568;
+}
+:global(:root[data-theme='dark']) .btn-outline:hover {
+    background: #493036;
+    color: #fff4ef;
+    border-color: #e9a6a2;
+}
+.btn:focus-visible { outline: 3px solid #ef9d67; outline-offset: 2px; }
 
 .btn-ghost-danger {
     background: transparent;
