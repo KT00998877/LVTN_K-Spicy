@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\{MarketingAsset, MarketingAssetVersion};
 use App\Services\Marketing\{MarketingAssetService, MarketingService};
 use Illuminate\Http\{JsonResponse, Request};
+use Illuminate\Support\Facades\Cache;
 
 class MarketingAssetController extends Controller
 {
@@ -78,21 +79,22 @@ class MarketingAssetController extends Controller
             'selections.*.type' => 'required|in:menu,combo,flash_sale,promotion',
             'selections.*.id' => 'required|integer|min:1',
             'news_section'  => 'required|string|in:NEWS,OPENING,PROMOTION',
+            'request_id'    => 'sometimes|uuid',
         ]);
 
-        $context = $this->marketing->buildContextFromInput($data);
-        $context['news_section'] = $data['news_section'];
-        // Đảm bảo có subject
-        $data['subject'] = $context['subject'];
-        $data['context_payload'] = $context;
-        $data['created_by']      = $request->user()->id;
-        $data['context']         = $context;
-
-        $asset = $this->assets->createWithFirstVersion($data);
+        $assetId = $this->generateOnce($request, 'draft', $data['request_id'] ?? null, function () use ($request, $data) {
+            $context = $this->marketing->buildContextFromInput($data);
+            $context['news_section'] = $data['news_section'];
+            $data['subject'] = $context['subject'];
+            $data['context_payload'] = $context;
+            $data['created_by'] = $request->user()->id;
+            $data['context'] = $context;
+            return (int) $this->assets->createWithFirstVersion($data)->id;
+        });
 
         return response()->json([
             'success' => true,
-            'data'    => $asset->load('versions'),
+            'data'    => MarketingAsset::with('versions')->findOrFail($assetId),
         ], 201);
     }
 
@@ -111,20 +113,39 @@ class MarketingAssetController extends Controller
      * POST /api/manager/marketing/assets/{id}/generate
      * Sinh thêm 1 version mới (giữ lịch sử).
      */
-    public function generate(MarketingAsset $asset): JsonResponse
+    public function generate(Request $request, MarketingAsset $asset): JsonResponse
     {
-        // Tái dựng context từ payload đã lưu — đảm bảo version mới dùng cùng brand info.
-        $context = is_array($asset->context_payload)
-            ? $asset->context_payload
-            : [];
-
-        $context = $this->marketing->refreshSelections($context);
-        $version = $this->assets->appendVersion($asset, $context);
+        $data = $request->validate(['request_id' => 'sometimes|uuid']);
+        $versionId = $this->generateOnce($request, "version-{$asset->id}", $data['request_id'] ?? null, function () use ($asset) {
+            $context = $this->marketing->refreshSelections($asset->context_payload ?? []);
+            return (int) $this->assets->appendVersion($asset, $context)->id;
+        });
 
         return response()->json([
             'success' => true,
-            'data'    => $version,
+            'data'    => $asset->versions()->findOrFail($versionId),
         ], 201);
+    }
+
+    private function generateOnce(Request $request, string $scope, ?string $requestId, \Closure $generate): int
+    {
+        if ($requestId === null) return $generate();
+
+        $key = "marketing:{$request->user()->id}:{$scope}:{$requestId}";
+        $fingerprint = hash('sha256', json_encode($request->except('request_id'), JSON_THROW_ON_ERROR));
+        $result = Cache::lock($key.':lock', 35)->get(function () use ($key, $fingerprint, $generate) {
+            $completed = Cache::get($key);
+            if ($completed !== null) {
+                abort_unless($completed['fingerprint'] === $fingerprint, 409, 'Yêu cầu viết bài đã thay đổi.');
+                return $completed['id'];
+            }
+
+            $id = $generate();
+            Cache::put($key, ['id' => $id, 'fingerprint' => $fingerprint], now()->addHour());
+            return $id;
+        });
+        abort_if($result === false, 409, 'AI đang xử lý yêu cầu này. Vui lòng thử lại sau ít phút.');
+        return $result;
     }
 
     /**

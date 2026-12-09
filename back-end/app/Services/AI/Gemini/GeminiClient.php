@@ -15,7 +15,7 @@ class GeminiClient
     ) {}
 
     /** @return array{text:string, usage:array<string, mixed>, raw:array<string, mixed>} */
-    public function generateText(string $prompt, array $options = []): array
+    public function generateText(string $prompt, array $options = [], ?int $deadline = null): array
     {
         $this->throwIfNotConfigured();
         $payload = [
@@ -31,7 +31,8 @@ class GeminiClient
             rawurlencode($this->model),
         );
         $startedAt = microtime(true);
-        $request = Http::timeout($this->timeout)
+        $timeout = $deadline === null ? $this->timeout : min($this->timeout, $deadline);
+        $request = Http::connectTimeout(min(5, $timeout))->timeout($timeout)
             ->withHeaders(['X-Goog-Api-Key' => $this->apiKey])
             ->acceptJson()
             ->asJson();

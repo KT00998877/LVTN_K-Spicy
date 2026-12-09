@@ -156,6 +156,7 @@ class ManagerMarketingCampaignController extends Controller
     public function vouchers(): JsonResponse
     {
         $vouchers = Voucher::query()
+            ->where('is_public', true)
             ->where('is_active', true)
             ->where(fn ($query) => $query->whereNull('ends_at')->orWhere('ends_at', '>', now()))
             ->where(fn ($query) => $query->whereNull('usage_limit')->orWhereColumn('used_count', '<', 'usage_limit'))
@@ -218,7 +219,7 @@ class ManagerMarketingCampaignController extends Controller
             throw ValidationException::withMessages(['send_at' => 'Thời điểm gửi phải ở tương lai.']);
         }
         $voucher = Voucher::where('code', $data['voucher_code'])->firstOrFail();
-        if (! $voucher->is_active || ! $voucher->hasGlobalQuota()
+        if ($voucher->is_public === false || ! $voucher->is_active || ! $voucher->hasGlobalQuota()
             || ($voucher->starts_at && $sendAt->lt($voucher->starts_at))
             || ($voucher->ends_at && $sendAt->gt($voucher->ends_at))) {
             throw ValidationException::withMessages(['voucher_code' => 'Voucher không còn dùng được tại thời điểm gửi đã chọn.']);

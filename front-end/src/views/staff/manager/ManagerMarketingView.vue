@@ -3,7 +3,7 @@
         <header class="page-head">
             <div>
                 <h2>Quản lý bài viết</h2>
-                <p>Chọn chủ đề, đọc và chỉnh bản AI, rồi xuất bản khi đã sẵn sàng.</p>
+                <p>Soạn và đăng bài giới thiệu món ăn, combo và câu chuyện ẩm thực trong Tin mới.</p>
             </div>
             <div class="head-cta">
                 <button
@@ -28,20 +28,20 @@
         <div class="view-toggle" role="tablist" aria-label="Phân khu">
             <button
                 role="tab"
+                :aria-selected="activeSection === 'blog'"
+                :class="{ active: activeSection === 'blog' }"
+                @click="switchSection('blog')"
+            >
+                Bài trong Tin mới
+                <span v-if="activeSection === 'blog'" class="tab-pill">{{ blogStore.meta.total }}</span>
+            </button>
+            <button
+                role="tab"
                 :aria-selected="activeSection === 'asset'"
                 :class="{ active: activeSection === 'asset' }"
                 @click="switchSection('asset')"
             >
                 Bài viết với AI
-            </button>
-            <button
-                role="tab"
-                :aria-selected="activeSection === 'blog'"
-                :class="{ active: activeSection === 'blog' }"
-                @click="switchSection('blog')"
-            >
-                Bài trên website
-                <span v-if="activeSection === 'blog'" class="tab-pill">{{ blogStore.meta.total }}</span>
             </button>
         </div>
 
@@ -174,18 +174,10 @@
                 <div class="form-intro">
                     <span class="eyebrow">BƯỚC 1 / 3</span>
                     <h3>Hôm nay bạn muốn kể chuyện gì?</h3>
-                    <p>Chọn các món, combo hoặc ưu đãi muốn giới thiệu. Bạn cũng có thể viết bài từ một chủ đề riêng.</p>
-                    <p>Thân bài do AI viết phải có ít nhất 1.000 từ.</p>
+                    <p>Chọn món hoặc combo muốn giới thiệu. Bạn cũng có thể viết bài từ một chủ đề riêng.</p>
+                    <p>Thân bài do AI viết dài tối đa 500 từ.</p>
                 </div>
                 <div class="grid">
-                    <label class="field span-2">
-                        <span>Đăng ở mục tin</span>
-                        <select v-model="form.news_section">
-                            <option value="NEWS">Tin mới</option>
-                            <option value="PROMOTION">Tin khuyến mãi</option>
-                            <option value="OPENING">Tin khai trương</option>
-                        </select>
-                    </label>
                     <label class="field span-2">
                         <span>Giọng văn</span>
                         <select v-model="form.tone">
@@ -196,7 +188,7 @@
                         <label for="marketing-selection"><span>Nội dung quảng bá</span></label>
                         <div class="content-picker">
                             <select id="marketing-selection" v-model="selectionKey" :disabled="!store.context || selectedContent.length >= 20">
-                                <option value="">Chọn món, combo hoặc ưu đãi</option>
+                                <option value="">Chọn món hoặc combo</option>
                                 <optgroup v-for="group in contentGroups" :key="group.type" :label="group.label">
                                     <option v-for="item in group.items" :key="item.id" :value="group.type + ':' + item.id"
                                         :disabled="selectedContent.some(selected => selected.type === group.type && selected.id === item.id)">
@@ -215,7 +207,7 @@
                             </li>
                         </ul>
                         <small v-if="selectedContent.length >= 20" role="status">Đã chọn tối đa 20 mục.</small>
-                        <small v-if="store.contextLoading" role="status">Đang tải danh sách món và ưu đãi…</small>
+                        <small v-if="store.contextLoading" role="status">Đang tải danh sách món và combo…</small>
                         <button v-else-if="!store.context" type="button" class="btn" @click="loadContentOptions">Tải lại danh sách</button>
                     </div>
                     <label class="field span-2">
@@ -254,7 +246,7 @@
                 </header>
 
                 <h2 class="review-title">{{ store.current.subject }}</h2>
-                <p class="review-meta">Mục đăng: <strong>{{ blogSectionLabel(String(store.current.context_payload?.news_section ?? 'NEWS')) }}</strong> · Giọng văn: <strong>{{ toneLabel(store.current.tone) }}</strong> · {{ store.current.versions?.length ?? 0 }} bản viết</p>
+                <p class="review-meta">Mục đăng: <strong>Tin mới</strong> · Giọng văn: <strong>{{ toneLabel(store.current.tone) }}</strong> · {{ store.current.versions?.length ?? 0 }} bản viết</p>
                 <p class="review-guidance">Đọc kỹ thông tin món, giá và ưu đãi. Bạn có thể sửa nội dung trước khi xuất bản.</p>
                 <div class="cover-picker">
                     <label for="marketing-cover-item">Ảnh bìa từ thực đơn</label>
@@ -329,18 +321,7 @@
         <!-- BLOG SECTION                                                 -->
         <!-- =========================================================== -->
         <template v-if="activeSection === 'blog'">
-            <nav class="tabs" role="tablist" aria-label="Khu vực blog">
-                <button
-                    role="tab"
-                    :aria-selected="blogTab === 'list'"
-                    :class="{ active: blogTab === 'list' }"
-                    @click="blogTab = 'list'"
-                >
-                    Danh sách ({{ blogStore.meta.total }})
-                </button>
-            </nav>
-
-            <section v-if="blogTab === 'list'" class="blog-list-section">
+            <section class="blog-list-section">
                 <form class="filter-row" @submit.prevent="onBlogFilter">
                     <select v-model="blogFilters.status" @change="onBlogFilter">
                         <option value="">Tất cả trạng thái</option>
@@ -348,19 +329,12 @@
                         <option value="PUBLISHED">Đã xuất bản</option>
                         <option value="ARCHIVED">Lưu trữ</option>
                     </select>
-                    <select v-model="blogFilters.news_section" @change="onBlogFilter">
-                        <option value="">Tất cả mục</option>
-                        <option value="NEWS">Tin mới</option>
-                        <option value="OPENING">Tin khai trương</option>
-                        <option value="PROMOTION">Tin khuyến mãi</option>
-                    </select>
                     <select v-model="blogFilters.category" @change="onBlogFilter">
                         <option value="">Tất cả danh mục</option>
-                        <option value="NEWS">NEWS</option>
-                        <option value="PROMOTION">PROMOTION</option>
-                        <option value="NEW_DISH">NEW_DISH</option>
-                        <option value="EVENT">EVENT</option>
-                        <option value="CULINARY">CULINARY</option>
+                        <option value="NEWS">Tin tức</option>
+                        <option value="NEW_DISH">Món mới</option>
+                        <option value="EVENT">Sự kiện</option>
+                        <option value="CULINARY">Cẩm nang ẩm thực</option>
                     </select>
                     <input v-model="blogFilters.search" type="text" placeholder="Tìm theo tiêu đề…" @keyup.enter="onBlogFilter" />
                     <button type="button" class="btn ghost" @click="onBlogFilter">Lọc</button>
@@ -385,7 +359,6 @@
                             <span>{{ blogInitials(b.title) }}</span>
                         </div>
                         <header class="card-head">
-                            <span class="channel-pill" :data-channel="b.news_section">{{ blogSectionLabel(b.news_section) }}</span>
                             <span class="status-pill" :data-status="b.status">{{ blogStatusLabel(b.status) }}</span>
                         </header>
                         <h3 class="card-title">{{ b.title }}</h3>
@@ -471,8 +444,7 @@ type StatusValue = (typeof statuses)[number]
 const tab = ref<'list' | 'create' | 'review'>('list')
 const reviewId = ref<number | null>(null)
 
-const activeSection = ref<'asset' | 'blog'>('asset')
-const blogTab = ref<'list'>('list')
+const activeSection = ref<'asset' | 'blog'>('blog')
 const editingBlog = ref<ManagerBlog | null>(null)
 const subjectInputRef = ref<HTMLInputElement | null>(null)
 const selectionKey = ref('')
@@ -482,8 +454,6 @@ const contentGroups = computed<Array<{
 }>>(() => [
     { type: 'menu', label: 'Món ăn', items: store.context?.menu_items ?? [] },
     { type: 'combo', label: 'Combo', items: store.context?.combos?.map(item => ({ id: item.id, name: item.title, price: item.combo_price })) ?? [] },
-    { type: 'flash_sale', label: 'Flash Sale', items: store.context?.flash_sales ?? [] },
-    { type: 'promotion', label: 'Khuyến mãi', items: store.context?.promotions ?? [] },
 ])
 const publishingVersionId = ref<number | null>(null)
 const websiteDraftIds = new Map<number, number>()
@@ -494,8 +464,7 @@ const blogFormRef = ref<InstanceType<typeof BlogFormModal> | null>(null)
 
 const blogFilters = reactive({
     status: '' as '' | 'DRAFT' | 'PUBLISHED' | 'ARCHIVED',
-    news_section: '' as '' | 'NEWS' | 'OPENING' | 'PROMOTION',
-    category: '' as '' | 'NEWS' | 'PROMOTION' | 'NEW_DISH' | 'EVENT' | 'CULINARY',
+    category: '' as '' | 'NEWS' | 'NEW_DISH' | 'EVENT' | 'CULINARY',
     search: '' as string,
 })
 
@@ -510,36 +479,32 @@ const form = reactive<{
     content_type: 'POST' | 'STORY' | 'REEL_SCRIPT' | 'BLOG_ARTICLE' | 'EMAIL_BLAST'
     tone: 'FUN' | 'WARM' | 'PREMIUM' | 'CASUAL' | 'PUNCHY'
     subject: string
-    news_section: 'NEWS' | 'OPENING' | 'PROMOTION'
 }>({
     channel: 'BLOG',
     content_type: 'BLOG_ARTICLE',
     tone: 'WARM',
     subject: '',
-    news_section: 'NEWS',
 })
 
-onMounted(async () => {
-    await loadContentOptions()
-    store.setFilter({ channel: 'BLOG' })
-    await store.loadAssets(1)
-})
+onMounted(onBlogFilter)
 
 async function loadContentOptions() {
     try {
         await store.loadContext(true)
     } catch {
-        toast.error('Không tải được danh sách món và ưu đãi.')
+        toast.error('Không tải được danh sách món và combo.')
     }
 }
 
 function switchSection(section: 'asset' | 'blog') {
+    if (activeSection.value === section) return
     activeSection.value = section
     if (section === 'blog') {
-        // Khi chuyển sang tab Blog lần đầu → load.
-        if (blogStore.rows.length === 0 && !blogStore.loading) {
-            void blogStore.loadBlogs(1)
-        }
+        onBlogFilter()
+    } else {
+        if (!store.context) void loadContentOptions()
+        store.setFilter({ channel: 'BLOG' })
+        void store.loadAssets(1)
     }
 }
 
@@ -551,7 +516,7 @@ function switchTab(t: 'list' | 'create' | 'review') {
 function onBlogFilter() {
     blogStore.setFilter({
         status: blogFilters.status as any,
-        news_section: blogFilters.news_section as any,
+        news_section: 'NEWS',
         category: blogFilters.category as any,
         search: blogFilters.search,
     })
@@ -616,7 +581,7 @@ async function onPushVersionToBlog(v: MarketingVersion) {
     if (!store.current) return
     if (!await appDialog.confirm({ title: 'Tạo bản nháp Blog?', message: `Version ${v.version_number} sẽ được tạo thành bài viết nháp trong mục Blog.`, confirmLabel: 'Tạo bản nháp' })) return
     try {
-        const blog = await pushAssetVersionToBlog(store.current.id, { version_id: v.id, menu_item_id: coverMenuItemId.value })
+        const blog = await pushAssetVersionToBlog(store.current.id, { version_id: v.id, menu_item_id: coverMenuItemId.value, news_section: 'NEWS', category: 'NEW_DISH' })
         toast.success('Đã tạo bài viết nháp trong Blog nhà hàng.')
         // Switch sang blog section để user xem ngay.
         activeSection.value = 'blog'
@@ -641,7 +606,7 @@ async function onPublishVersionToWebsite(v: MarketingVersion) {
         if (!v.is_selected) await store.selectAssetVersion(assetId, v.id)
         let blogId = websiteDraftIds.get(v.id)
         if (!blogId) {
-            const blog = await pushAssetVersionToBlog(assetId, { version_id: v.id, menu_item_id: coverMenuItemId.value })
+            const blog = await pushAssetVersionToBlog(assetId, { version_id: v.id, menu_item_id: coverMenuItemId.value, news_section: 'NEWS', category: 'NEW_DISH' })
             blogId = blog.id
             websiteDraftIds.set(v.id, blogId)
         }
@@ -649,10 +614,9 @@ async function onPublishVersionToWebsite(v: MarketingVersion) {
         websiteDraftIds.delete(v.id)
         toast.success('Bài viết đã xuất bản trên trang khách hàng.')
         activeSection.value = 'blog'
-        blogTab.value = 'list'
         await blogStore.loadBlogs(1)
     } catch (e: any) {
-        toast.error(e?.response?.data?.message || 'Chưa thể xuất bản. Nếu đã tạo bản nháp, hãy mở mục Bài trên website để tiếp tục.')
+        toast.error(e?.response?.data?.message || 'Chưa thể xuất bản. Nếu đã tạo bản nháp, hãy mở mục Bài trong Tin mới để tiếp tục.')
     } finally {
         publishingVersionId.value = null
     }
@@ -674,6 +638,7 @@ function addContent() {
 }
 
 async function onCreate() {
+    if (store.mutating) return
     if (!form.subject.trim() && !selectedContent.value.length) {
         toast.warning('Nhập chủ đề hoặc chọn nội dung muốn quảng bá.')
         return
@@ -684,14 +649,13 @@ async function onCreate() {
         tone: form.tone,
         subject: form.subject.trim(),
         selections: selectedContent.value.map(({ type, id }) => ({ type, id })),
-        news_section: form.news_section,
+        news_section: 'NEWS',
     }
     try {
         const created = await store.create(payload)
         tab.value = 'review'
         reviewId.value = created.id
         coverMenuItemId.value = Number(created.context_payload?.menu_item_id) || null
-        await store.loadAsset(created.id)
     } catch (e: any) {
         const validation = e?.response?.data?.errors
         const fieldError = validation && Object.values(validation).flat().find((message) => typeof message === 'string')
@@ -717,12 +681,12 @@ async function openReview(row: MarketingAsset) {
 }
 
 async function onGenerate() {
-    if (!store.current) return
+    if (!store.current || store.mutating) return
     try {
         await store.generateVersion(store.current.id)
     } catch (e: any) {
         const errors = e?.response?.data?.errors
-        toast.error(errors?.body?.[0] || errors?.selections?.[0] || e?.response?.data?.message || 'Không tạo được phiên bản mới.')
+        toast.error(errors?.body?.[0] || errors?.selections?.[0] || e?.response?.data?.message || 'Không tạo được phiên bản mới. Vui lòng thử lại.')
     }
 }
 
@@ -816,11 +780,8 @@ function contentTypeLabel(t: string) { return (labels.content_type as any)[t] ??
 function toneLabel(t: string) { return (labels.tone as any)[t] ?? t }
 function statusLabel(s: string) { return (labels.status as any)[s] ?? s }
 
-const blogLabels = {
-    section: { NEWS: 'Tin mới', OPENING: 'Tin khai trương', PROMOTION: 'Tin khuyến mãi' } as const,
-    status: { DRAFT: 'Bản nháp', PUBLISHED: 'Đã xuất bản', ARCHIVED: 'Lưu trữ' } as const,
+const blogLabels = {    status: { DRAFT: 'Bản nháp', PUBLISHED: 'Đã xuất bản', ARCHIVED: 'Lưu trữ' } as const,
 }
-function blogSectionLabel(s: string) { return (blogLabels.section as any)[s] ?? s }
 function blogStatusLabel(s: string) { return (blogLabels.status as any)[s] ?? s }
 function blogInitials(title: string): string {
     return title

@@ -4,7 +4,7 @@ namespace App\Services\AI\Contracts;
 
 interface CopyGenerator
 {
-    public const MIN_BLOG_WORDS = 1000;
+    public const MAX_BLOG_WORDS = 500;
 
     /** @return array<string, mixed> */
     public function generate(array $context): array;

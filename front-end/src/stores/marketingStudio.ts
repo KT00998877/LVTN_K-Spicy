@@ -44,6 +44,8 @@ interface MarketingState {
     currentLoading: boolean
 
     mutating: boolean
+    pendingDraft: { signature: string; requestId: string } | null
+    pendingVersions: Record<number, string>
     liveReads: Record<string, unknown>
     listLiveReads: Record<string, unknown>
     detailLiveReads: Record<string, unknown>
@@ -67,6 +69,8 @@ export const useMarketingStudioStore = defineStore('marketingStudio', {
         currentLoading: false,
 
         mutating: false,
+        pendingDraft: null,
+        pendingVersions: {},
         liveReads: {},
         listLiveReads: {},
         detailLiveReads: {},
@@ -145,8 +149,14 @@ export const useMarketingStudioStore = defineStore('marketingStudio', {
         async create(payload: CreateAssetPayload): Promise<MarketingAsset> {
             this.mutating = true
             try {
-                const created = await createAsset(payload)
-                await this.loadAssets(1)
+                const signature = JSON.stringify(payload)
+                if (this.pendingDraft?.signature !== signature) {
+                    this.pendingDraft = { signature, requestId: crypto.randomUUID() }
+                }
+                const created = await createAsset(payload, this.pendingDraft.requestId)
+                this.pendingDraft = null
+                this.current = created
+                void this.loadAssets(1)
                 return created
             } finally {
                 this.mutating = false
@@ -156,11 +166,13 @@ export const useMarketingStudioStore = defineStore('marketingStudio', {
         async generateVersion(assetId: number): Promise<MarketingVersion> {
             this.mutating = true
             try {
-                const version = await generateNewVersion(assetId)
+                const requestId = this.pendingVersions[assetId] ??= crypto.randomUUID()
+                const version = await generateNewVersion(assetId, requestId)
+                delete this.pendingVersions[assetId]
                 if (this.current?.id === assetId) {
-                    await this.loadAsset(assetId)
+                    this.current.versions = [version, ...(this.current.versions ?? []).filter(row => row.id !== version.id)]
                 }
-                await this.loadAssets(this.meta.current_page)
+                void this.loadAssets(this.meta.current_page)
                 return version
             } finally {
                 this.mutating = false

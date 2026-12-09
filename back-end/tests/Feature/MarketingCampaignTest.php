@@ -65,6 +65,7 @@ class MarketingCampaignTest extends TestCase
 
         Schema::create('vouchers', function (Blueprint $table) {
             $table->id();
+            $table->boolean('is_public')->default(true);
             $table->string('code', 50)->unique();
             $table->string('name', 120);
             $table->string('description', 500)->nullable();

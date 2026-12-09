@@ -112,15 +112,15 @@ export function getAsset(id: number): Promise<MarketingAsset> {
         .then((r) => r.data.data)
 }
 
-export function createAsset(payload: CreateAssetPayload): Promise<MarketingAsset> {
+export function createAsset(payload: CreateAssetPayload, requestId: string): Promise<MarketingAsset> {
     return apiClient
-        .post<{ success: boolean; data: MarketingAsset }>(`${BASE}/assets`, payload, { timeout: 60000 })
+        .post<{ success: boolean; data: MarketingAsset }>(`${BASE}/assets`, { ...payload, request_id: requestId }, { timeout: 30000 })
         .then((r) => r.data.data)
 }
 
-export function generateNewVersion(assetId: number): Promise<MarketingVersion> {
+export function generateNewVersion(assetId: number, requestId: string): Promise<MarketingVersion> {
     return apiClient
-        .post<{ success: boolean; data: MarketingVersion }>(`${BASE}/assets/${assetId}/generate`, undefined, { timeout: 60000 })
+        .post<{ success: boolean; data: MarketingVersion }>(`${BASE}/assets/${assetId}/generate`, { request_id: requestId }, { timeout: 30000 })
         .then((r) => r.data.data)
 }
 

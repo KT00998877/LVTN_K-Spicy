@@ -35,8 +35,9 @@ class MarketingAssetService
     public function createWithFirstVersion(array $input): MarketingAsset
     {
         $this->validateInput($input, requireSubject: true);
+        $copy = $this->generateCopy($input['content_type'], $input['context'] ?? []);
 
-        return DB::transaction(function () use ($input) {
+        return DB::transaction(function () use ($input, $copy) {
             $asset = MarketingAsset::create([
                 'created_by'      => $input['created_by'],
                 'campaign_id'     => $input['campaign_id'] ?? null,
@@ -48,7 +49,7 @@ class MarketingAssetService
                 'status'          => 'DRAFT',
             ]);
 
-            $this->appendVersion($asset, $input['context'] ?? []);
+            $this->storeVersion($asset, $copy, 1);
 
             return $asset->fresh(['versions']);
         });
@@ -62,24 +63,36 @@ class MarketingAssetService
      */
     public function appendVersion(MarketingAsset $asset, array $context): MarketingAssetVersion
     {
-        $next = ((int) $asset->versions()->max('version_number')) + 1;
+        $copy = $this->generateCopy($asset->content_type, $context);
 
+        return DB::transaction(function () use ($asset, $copy) {
+            $locked = MarketingAsset::whereKey($asset->id)->lockForUpdate()->firstOrFail();
+            $next = ((int) $locked->versions()->max('version_number')) + 1;
+            return $this->storeVersion($locked, $copy, $next);
+        });
+    }
+
+    private function generateCopy(string $contentType, array $context): array
+    {
+        $context['content_type'] = $contentType;
         $copy = $this->ai->copy()->generate($context);
-        if ($asset->content_type === 'BLOG_ARTICLE') {
+        if ($contentType === 'BLOG_ARTICLE') {
             $html = \Illuminate\Support\Str::markdown((string) ($copy['body'] ?? ''), [
                 'html_input' => 'strip', 'allow_unsafe_links' => false,
             ]);
             $text = html_entity_decode(strip_tags($html), ENT_QUOTES | ENT_HTML5, 'UTF-8');
             $wordCount = preg_match_all('/[\p{L}\p{N}][\p{L}\p{M}\p{N}]*/u', $text);
-            $minimum = CopyGenerator::MIN_BLOG_WORDS;
-            if ($wordCount < $minimum) {
-                $message = isset($copy['meta']['fallback_reason']) || $this->ai->providerName() === 'mock'
-                    ? 'Trình sinh bài chưa tạo được bài dài. Hãy kiểm tra cấu hình Gemini rồi thử lại.'
-                    : "AI viết được {$wordCount} từ. Thân bài cần ít nhất {$minimum} từ. Vui lòng thử viết lại.";
-                throw ValidationException::withMessages(['body' => [$message]]);
+            $maximum = CopyGenerator::MAX_BLOG_WORDS;
+            if (!$wordCount || $wordCount > $maximum) {
+                throw ValidationException::withMessages(['body' => "AI chưa tạo được thân bài từ 1 đến {$maximum} từ. Vui lòng thử viết lại."]);
             }
         }
 
+        return $copy;
+    }
+
+    private function storeVersion(MarketingAsset $asset, array $copy, int $next): MarketingAssetVersion
+    {
         return MarketingAssetVersion::create([
             'asset_id'       => $asset->id,
             'version_number' => $next,

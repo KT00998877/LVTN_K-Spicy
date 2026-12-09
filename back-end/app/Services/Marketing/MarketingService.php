@@ -23,8 +23,6 @@ use Illuminate\Validation\ValidationException;
  */
 class MarketingService
 {
-    public const BRAND = 'Mì Cay Hàn Quốc - Korean Spice House';
-
     /**
      * Lấy context gợi ý cho form "Tạo asset".
      *
@@ -33,7 +31,7 @@ class MarketingService
     public function buildDraftContext(): array
     {
         return [
-            'brand'      => self::BRAND,
+            'brand'      => config('app.restaurant_name'),
             'store_info' => $this->getStoreInfo(),
             'campaigns'  => $this->listActiveCampaigns(),
             'menu_items' => $this->listPopularMenuItems(),
@@ -59,7 +57,7 @@ class MarketingService
             'tone'         => strtoupper((string) ($input['tone'] ?? 'FUN')),
             'channel'      => $input['channel'] ?? 'FACEBOOK',
             'content_type' => $input['content_type'] ?? 'POST',
-            'brand'        => self::BRAND,
+            'brand'        => config('app.restaurant_name'),
             'store_info'   => $this->getStoreInfo(),
         ];
 
@@ -112,6 +110,8 @@ class MarketingService
 
     public function refreshSelections(array $context): array
     {
+        $context['brand'] = config('app.restaurant_name');
+        $context['store_info'] = $this->getStoreInfo();
         if (empty($context['selections'])) return $context;
 
         $selections = collect($context['selections'])->unique(fn ($row) => $row['type'].':'.$row['id'])->values();
@@ -187,7 +187,7 @@ class MarketingService
 
     public function getStoreInfo(): string
     {
-        $appName = (string) config('app.name', 'Mì Cay Hàn Quốc - Korean Spice House');
+        $appName = (string) config('app.restaurant_name');
         $opensAt = (string) config('reservations.opens_at', '10:00');
         $closesAt = (string) config('reservations.closes_at', '22:00');
         return "{$appName} — Quán mì cay Hàn Quốc chuẩn vị. Mở cửa {$opensAt} – {$closesAt} mỗi ngày.";
