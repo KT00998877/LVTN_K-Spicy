@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { nextTick, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import apiClient from '@/api/client'
 import { useAuthStore } from '@/stores/auth'
@@ -20,6 +20,8 @@ const existingReview = ref<Review | null>(null)
 const rating = ref(5)
 const comment = ref('')
 const editing = ref(false)
+const reviewForm = ref<HTMLFormElement | null>(null)
+const autoOpenHandled = ref(false)
 const loading = ref(true)
 const eligibilityLoaded = ref(false)
 const eligibilityError = ref(false)
@@ -54,6 +56,10 @@ async function load(nextPage = 1) {
     rating.value = existingReview.value?.rating ?? 5
     comment.value = existingReview.value?.comment ?? ''
     eligibilityLoaded.value = true
+    if (route.query.review === '1' && !autoOpenHandled.value && eligible.value) {
+      autoOpenHandled.value = true
+      await toggleEditor()
+    }
   } catch {
     eligibilityLoaded.value = false
     eligibilityError.value = true
@@ -75,9 +81,19 @@ async function save() {
   }
 }
 
-watch(() => props.comboId, () => {
+async function toggleEditor() {
+  editing.value = !editing.value
+  if (editing.value) {
+    await nextTick()
+    reviewForm.value?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    reviewForm.value?.querySelector('select')?.focus()
+  }
+}
+
+watch([() => props.comboId, () => auth.isAuthenticated, () => auth.user?.id], () => {
   editing.value = false
   existingReview.value = null
+  autoOpenHandled.value = false
   load(1)
 }, { immediate: true })
 </script>
@@ -91,7 +107,7 @@ watch(() => props.comboId, () => {
       </div>
       <div class="review-action">
         <RouterLink v-if="!auth.isAuthenticated" :to="{ name: 'login', query: { redirect: route.fullPath } }" class="review-link">Đăng nhập để đánh giá</RouterLink>
-        <button v-else-if="eligible" type="button" class="review-write" @click="editing = !editing">
+        <button v-else-if="eligible" type="button" class="review-write" @click="toggleEditor">
           {{ existingReview ? 'Sửa đánh giá' : 'Viết đánh giá' }}
         </button>
         <p v-else-if="eligibilityLoaded" class="review-hint">Bạn cần hoàn thành đơn có combo này để đánh giá.</p>
@@ -117,7 +133,7 @@ watch(() => props.comboId, () => {
       </div>
     </div>
 
-    <form v-if="editing && eligible" class="review-form" @submit.prevent="save">
+    <form v-if="editing && eligible" ref="reviewForm" class="review-form" @submit.prevent="save">
       <h3>{{ existingReview ? 'Sửa đánh giá combo' : 'Viết đánh giá combo' }}</h3>
       <label>Số sao
         <select v-model.number="rating">

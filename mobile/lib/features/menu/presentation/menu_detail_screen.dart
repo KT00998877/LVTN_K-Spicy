@@ -12,6 +12,8 @@ import '../domain/menu_models.dart';
 import 'menu_reviews_screen.dart';
 import 'combo_reviews_screen.dart';
 import 'favorites_screen.dart';
+import 'flash_sale_section.dart';
+import '../../../core/utils/money_vnd.dart';
 import '../../../core/api/dio_client.dart';
 
 /// ============================================================
@@ -22,10 +24,11 @@ import '../../../core/api/dio_client.dart';
 /// ============================================================
 
 class MenuDetailScreen extends ConsumerStatefulWidget {
-  const MenuDetailScreen({super.key, required this.item, this.comboId});
+  const MenuDetailScreen({super.key, required this.item, this.comboId, this.openComboReview = false});
 
   final MenuItem item;
   final int? comboId;
+  final bool openComboReview;
 
   @override
   ConsumerState<MenuDetailScreen> createState() => _MenuDetailScreenState();
@@ -45,6 +48,15 @@ class _MenuDetailScreenState extends ConsumerState<MenuDetailScreen> {
     super.initState();
     _spicyLevel = widget.item.isSpicyNoodle ? widget.item.spicyLevel : 0;
     if (widget.item.isSpicyNoodle) _loadToppings();
+    if (widget.openComboReview && widget.comboId != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        final combo = widget.item.suggestions
+            .where((s) => s.id == widget.comboId && s.comboPrice.isNotEmpty)
+            .firstOrNull;
+        if (combo != null) ComboReviewsScreen.open(context, combo);
+      });
+    }
   }
 
   @override
@@ -133,7 +145,8 @@ class _MenuDetailScreenState extends ConsumerState<MenuDetailScreen> {
   @override
   Widget build(BuildContext context) {
     final item = widget.item;
-    final selectedCombo = item.suggestions.where((s) => s.id == widget.comboId).firstOrNull;
+    final combos = item.suggestions.where((s) => s.comboPrice.isNotEmpty);
+    final selectedCombo = combos.where((s) => s.id == widget.comboId).firstOrNull;
     final favorites = ref.watch(favoriteItemsProvider).valueOrNull ?? const <MenuItem>[];
     final isFavorite = favorites.any((favorite) => favorite.id == item.id);
     return Scaffold(
@@ -208,6 +221,13 @@ class _MenuDetailScreenState extends ConsumerState<MenuDetailScreen> {
                       ],
                     ),
                   ],
+                  if (selectedCombo == null && item.flashSale != null)
+                    Text(
+                      'Flash Sale · Giá gốc ${MoneyVnd.format(item.flashSale!.originalPrice)}',
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  if (widget.comboId != null && selectedCombo == null)
+                    const Text('Combo hiện không khả dụng. Bạn có thể đặt món lẻ.'),
                   if (selectedCombo != null) ...[
                     Text('Gồm ${item.name} và ${selectedCombo.suggestedItemName}'),
                     if (item.isSpicyNoodle)
@@ -232,14 +252,14 @@ class _MenuDetailScreenState extends ConsumerState<MenuDetailScreen> {
                       style: Theme.of(context).textTheme.bodyMedium,
                     ),
                   ],
-                  if (item.suggestions.isNotEmpty && selectedCombo == null) ...[
+                  if (combos.isNotEmpty && selectedCombo == null) ...[
                     const SizedBox(height: AppSpacing.lg),
                     Text(
                       'Combo món và nước',
                       style: Theme.of(context).textTheme.titleMedium,
                     ),
                     const SizedBox(height: AppSpacing.xs),
-                    for (final suggestion in item.suggestions) ...[
+                    for (final suggestion in combos) ...[
                       Card(
                         child: Padding(
                           padding: const EdgeInsets.all(AppSpacing.sm),
@@ -373,6 +393,7 @@ class _MenuDetailScreenState extends ConsumerState<MenuDetailScreen> {
       ),
       bottomNavigationBar: SafeArea(
         child: Container(
+          margin: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
           padding: const EdgeInsets.all(AppSpacing.md),
           decoration: BoxDecoration(
             color: AppTheme.surface(context),
@@ -389,6 +410,7 @@ class _MenuDetailScreenState extends ConsumerState<MenuDetailScreen> {
               if (selectedCombo == null) QuantityStepper(
                 value: _qty,
                 max: 99,
+                editable: true,
                 onChanged: (v) => setState(() => _qty = v),
               ),
               const SizedBox(width: AppSpacing.md),
@@ -426,18 +448,23 @@ class _MenuDetailScreenState extends ConsumerState<MenuDetailScreen> {
 }
 
 final menuDetailProvider = FutureProvider.autoDispose.family<MenuItem, String>(
-  (ref, slug) => ref.watch(menuRepositoryProvider).getBySlug(slug),
+  (ref, slug) {
+    ref.watch(flashSaleRevisionProvider);
+    return ref.watch(menuRepositoryProvider).getBySlug(slug);
+  },
 );
 
 class MenuDetailLoader extends ConsumerWidget {
-  const MenuDetailLoader({super.key, required this.slug, this.comboId});
+  const MenuDetailLoader({super.key, required this.slug, this.comboId, this.openComboReview = false});
   final String slug;
   final int? comboId;
+  final bool openComboReview;
   @override
   Widget build(BuildContext context, WidgetRef ref) => ref
       .watch(menuDetailProvider(slug))
       .when(
-        data: (item) => MenuDetailScreen(item: item, comboId: comboId),
+        skipLoadingOnReload: true,
+        data: (item) => MenuDetailScreen(item: item, comboId: comboId, openComboReview: openComboReview),
         loading: () => Scaffold(
           appBar: AppBar(),
           body: const Center(child: CircularProgressIndicator()),

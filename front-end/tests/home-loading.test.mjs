@@ -52,7 +52,8 @@ const renderer = vue.createRenderer({
     createText: text => ({ text }), createComment: text => ({ text }),
     setText: (node, text) => { node.text = text },
     setElementText: (node, text) => { node.text = text },
-    patchProp() {}, parentNode: node => node.parent,
+    patchProp: (node, key, _old, value) => { (node.props ??= {})[key] = value },
+    parentNode: node => node.parent,
     nextSibling: node => node.parent.children[node.parent.children.indexOf(node) + 1] ?? null,
     insert: (node, parent, anchor) => {
         node.parent = parent
@@ -112,6 +113,8 @@ test('home keeps its hero rendered while loading and after an API timeout', asyn
     const home = evaluate(compileScript(parse(homeSource).descriptor, { id: 'test-home', inlineTemplate: true }).content, {
         vue, pinia: { storeToRefs: vue.toRefs },
         '@/stores/home': { useHomeStore: () => store },
+        '@/stores/cart': { useCartStore: () => ({ modalVisible: false }) },
+        '@/composables/useRealtimeRefresh': { useRealtimeRefresh() {} },
         '@/components/home/NavbarHome.vue': { __esModule: true, default: stub('nav') },
         '@/components/home/HeroSection.vue': { __esModule: true, default: stub('h1') },
         '@/components/customer/PromoBanner.vue': { __esModule: true, default: stub('aside') },
@@ -129,5 +132,30 @@ test('home keeps its hero rendered while loading and after an API timeout', asyn
     store.error = 'Tải dữ liệu quá lâu. Bạn có thể thử lại.'
     await vue.nextTick()
     assert.ok(hasHero(root))
+    app.unmount()
+})
+
+test('review and avatar photos reset loading when the URL changes and show a fallback on error', async () => {
+    const source = readFileSync(new URL('../src/components/ui/AsyncPhoto.vue', import.meta.url), 'utf8')
+    const photo = evaluate(compileScript(parse(source).descriptor, { id: 'test-photo', inlineTemplate: true }).content, { vue }).default
+    const src = vue.ref('/storage/old.png')
+    const root = { children: [] }
+    const app = renderer.createApp({ render: () => vue.h(photo, { src: src.value, alt: 'Ảnh đánh giá' }) })
+    app.mount(root)
+    const frame = root.children[0]
+    const image = () => frame.children.find(node => node.tag === 'img')
+    assert.equal(frame.props['aria-busy'], true)
+    image().props.onLoad()
+    await vue.nextTick()
+    assert.equal(frame.props['aria-busy'], false)
+    src.value = '/storage/new.png'
+    await vue.nextTick()
+    assert.equal(frame.props['aria-busy'], true)
+    assert.equal(image().props.src, src.value)
+    image().props.onError()
+    await vue.nextTick()
+    assert.equal(frame.props['aria-busy'], false)
+    assert.equal(image(), undefined)
+    assert.ok(frame.children.some(node => node.props?.role === 'img'))
     app.unmount()
 })

@@ -82,6 +82,9 @@ class MenuCurationAndFavoritesTest extends TestCase
             $table->unsignedBigInteger('sold_out_by')->nullable();
             $table->timestamps();
         });
+        (require database_path('migrations/2026_08_28_010300_create_inventory_tables.php'))->up();
+        (require database_path('migrations/2026_09_20_010000_add_recipe_fields.php'))->up();
+
         Schema::create('user_favorite_menu_items', function (Blueprint $table): void {
             $table->id();
             $table->foreignId('user_id');

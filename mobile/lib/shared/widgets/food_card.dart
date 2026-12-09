@@ -145,6 +145,7 @@ class FoodCard extends StatelessWidget {
                       Expanded(
                         child: PriceDisplay(
                           amount: item.price,
+                          originalAmount: item.flashSale?.originalPrice,
                           size: PriceSize.medium,
                         ),
                       ),
@@ -229,11 +230,13 @@ class PriceDisplay extends StatelessWidget {
     required this.amount,
     this.size = PriceSize.medium,
     this.color,
+    this.originalAmount,
   });
 
   final double amount;
   final PriceSize size;
   final Color? color;
+  final double? originalAmount;
 
   @override
   Widget build(BuildContext context) {
@@ -251,6 +254,19 @@ class PriceDisplay extends StatelessWidget {
             fontWeight: FontWeight.w800,
           ),
     };
-    return Text(MoneyVnd.format(amount), style: style);
+    if (originalAmount == null) return Text(MoneyVnd.format(amount), style: style);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(MoneyVnd.format(amount), style: style),
+        Text(
+          MoneyVnd.format(originalAmount!),
+          semanticsLabel: 'Giá gốc ${MoneyVnd.format(originalAmount!)}',
+          style: Theme.of(context).textTheme.bodySmall?.copyWith(decoration: TextDecoration.lineThrough),
+        ),
+      ],
+    );
   }
 }

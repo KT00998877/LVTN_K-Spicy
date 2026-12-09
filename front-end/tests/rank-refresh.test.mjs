@@ -18,8 +18,9 @@ function evaluate(source, modules) {
     return module.exports
 }
 
-function session(fetchMe) {
+function session(fetchMe, authActions = {}) {
     const storage = new Map()
+    const messages = []
     globalThis.localStorage = {
         getItem: key => storage.get(key) ?? null,
         setItem: (key, value) => storage.set(key, value),
@@ -30,16 +31,63 @@ function session(fetchMe) {
     const realtime = evaluate(readFileSync(new URL('../src/utils/realtime.ts', import.meta.url), 'utf8'), {})
     const { useAuthStore } = evaluate(readFileSync(new URL('../src/stores/auth.ts', import.meta.url), 'utf8'), {
         pinia, '@/utils/realtime': realtime,
-        './staff': {}, './cart': { useCartStore: () => ({ $reset() {} }) },
-        './orders': { useOrderStore: () => ({ $reset() {} }) }, '@/api/auth': { fetchMe },
+        './staff': { useStaffStore: () => ({ clearLocalSession() {}, acceptLogin() {} }) },
+        './cart': { useCartStore: () => ({ $reset() {} }) },
+        './orders': { useOrderStore: () => ({ $reset() {} }) }, '@/api/auth': { fetchMe, ...authActions },
         './favorites': { useFavoritesStore: () => ({ $reset() {} }) },
+        '@/composables/useStaffUtils': { useToast: () => ({ success: message => messages.push(message) }) },
     })
     const store = useAuthStore()
     store.token = 'test-token'
     store.user = { id: 1, total_spent: 0, tier: { id: 1, code: 'BRONZE' } }
     store.persist()
-    return { store, storage }
+    return { store, storage, messages }
 }
+
+test('customer login and Google sign-in announce success while session hydration stays silent', async () => {
+    const user = { id: 1, name: 'Lan' }
+    const { store, messages } = session(async () => user, {
+        login: async ({ password }) => {
+            if (password === 'wrong') throw new Error('Invalid password')
+            if (password === '2fa') return { requires_two_factor: true, challenge_token: 'challenge' }
+            if (password === 'staff') return { user, token: 'staff-token', primary_role: 'WAITER' }
+            return { user, token: 'customer-token' }
+        },
+        exchangeGoogleTicket: async () => ({ user, token: 'google-token' }),
+    })
+    store.$reset()
+    store.init()
+    assert.equal(store.isAuthenticated, true)
+    assert.equal(await store.login({ password: 'wrong' }), false)
+    assert.equal(await store.login({ password: '2fa' }), 'two_factor')
+    assert.equal(await store.login({ password: 'staff' }), 'authenticated')
+    assert.deepEqual(messages, [])
+    assert.equal(await store.login({ password: 'correct' }), 'authenticated')
+    assert.deepEqual(messages, ['Đăng nhập thành công.'])
+    assert.equal(await store.loginWithGoogleTicket('ticket', 'nonce'), true)
+    assert.deepEqual(messages, ['Đăng nhập thành công.', 'Đăng nhập thành công.'])
+})
+
+test('explicit logout confirms the local sign-out and silent session cleanup shows no success', async () => {
+    const revoked = []
+    const { store, storage, messages } = session(async () => null, {
+        logout: async token => {
+            revoked.push(token)
+            throw new Error('Offline')
+        },
+    })
+    await store.logout()
+    assert.equal(store.isAuthenticated, false)
+    assert.equal(storage.has('auth_token'), false)
+    assert.deepEqual(messages, ['Bạn đã đăng xuất khỏi thiết bị này.'])
+    await store.logout()
+    store.token = 'test-token'
+    store.user = { id: 1 }
+    store.persist()
+    await store.logout({ notify: false })
+    assert.deepEqual(messages, ['Bạn đã đăng xuất khỏi thiết bị này.'])
+    assert.deepEqual(revoked, ['test-token', 'test-token'])
+})
 
 test('live tier persists across route hydration and page reload', async () => {
     const vip = { id: 1, total_spent: 15000000, tier: { id: 4, code: 'VIP' } }

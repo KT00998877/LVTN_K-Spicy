@@ -98,7 +98,8 @@ test('changing filters discards an older load-more response and starts from page
     assert.equal(requests[2].page, 1)
     requests[1].resolve(page(2))
     await more
-    assert.equal(store.items.length, 0)
+    assert.equal(store.items.length, 12)
+    assert.equal(store.items[0].id, 1)
     requests[2].resolve(page(1, 5, 'drinks'))
     await filtered
     assert.equal(store.items.length, 5)
@@ -137,6 +138,10 @@ test('menu API sends pagination together with search and category filters', asyn
     await api.fetchMenuItems({ category: 'drinks', search: ' tea ', sort: 'price_asc', size: null,
         min_price: null, max_price: null }, 2, 12)
     assert.deepEqual(params, { category: 'drinks', search: 'tea', sort: 'price_asc', page: 2, per_page: 12 })
+    const drink = api.parseFiltersFromQuery({ category: 'drinks', size: 'SMALL', max_price: '50000' })
+    assert.equal(drink.size, null)
+    assert.deepEqual(api.serializeFiltersToQuery(drink), { category: 'drinks', max_price: '50000' })
+    assert.equal(api.parseFiltersFromQuery({ category: 'mi-cay-han-quoc', size: 'LARGE' }).size, 'LARGE')
 })
 
 test('rating badge uses ratings from menu data, including zero, without another HTTP request', async () => {
@@ -155,4 +160,27 @@ test('rating badge uses ratings from menu data, including zero, without another 
     }) }))
     assert.doesNotMatch(unrated, /rating-badge|rating-text/)
     assert.equal(requests, 0)
+})
+
+test('sold-out food details show the dish and price without ordering controls', async () => {
+    const source = readFileSync(new URL('../src/components/menu/FoodDetailModal.vue', import.meta.url), 'utf8')
+    const component = evaluate(compileScript(parse(source).descriptor, { id: 'test-food-detail', inlineTemplate: true }).content, {
+        vue, '@/composables/useRealtimeRefresh': { useRealtimeRefresh() {} },
+        '@/api/cart': { fetchToppings: async () => [] }, '@/utils/image': { imageUrl: value => value },
+    }).default
+    const menuItem = { id: 35, name: 'Mandu', price: 50000, price_formatted: '50.000 đ', default_spicy: 0, image_url: '/mandu.jpg' }
+
+    const soldOut = {}
+    await renderToString(vue.createSSRApp({ render: () => vue.h(component, {
+        visible: true, menuItem: { ...menuItem, is_available: false },
+        error: 'Lỗi tồn kho trước đó',
+    }) }), soldOut)
+    assert.match(soldOut.teleports.body, /Mandu[\s\S]*50\.000 đ[\s\S]*Hết món/)
+    assert.doesNotMatch(soldOut.teleports.body, /Thêm vào giỏ|Số lượng|Ghi chú cho bếp|Lỗi tồn kho trước đó/)
+
+    const available = {}
+    await renderToString(vue.createSSRApp({ render: () => vue.h(component, {
+        visible: true, menuItem: { ...menuItem, is_available: true },
+    }) }), available)
+    assert.match(available.teleports.body, /Thêm vào giỏ/)
 })

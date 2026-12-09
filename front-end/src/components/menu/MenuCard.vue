@@ -43,31 +43,6 @@ const prepTime = computed(() => {
     return `${props.item.preparation_minutes} phút`
 })
 
-// Trạng thái hết món — động theo lý do từ backend (xem MenuAvailabilityService::status).
-const soldOutState = computed(() => {
-    if (props.item.is_available !== false) return null
-    const reason = props.item.availability_reason ?? 'manual'
-    if (reason === 'ingredient') {
-        return {
-            tone: 'warn' as const,
-            label: 'Tạm hết nguyên liệu',
-            detail: props.item.sold_out_reason ?? 'Bếp đang chờ nhập hàng.',
-        }
-    }
-    if (reason === 'insufficient_data') {
-        return {
-            tone: 'muted' as const,
-            label: 'Tạm hết món',
-            detail: props.item.sold_out_reason ?? 'Bếp đang kiểm tra lại định lượng.',
-        }
-    }
-    return {
-        tone: 'manual' as const,
-        label: 'Hết món',
-        detail: props.item.sold_out_reason ?? 'Bếp trưởng vừa báo hết.',
-    }
-})
-
 function handleAdd(e?: Event) {
     e?.stopPropagation()
     if (props.item.is_available === false) return
@@ -88,7 +63,6 @@ function handleFavorite(e: Event) {
     <article
         class="food-card"
         :class="{ 'food-card--sold-out': item.is_available === false }"
-        :title="soldOutState?.detail"
     >
         <!-- Image -->
         <div class="card-image-wrap" :class="{ 'card-image-wrap--combo': showCombo && combo }">
@@ -106,13 +80,7 @@ function handleFavorite(e: Event) {
                     <path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.6l-1-1a5.5 5.5 0 0 0-7.8 7.8l1 1L12 21l7.8-7.6 1-1a5.5 5.5 0 0 0 0-7.8z" />
                 </svg>
             </button>
-            <span
-                v-if="soldOutState"
-                class="sold-out-badge"
-                :class="`sold-out-badge--${soldOutState.tone}`"
-            >
-                {{ soldOutState.label }}
-            </span>
+            <span v-if="item.is_available === false" class="sold-out-badge"> Tạm thời hết món</span>
             <img
                 :src="imageUrl(item.image_url)"
                 :alt="item.name"
@@ -175,16 +143,12 @@ function handleFavorite(e: Event) {
                         <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
                         {{ prepTime }}
                     </span>
-                    <!-- Microcopy lý do hết (chỉ hiện khi hết món, gọn 1 dòng) -->
-                    <span v-if="soldOutState" class="sold-out-reason" :title="soldOutState.detail">
-                        {{ soldOutState.detail }}
-                    </span>
                 </div>
 
                 <button
                     type="button"
                     class="add-btn"
-                    :aria-label="item.is_available === false ? `${item.name} đã ${soldOutState?.label.toLowerCase() ?? 'hết món'}` : showCombo && combo ? `Xem combo ${combo.title}` : `Thêm ${item.name} vào giỏ`"
+                    :aria-label="item.is_available === false ? `${item.name} đã hết` : showCombo && combo ? `Xem combo ${combo.title}` : `Thêm ${item.name} vào giỏ`"
                     :disabled="item.is_available === false"
                     @click.stop="handleAdd"
                 >
@@ -249,7 +213,6 @@ function handleFavorite(e: Event) {
 .favorite-btn--active { color: var(--color-chili-red); }
 .favorite-btn:disabled { cursor: wait; opacity: 0.7; }
 
-/* Sold-out badge — 3 tông theo lý do */
 .sold-out-badge {
     position: absolute;
     z-index: 1;
@@ -257,28 +220,12 @@ function handleFavorite(e: Event) {
     right: 64px;
     padding: 6px 10px;
     border-radius: var(--radius-full);
+    background: #8b1e24;
     color: white;
     font-size: 12px;
     font-weight: 700;
     letter-spacing: 0.2px;
     box-shadow: 0 2px 6px rgba(0, 0, 0, 0.18);
-}
-.sold-out-badge--manual { background: #8b1e24; }                       /* bếp báo hết thủ công */
-.sold-out-badge--warn   { background: #c2410c; }                       /* thiếu nguyên liệu (Phase D) */
-.sold-out-badge--muted  { background: #4b5563; }                       /* chưa đủ dữ liệu tồn/công thức */
-
-/* Microcopy lý do hết — dưới giá, gọn 1 dòng */
-.sold-out-reason {
-    display: block;
-    margin-top: 4px;
-    font-size: 11px;
-    font-weight: 500;
-    color: var(--color-gray-500);
-    line-height: 1.35;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    max-width: 100%;
 }
 
 .add-btn:disabled { background: var(--color-gray-500); box-shadow: none; cursor: not-allowed; }

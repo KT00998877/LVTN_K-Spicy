@@ -164,6 +164,8 @@ class _DiscoveryCard extends StatelessWidget {
                           fontSize: 14,
                         ),
                       ),
+                      if (item.flashSale != null)
+                        const Text('Flash Sale', style: TextStyle(fontSize: 11)),
                     ],
                   ),
                 ),

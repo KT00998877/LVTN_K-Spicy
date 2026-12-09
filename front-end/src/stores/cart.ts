@@ -1,23 +1,31 @@
 import { beginRead } from '@/utils/realtime'
 import { defineStore } from 'pinia'
 import * as cartApi from '@/api/cart'
+import { fetchMenuItemBySlug } from '@/api/menu'
 import type { Cart, CartItem, CartAddPayload, CheckoutPayload } from '@/types/cart'
 import type { MenuSuggestion } from '@/types/menuSuggestion'
 import { useAuthStore } from './auth'
 import { useOrderStore } from './orders'
 
 interface CartError extends Error {
-    response?: { status?: number; data?: { message?: string } }
+    response?: { status?: number; data?: { message?: string; errors?: Record<string, string[]> } }
+}
+
+function cartErrorMessage(error: unknown, fallback: string): string {
+    const data = (error as CartError).response?.data
+    return Object.values(data?.errors ?? {}).flat()[0] ?? data?.message ?? fallback
 }
 
 type MenuSelection = {
     id: number
+    slug?: string
     name: string
     price: number
     price_formatted: string
     default_spicy: number
     image_url: string
     category_slug?: string
+    is_available?: boolean
     /** Gợi ý combo nước uống (Phase 3). */
     suggestions?: MenuSuggestion[]
 }
@@ -106,7 +114,24 @@ export const useCartStore = defineStore('cart', {
             }
             this.modalMenuItem = menuItem
             this.modalItem = null
+            this.error = null
             this.modalVisible = true
+        },
+        async refreshModalItem(afterValidation = false): Promise<void> {
+            const selected = this.modalMenuItem
+            const isCurrent = () => this.modalMenuItem === selected && this.modalVisible && (!this.loadingItem || afterValidation)
+            if (!selected?.slug || this.modalItem || !isCurrent()) return
+            try {
+                const item = await fetchMenuItemBySlug(selected.slug)
+                if (isCurrent()) {
+                    this.modalMenuItem = { ...selected, ...item, default_spicy: item.spicy_level }
+                }
+            } catch (error) {
+                if ((error as CartError).response?.status !== 404) throw error
+                if (isCurrent()) {
+                    this.modalMenuItem = { ...selected, is_available: false }
+                }
+            }
         },
         openEditModal(item: CartItem): void {
             if (!this.isLoggedIn || !this.canMutate) return
@@ -126,9 +151,10 @@ export const useCartStore = defineStore('cart', {
         },
         async mutate(operation: () => Promise<unknown>): Promise<boolean> {
             this.restoreCheckout()
-            if (!this.isLoggedIn || !this.canMutate) return false
+            if (!this.isLoggedIn || !this.canMutate || this.loadingItem) return false
             const current = sessionGuard()
             if (!current()) return false
+            const selected = this.modalMenuItem
             this.loadingItem = true
             this.error = null
             ++this.fetchRevision // Ignore any cart read started before this write.
@@ -142,7 +168,12 @@ export const useCartStore = defineStore('cart', {
                 this.closeModal()
                 return true
             } catch (err) {
-                if (current()) this.error = (err as CartError).response?.data?.message ?? 'Không thể cập nhật giỏ hàng.'
+                if (current()) {
+                    this.error = cartErrorMessage(err, 'Không thể cập nhật giỏ hàng.')
+                    if ((err as CartError).response?.status === 422 && this.modalMenuItem === selected) {
+                        await this.refreshModalItem(true).catch(() => {})
+                    }
+                }
                 return false
             } finally {
                 if (current()) this.loadingItem = false

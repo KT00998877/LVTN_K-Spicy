@@ -64,7 +64,7 @@ class ManagerMenuController extends Controller
             'is_best_seller' => ['sometimes', 'boolean'],
             'sold_out_reason' => ['nullable', 'string', 'max:255'],
             'preparation_minutes' => ['sometimes', 'integer', 'min:0', 'max:1440'],
-            'spicy_level' => ['sometimes', 'integer', 'min:0', 'max:5'],
+            'spicy_level' => ['sometimes', 'integer', 'min:0', 'max:7'],
             'size' => ['nullable', Rule::in(['SMALL', 'LARGE'])],
         ]);
         if (!$id) $data['slug'] = Str::slug($data['name']) . '-' . Str::lower(Str::random(10));

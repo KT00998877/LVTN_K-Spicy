@@ -129,15 +129,16 @@ export const useMenuStore = defineStore('menu', {
          * Cập nhật 1 filter (re-fetch ngay).
          */
         async setFilter<K extends keyof MenuFilters>(key: K, value: MenuFilters[K]): Promise<void> {
-            this.filters = { ...this.filters, [key]: value }
-            await this.loadItems()
+            await this.setFilters({ [key]: value })
         },
 
         /**
          * Cập nhật nhiều filter cùng lúc (1 lần re-fetch).
          */
         async setFilters(patch: Partial<MenuFilters>): Promise<void> {
-            this.filters = { ...this.filters, ...patch }
+            const filters = { ...this.filters, ...patch }
+            if (filters.category !== 'mi-cay-han-quoc') filters.size = null
+            this.filters = filters
             await this.loadItems()
         },
 

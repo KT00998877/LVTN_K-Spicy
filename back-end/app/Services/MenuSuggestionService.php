@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use Carbon\CarbonInterface;
 use App\Models\MenuItem;
 use App\Models\MenuItemSuggestion;
 
@@ -22,7 +23,7 @@ use App\Models\MenuItemSuggestion;
  */
 class MenuSuggestionService
 {
-    private ?MenuAvailabilityService $availability = null;
+    private ?CartStockService $availability = null;
 
     /** Các combo có giảm giá và cả hai món còn bán để quảng bá cho khách. */
     public function featuredCombos(int $limit = 3): array
@@ -37,12 +38,11 @@ class MenuSuggestionService
             ->filter()->take($limit)->values()->all();
     }
 
-    public function promotionFor(MenuItemSuggestion $row): ?array
+    public function promotionFor(MenuItemSuggestion $row, ?CarbonInterface $at = null): ?array
     {
         $row->loadMissing(['menuItem.category', 'suggestedItem.category']);
-        if (!$row->is_active || !$row->menuItem || !$row->suggestedItem
-            || !$this->isOrderable($row->menuItem) || !$this->isOrderable($row->suggestedItem)) return null;
-        $combo = $this->format($row);
+        if (!$row->is_active || $row->combo_price === null) return null;
+        $combo = $this->format($row, $at);
         if (!$combo || $combo['saving'] <= 0) return null;
 
         return [...$combo, 'main_item' => [
@@ -98,11 +98,12 @@ class MenuSuggestionService
      * @param  array<int, int>  $quantities  map menu_item_id => số lượng trong giỏ
      * @return array{discount_vnd: int, lines: list<array<string, mixed>>}
      */
-    public function comboDiscountForCart(array $quantities): array
+    public function comboDiscountForCart(array $quantities, ?CarbonInterface $at = null): array
     {
         $quantities = array_map('intval', $quantities);
         $quantities = array_filter($quantities, fn ($q) => $q > 0);
         if (empty($quantities)) return ['discount_vnd' => 0, 'lines' => []];
+        $at ??= now();
 
         $suggestions = MenuItemSuggestion::query()
             ->with(['menuItem.category', 'suggestedItem.category'])
@@ -114,23 +115,16 @@ class MenuSuggestionService
         // Chuẩn bị dữ liệu giá + loại bỏ gợi ý không dùng được.
         $candidates = [];
         foreach ($suggestions as $row) {
-            $main = $row->menuItem;
-            $side = $row->suggestedItem;
-            if (!$main || !$side) continue;
-            if (!$this->isOrderable($side)) continue;
-
-            $comboPrice = (int) round((float) $row->combo_price);
-            $original = app(FlashSaleService::class)->priceFor($main) + app(FlashSaleService::class)->priceFor($side);
-            $saving = $original - $comboPrice;
-            if ($saving <= 0) continue; // Combo không ưu đãi → bỏ qua.
+            $combo = $this->promotionFor($row, $at);
+            if (!$combo) continue;
 
             $candidates[] = [
                 'row' => $row,
                 'main_id' => (int) $row->menu_item_id,
                 'side_id' => (int) $row->suggested_item_id,
-                'saving' => $saving,
-                'combo_price' => $comboPrice,
-                'original_unit_price' => $original,
+                'saving' => $combo['saving'],
+                'combo_price' => $combo['combo_price'],
+                'original_unit_price' => $combo['original_price'],
             ];
         }
 
@@ -175,15 +169,21 @@ class MenuSuggestionService
      *
      * @return array<string, mixed>|null
      */
-    private function format(MenuItemSuggestion $row): ?array
+    private function format(MenuItemSuggestion $row, ?CarbonInterface $at = null): ?array
     {
         $main = $row->menuItem;
         $side = $row->suggestedItem;
         if (!$main || !$side) return null;
 
-        $original = app(FlashSaleService::class)->priceFor($main) + app(FlashSaleService::class)->priceFor($side);
+        $sales = app(FlashSaleService::class);
+        $at ??= now();
+        $sideAvailable = $this->isOrderable($side);
+        $sidePrice = $sales->priceFor($side, $at);
+        $original = $sales->priceFor($main, $at) + $sidePrice;
         $comboPrice = $row->combo_price === null ? null : (int) round((float) $row->combo_price);
         $saving = $comboPrice === null ? 0 : max(0, $original - $comboPrice);
+        if ($comboPrice !== null && ($saving <= 0 || $sales->activeFor($main, $at) || $sales->activeFor($side, $at)
+            || !$this->isOrderable($main) || !$sideAvailable)) return null;
 
         return [
             'id'          => (int) $row->id,
@@ -198,10 +198,10 @@ class MenuSuggestionService
             'suggested_item' => [
                 'id'          => (int) $side->id,
                 'name'        => $side->name,
-                'price'       => app(FlashSaleService::class)->priceFor($side),
-                'price_formatted' => $this->formatPrice(app(FlashSaleService::class)->priceFor($side)),
+                'price'       => $sidePrice,
+                'price_formatted' => $this->formatPrice($sidePrice),
                 'image_url'   => $side->image_url,
-                'is_available' => $this->isOrderable($side),
+                'is_available' => $sideAvailable,
             ],
         ];
     }
@@ -213,7 +213,7 @@ class MenuSuggestionService
         if (!$item->category?->is_active) return false;
 
         // Dùng chung 1 instance để tận dụng cache tồn kho của availability service.
-        $this->availability ??= app(MenuAvailabilityService::class);
+        $this->availability ??= app(CartStockService::class);
 
         return $this->availability->status($item)['is_available'];
     }

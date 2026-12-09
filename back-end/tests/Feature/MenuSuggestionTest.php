@@ -87,6 +87,19 @@ class MenuSuggestionTest extends TestCase
             $table->timestamps();
         });
 
+        Schema::create('ingredients', function (Blueprint $table) {
+            $table->id();
+            $table->string('code');
+            $table->string('unit');
+        });
+        Schema::create('menu_item_ingredient', function (Blueprint $table) {
+            $table->unsignedBigInteger('menu_item_id');
+            $table->unsignedBigInteger('ingredient_id');
+            $table->unsignedBigInteger('quantity_required');
+            $table->decimal('waste_factor')->default(1);
+            $table->string('unit_override')->nullable();
+        });
+
         Schema::create('menu_item_suggestions', function (Blueprint $table) {
             $table->id();
             $table->foreignId('menu_item_id')->constrained('menu_items')->cascadeOnDelete();
@@ -314,6 +327,50 @@ class MenuSuggestionTest extends TestCase
         $this->deleteJson("/api/cart/items/{$items[1]}")->assertUnprocessable();
         $this->deleteJson('/api/cart/combo', ['item_ids' => $items])->assertOk();
         $this->assertDatabaseCount('cart_items', 0);
+    }
+
+    public function test_flash_sale_suspends_combo_for_either_component_and_orders_by_effective_price(): void
+    {
+        $this->freezeTime();
+        $main = $this->menuItem('Mì cay bò', 99000);
+        $drink = $this->menuItem('7-Up', 20000);
+        $cheaper = $this->menuItem('Mì cay gà', 90000);
+        $combo = MenuItemSuggestion::create([
+            'menu_item_id' => $main->id, 'suggested_item_id' => $drink->id, 'combo_price' => 110000,
+        ]);
+        $service = app(MenuSuggestionService::class);
+        $quantities = [$main->id => 1, $drink->id => 1];
+        $this->assertSame(9000, $service->comboDiscountForCart($quantities)['discount_vnd']);
+
+        $main->update(['flash_sale_discount' => 10000,
+            'flash_sale_starts_at' => now(), 'flash_sale_ends_at' => now()->addMinute()]);
+        $this->getJson('/api/menu?sort=price_asc&min_price=80000&max_price=90000')->assertOk()
+            ->assertJsonPath('data.0.id', $main->id)->assertJsonPath('data.0.price', 89000)
+            ->assertJsonPath('data.1.id', $cheaper->id);
+        $this->getJson('/api/menu/'.$main->slug)->assertOk()->assertJsonCount(0, 'data.suggestions');
+        $this->assertSame(0, $service->comboDiscountForCart($quantities)['discount_vnd']);
+
+        $this->travel(1)->minute();
+        $this->assertNotNull($service->promotionFor($combo->fresh()));
+        $drink->update(['flash_sale_discount' => 5000,
+            'flash_sale_starts_at' => now(), 'flash_sale_ends_at' => now()->addMinute()]);
+        $this->assertNull($service->promotionFor($combo->fresh()));
+        $this->assertSame(0, $service->comboDiscountForCart($quantities)['discount_vnd']);
+    }
+
+    public function test_manager_and_menu_api_use_the_same_spice_range(): void
+    {
+        Sanctum::actingAs($this->manager());
+        $item = $this->menuItem('Mì thử', 69000);
+        $url = "/api/staff/dashboard/menu-items/{$item->id}";
+        foreach ([0, 5, 6, 7] as $level) {
+            $this->patchJson($url, ['spicy_level' => $level])->assertOk()->assertJsonPath('data.spicy_level', $level);
+        }
+        foreach ([-1, 8] as $level) {
+            $this->patchJson($url, ['spicy_level' => $level])->assertUnprocessable()->assertJsonValidationErrors('spicy_level');
+            $this->getJson("/api/menu?spicy_level={$level}")->assertUnprocessable()->assertJsonValidationErrors('spicy_level');
+        }
+        $this->getJson('/api/menu?spicy_level=7')->assertOk()->assertJsonPath('data.0.spicy_level', 7);
     }
 
     public function test_quan_ly_xem_danh_sach_goi_y(): void

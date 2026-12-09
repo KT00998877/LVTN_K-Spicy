@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../app/theme.dart';
 
@@ -14,10 +15,10 @@ class SpicySelector extends StatelessWidget {
     super.key,
     required this.value,
     required this.onChanged,
-    this.maxLevel = 5,
+    this.maxLevel = 7,
   });
 
-  /// 0 = không cay, 1..5
+  /// 0 = không cay, 1..7
   final int value;
   final ValueChanged<int> onChanged;
   final int maxLevel;
@@ -79,70 +80,151 @@ class SpicySelector extends StatelessWidget {
 /// ============================================================
 /// 🔢 QUANTITY STEPPER — tăng/giảm số lượng
 /// ============================================================
-class QuantityStepper extends StatelessWidget {
+class QuantityStepper extends StatefulWidget {
   const QuantityStepper({
     super.key,
     required this.value,
     required this.onChanged,
     this.min = 1,
     this.max = 99,
+    this.editable = false,
   });
 
   final int value;
   final ValueChanged<int> onChanged;
   final int min;
   final int max;
+  final bool editable;
+
+  @override
+  State<QuantityStepper> createState() => _QuantityStepperState();
+}
+
+class _QuantityStepperState extends State<QuantityStepper> {
+  late final _input = TextEditingController(text: '${widget.value}');
+  late final _focus = FocusNode()..addListener(_restoreUnfinishedInput);
+
+  @override
+  void didUpdateWidget(covariant QuantityStepper oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.value != widget.value) _syncInput();
+  }
+
+  @override
+  void dispose() {
+    _focus.dispose();
+    _input.dispose();
+    super.dispose();
+  }
+
+  void _restoreUnfinishedInput() {
+    if (!_focus.hasFocus) _syncInput();
+  }
+
+  void _syncInput() {
+    final text = '${widget.value}';
+    if (_input.text == text) return;
+    _input.value = TextEditingValue(
+      text: text,
+      selection: TextSelection.collapsed(offset: text.length),
+    );
+  }
 
   void _change(int delta) {
-    final next = (value + delta).clamp(min, max);
-    if (next != value) onChanged(next);
+    final next = (widget.value + delta).clamp(widget.min, widget.max);
+    if (next != widget.value) widget.onChanged(next);
+  }
+
+  TextEditingValue _limitQuantity(TextEditingValue _, TextEditingValue input) {
+    if (input.text.isEmpty) return input;
+    final value = int.tryParse(input.text);
+    final limited = (value ?? widget.max).clamp(widget.min, widget.max);
+    if (value == limited) return input;
+    final text = '$limited';
+    return TextEditingValue(
+      text: text,
+      selection: TextSelection.collapsed(offset: text.length),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
+    final textStyle = Theme.of(context).textTheme.titleMedium?.copyWith(
+      color: AppTheme.ink(context),
+    );
+    final border = UnderlineInputBorder(
+      borderSide: BorderSide(color: AppTheme.mutedText(context)),
+    );
     return Container(
       decoration: BoxDecoration(
-        color: AppColors.creamSoft,
+        color: AppTheme.isDark(context)
+            ? Theme.of(context).colorScheme.surfaceContainerHighest
+            : AppColors.creamSoft,
         borderRadius: BorderRadius.circular(AppRadius.pill),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          _btn(context, Icons.remove_rounded, () => _change(-1),
-              enabled: value > min),
+          _button(context, Icons.remove_rounded, 'Giảm số lượng', -1,
+              enabled: widget.value > widget.min),
           SizedBox(
-            width: 40,
-            child: Text(
-              '$value',
-              textAlign: TextAlign.center,
-              style: Theme.of(context).textTheme.titleMedium,
-            ),
+            width: widget.editable ? 48 : 40,
+            child: widget.editable
+                ? Semantics(
+                    label: 'Số lượng',
+                    child: TextField(
+                      controller: _input,
+                      focusNode: _focus,
+                      keyboardType: TextInputType.number,
+                      textInputAction: TextInputAction.done,
+                      selectAllOnFocus: true,
+                      textAlign: TextAlign.center,
+                      textAlignVertical: TextAlignVertical.center,
+                      style: textStyle,
+                      inputFormatters: [
+                        FilteringTextInputFormatter.digitsOnly,
+                        TextInputFormatter.withFunction(_limitQuantity),
+                      ],
+                      decoration: InputDecoration(
+                        filled: false,
+                        isDense: true,
+                        constraints: const BoxConstraints(minHeight: 48),
+                        contentPadding: const EdgeInsets.symmetric(horizontal: 4),
+                        enabledBorder: border,
+                        focusedBorder: border.copyWith(
+                          borderSide: BorderSide(
+                            color: AppTheme.ink(context),
+                            width: 2,
+                          ),
+                        ),
+                      ),
+                      onChanged: (text) {
+                        final value = int.tryParse(text);
+                        if (value != null && value != widget.value) {
+                          widget.onChanged(value);
+                        }
+                      },
+                    ),
+                  )
+                : Text('${widget.value}', textAlign: TextAlign.center, style: textStyle),
           ),
-          _btn(context, Icons.add_rounded, () => _change(1),
-              enabled: value < max),
+          _button(context, Icons.add_rounded, 'Tăng số lượng', 1,
+              enabled: widget.value < widget.max),
         ],
       ),
     );
   }
 
-  Widget _btn(BuildContext context, IconData icon, VoidCallback onTap,
+  Widget _button(BuildContext context, IconData icon, String label, int delta,
       {required bool enabled}) {
-    return Material(
-      color: Colors.transparent,
-      shape: const CircleBorder(),
-      child: InkWell(
-        customBorder: const CircleBorder(),
-        onTap: enabled ? onTap : null,
-        child: SizedBox(
-          width: 48,
-          height: 48,
-          child: Icon(
-            icon,
-            color: enabled ? AppColors.spicyRed : AppColors.textMuted,
-            size: 20,
-          ),
-        ),
-      ),
+    return IconButton(
+      tooltip: label,
+      constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+      color: AppTheme.isDark(context) ? AppTheme.ink(context) : AppColors.spicyRed,
+      disabledColor: AppTheme.mutedText(context).withValues(alpha: 0.5),
+      iconSize: 20,
+      onPressed: enabled ? () => _change(delta) : null,
+      icon: Icon(icon),
     );
   }
 }

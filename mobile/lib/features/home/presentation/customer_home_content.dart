@@ -72,6 +72,13 @@ class _CustomerHomeContentState
 
   @override
   Widget build(BuildContext context) {
+    ref.listen(flashSaleRevisionProvider, (previous, next) {
+      if (next == null || next == previous || (previous == null && next.isEmpty)) return;
+      if (!ref.read(homeControllerProvider).isLoading) {
+        ref.read(homeControllerProvider.notifier).refresh();
+        ref.invalidate(comboCampaignProvider);
+      }
+    });
     return RefreshIndicator(
       color: AppColors.spicyRed,
       onRefresh: () async {

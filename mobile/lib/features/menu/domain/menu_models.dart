@@ -29,6 +29,7 @@ class MenuItem {
     this.isAvailable = true,
     this.suggestions = const [],
     this.ratingSummary,
+    this.flashSale,
   });
 
   final int id;
@@ -47,6 +48,7 @@ class MenuItem {
   final bool isAvailable;
   final List<MenuSuggestion> suggestions;
   final MenuRatingSummary? ratingSummary;
+  final FlashSaleItem? flashSale;
 
   factory MenuItem.fromJson(Map<String, dynamic> json) {
     return MenuItem(
@@ -63,6 +65,9 @@ class MenuItem {
       categoryName: json['category_name']?.toString(),
       categorySlug: json['category_slug']?.toString(),
       isAvailable: json['is_available'] as bool? ?? true,
+      flashSale: json['flash_sale'] is Map<String, dynamic>
+          ? FlashSaleItem.fromJson(json)
+          : null,
       suggestions: (json['suggestions'] as List? ?? const [])
           .whereType<Map>()
           .map(
@@ -179,6 +184,8 @@ class SpicyLevel {
     SpicyLevel(value: 3, label: 'Cấp 3'),
     SpicyLevel(value: 4, label: 'Cấp 4'),
     SpicyLevel(value: 5, label: 'Cấp 5'),
+    SpicyLevel(value: 6, label: 'Cấp 6'),
+    SpicyLevel(value: 7, label: 'Cấp 7'),
   ];
 
   /// Số icon ớt tương ứng với cấp độ

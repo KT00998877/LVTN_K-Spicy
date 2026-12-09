@@ -46,6 +46,7 @@ class _MenuScreenState extends ConsumerState<MenuScreen> {
   int? _spicyLevel;
   List<MenuItem> _items = [];
   bool _isLoading = true;
+  int _fetchRevision = 0;
   String? _errorMessage;
 
   /// Debounce 300ms cho search realtime.
@@ -127,11 +128,15 @@ class _MenuScreenState extends ConsumerState<MenuScreen> {
     });
   }
 
-  Future<void> _fetch() async {
-    setState(() {
-      _isLoading = true;
-      _errorMessage = null;
-    });
+  Future<void> _fetch({bool quiet = false}) async {
+    if (quiet && _isLoading) return;
+    final revision = ++_fetchRevision;
+    if (!quiet) {
+      setState(() {
+        _isLoading = true;
+        _errorMessage = null;
+      });
+    }
     try {
       final items = await ref
           .read(menuRepositoryProvider)
@@ -140,13 +145,13 @@ class _MenuScreenState extends ConsumerState<MenuScreen> {
             search: _searchCtrl.text.trim(),
             spicyLevel: _spicyLevel,
           );
-      if (!mounted) return;
+      if (!mounted || revision != _fetchRevision) return;
       setState(() {
         _items = items;
         _isLoading = false;
       });
     } catch (e) {
-      if (!mounted) return;
+      if (quiet || !mounted || revision != _fetchRevision) return;
       setState(() {
         _errorMessage = e.toString().replaceFirst('Exception: ', '');
         _isLoading = false;
@@ -164,6 +169,11 @@ class _MenuScreenState extends ConsumerState<MenuScreen> {
 
   @override
   Widget build(BuildContext context) {
+    ref.listen(flashSaleRevisionProvider, (previous, next) {
+      if (next != null && next != previous && (previous != null || next.isNotEmpty)) {
+        _fetch(quiet: true);
+      }
+    });
     return Column(
       children: [
         // ── Thanh search ────────────────────────────────
@@ -207,7 +217,8 @@ class _MenuScreenState extends ConsumerState<MenuScreen> {
         const SizedBox(height: AppSpacing.xs),
 
         // ── Danh sách món ──────────────────────────────
-        Expanded(child: _buildList()),
+        if (_isLoading && _items.isNotEmpty) const LinearProgressIndicator(),
+        Expanded(child: IgnorePointer(ignoring: _isLoading, child: _buildList())),
       ],
     );
   }

@@ -3,7 +3,7 @@
     <header class="manager-heading">
       <div>
         <span class="eyebrow">QUẢN LÝ THỰC ĐƠN</span>
-        <h2>Combo nước uống</h2>
+        <h2>Quản lí combo món ăn</h2>
         <p>
           Gợi ý món nên đi kèm với đồ uống cho từng món chính. Khách thấy gợi ý ngay trong
           màn hình tùy chỉnh món và được giảm giá combo khi thanh toán.

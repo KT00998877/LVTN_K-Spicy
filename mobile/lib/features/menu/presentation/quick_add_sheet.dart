@@ -306,6 +306,7 @@ class _QuickAddSheetState extends ConsumerState<QuickAddSheet> {
                         QuantityStepper(
                           value: _qty,
                           max: 99,
+                          editable: true,
                           onChanged: (v) => setState(() => _qty = v),
                         ),
                       ],

@@ -130,6 +130,7 @@ function openItem(item: GalleryItem) {
     if (!isAvailable(item.item)) return
     cartStore.openAddModal({
         id: item.item.id,
+        slug: item.item.slug,
         name: item.item.name,
         price: item.item.price,
         price_formatted: item.item.price_formatted,

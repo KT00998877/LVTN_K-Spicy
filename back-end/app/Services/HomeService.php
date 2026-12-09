@@ -141,7 +141,9 @@ class HomeService
      */
     public function getFeaturedItems(int $limit = 8): array
     {
-        $availability = app(MenuAvailabilityService::class);
+        $availability = app(CartStockService::class);
+        $sales = app(FlashSaleService::class);
+        $now = now();
         // Ưu tiên category mì cay lên đầu, sau đó các category khác
         return DB::table('menu_items as m')
             ->join('categories as c', 'c.id', '=', 'm.category_id')
@@ -159,24 +161,27 @@ class HomeService
                 'm.description',
                 'm.image_url',
                 'm.price',
+                'm.flash_sale_discount', 'm.flash_sale_starts_at', 'm.flash_sale_ends_at',
                 'm.spicy_level',
                 'm.size',
                 'm.preparation_minutes',
                 'm.is_available',
-                'm.auto_availability_enabled',
                 'c.name as category_name',
                 'c.slug as category_slug',
             ])
-            ->map(function ($row) use ($availability) {
+            ->map(function ($row) use ($availability, $sales, $now) {
                 $status = $availability->status($row);
+                $sale = $status['is_available'] ? $sales->activeFor($row, $now) : null;
+                $price = $sale['price'] ?? (int) round((float) $row->price);
                 return [
                 'id'                  => (int) $row->id,
                 'name'                => $row->name,
                 'slug'                => $row->slug,
                 'description'         => $row->description,
                 'image_url'           => $row->image_url ?: $this->placeholderImage($row->category_slug),
-                'price'               => (float) $row->price,
-                'price_formatted'     => number_format((float) $row->price, 0, ',', '.') . ' đ',
+                'price'               => $price,
+                'price_formatted'     => number_format($price, 0, ',', '.') . ' đ',
+                'flash_sale'          => $sale,
                 'spicy_level'         => (int) $row->spicy_level,
                 'size'                => $row->size,
                 'preparation_minutes' => (int) $row->preparation_minutes,
@@ -196,7 +201,9 @@ class HomeService
      */
     public function getBestSellers(int $limit = 4): array
     {
-        $availability = app(MenuAvailabilityService::class);
+        $availability = app(CartStockService::class);
+        $sales = app(FlashSaleService::class);
+        $now = now();
         return DB::table('menu_items as m')
             ->join('categories as c', 'c.id', '=', 'm.category_id')
             ->leftJoin('order_items as oi', 'oi.menu_item_id', '=', 'm.id')
@@ -204,8 +211,9 @@ class HomeService
             ->where('m.is_best_seller', true)
             ->where('c.is_active', true)
             ->orderByDesc('m.is_available')
-            ->groupBy('m.id', 'm.name', 'm.slug', 'm.description', 'm.image_url', 'm.is_available', 'm.auto_availability_enabled',
+            ->groupBy('m.id', 'm.name', 'm.slug', 'm.description', 'm.image_url', 'm.is_available',
                 'm.price', 'm.spicy_level', 'm.size', 'm.preparation_minutes',
+                'm.flash_sale_discount', 'm.flash_sale_starts_at', 'm.flash_sale_ends_at',
                 'c.name', 'c.slug')
             ->orderByRaw('COALESCE(SUM(oi.quantity), 0) DESC')
             ->orderBy('m.id')
@@ -217,25 +225,28 @@ class HomeService
                 'm.description',
                 'm.image_url',
                 'm.price',
+                'm.flash_sale_discount', 'm.flash_sale_starts_at', 'm.flash_sale_ends_at',
                 'm.spicy_level',
                 'm.size',
                 'm.preparation_minutes',
                 'm.is_available',
-                'm.auto_availability_enabled',
                 'c.name as category_name',
                 'c.slug as category_slug',
                 DB::raw('COALESCE(SUM(oi.quantity), 0) as sold_count'),
             ])
-            ->map(function ($row) use ($availability) {
+            ->map(function ($row) use ($availability, $sales, $now) {
                 $status = $availability->status($row);
+                $sale = $status['is_available'] ? $sales->activeFor($row, $now) : null;
+                $price = $sale['price'] ?? (int) round((float) $row->price);
                 return [
                 'id'                  => (int) $row->id,
                 'name'                => $row->name,
                 'slug'                => $row->slug,
                 'description'         => $row->description,
                 'image_url'           => $row->image_url ?: $this->placeholderImage($row->category_slug),
-                'price'               => (float) $row->price,
-                'price_formatted'     => number_format((float) $row->price, 0, ',', '.') . ' đ',
+                'price'               => $price,
+                'price_formatted'     => number_format($price, 0, ',', '.') . ' đ',
+                'flash_sale'          => $sale,
                 'spicy_level'         => (int) $row->spicy_level,
                 'size'                => $row->size,
                 'preparation_minutes' => (int) $row->preparation_minutes,

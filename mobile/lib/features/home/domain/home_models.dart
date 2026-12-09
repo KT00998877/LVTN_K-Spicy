@@ -3,6 +3,8 @@
 // Đồng bộ với HomeService.php + front-end types/home.ts
 // =============================================================
 
+import '../../menu/domain/menu_models.dart';
+
 /// Thông tin nhà hàng
 class RestaurantInfo {
   RestaurantInfo({
@@ -130,6 +132,7 @@ class HomeMenuItem {
     this.size,
     this.preparationMinutes,
     this.soldCount,
+    this.flashSale,
   });
 
   final int id;
@@ -145,6 +148,7 @@ class HomeMenuItem {
   final String? size;
   final int? preparationMinutes;
   final int? soldCount;
+  final FlashSaleItem? flashSale;
 
   factory HomeMenuItem.fromJson(Map<String, dynamic> json) {
     return HomeMenuItem(
@@ -162,6 +166,9 @@ class HomeMenuItem {
       preparationMinutes:
           (json['preparation_minutes'] as num?)?.toInt(),
       soldCount: (json['sold_count'] as num?)?.toInt(),
+      flashSale: json['flash_sale'] is Map<String, dynamic>
+          ? FlashSaleItem.fromJson(json)
+          : null,
     );
   }
 }

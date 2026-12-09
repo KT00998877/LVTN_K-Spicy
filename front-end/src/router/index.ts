@@ -278,7 +278,7 @@ const router = createRouter({
                 { path: 'categories', name: 'manager-categories', component: ManagerMenuView, meta: { title: 'Danh mục món ăn', subtitle: 'Phân nhóm và sắp xếp thực đơn' } },
                 { path: 'dashboard', name: 'manager-dashboard', component: ManagerDashboardView, meta: { title: 'Dashboard',           subtitle: 'Tổng quan hoạt động nhà hàng' } },
                 { path: 'menu',      name: 'manager-menu',      component: ManagerMenuView,      meta: { title: 'Quản lý thực đơn',   subtitle: 'Món ăn, danh mục, topping' } },
-                { path: 'combos',    name: 'manager-combos',    component: ManagerSuggestionsView, meta: { title: 'Combo nước uống', subtitle: 'Gợi ý món đi kèm và giá combo' } },
+                { path: 'combos',    name: 'manager-combos',    component: ManagerSuggestionsView, meta: { title: 'Quản lí combo món ăn', subtitle: 'Gợi ý món đi kèm và giá combo' } },
                 { path: 'delivery-ratings', name: 'manager-delivery-ratings', component: ManagerDeliveryRatingView, meta: { title: 'Đánh giá giao hàng', subtitle: 'Chấm điểm dịch vụ giao và phân tích theo shipper' } },
                 { path: 'food-reviews', name: 'manager-food-reviews', component: ManagerFoodReviewsView, meta: { title: 'Đánh giá món', subtitle: 'Phản hồi và quản lý đánh giá của khách' } },
                 { path: 'staff', name: 'manager-staff', redirect: (to) => ({ name: 'manager-accounts', query: { ...to.query, staff: '1' }, hash: to.hash }) },
@@ -293,6 +293,7 @@ const router = createRouter({
     ],
     scrollBehavior(to, from, savedPosition) {
         if (savedPosition) return savedPosition
+        if (to.name === 'menu' && from.name === 'menu' && to.path === from.path && to.hash === from.hash) return false
         if (to.hash && to.name !== 'contact-reply') return { el: to.hash, behavior: 'smooth' }
         return { top: 0 }
     },

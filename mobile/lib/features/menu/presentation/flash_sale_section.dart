@@ -18,6 +18,13 @@ final flashSaleItemsProvider = FutureProvider.autoDispose<List<FlashSaleItem>>((
   return ref.watch(menuRepositoryProvider).listFlashSales();
 });
 
+final flashSaleRevisionProvider = Provider.autoDispose<String?>((ref) {
+  final items = ref.watch(flashSaleItemsProvider).valueOrNull;
+  return items
+      ?.map((item) => '${item.slug}:${item.price}:${item.endsAt}')
+      .join('|');
+});
+
 final flashSaleClockProvider = StreamProvider.autoDispose<DateTime>((ref) {
   return Stream.periodic(const Duration(seconds: 1), (_) => DateTime.now());
 });

@@ -8,7 +8,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use App\Services\FlashSaleService;
-use App\Services\MenuAvailabilityService;
+use App\Services\CartStockService;
 
 class MenuController extends Controller
 {
@@ -39,20 +39,15 @@ class MenuController extends Controller
     public function flashSales(): JsonResponse
     {
         $now = now();
-        $availability = app(MenuAvailabilityService::class);
+        $availability = app(CartStockService::class);
         $sales = app(FlashSaleService::class);
-        $items = DB::table('menu_items as m')
+        $query = DB::table('menu_items as m')
             ->join('categories as c', 'c.id', '=', 'm.category_id')
-            ->where('m.is_active', true)->where('c.is_active', true)
-            ->where('m.is_available', true)
-            ->where('m.flash_sale_discount', '>', 0)
-            ->whereColumn('m.flash_sale_discount', '<', 'm.price')
-            ->where('m.flash_sale_starts_at', '<=', $now)
-            ->where('m.flash_sale_ends_at', '>', $now)
+            ->where('m.is_active', true)->where('c.is_active', true);
+        $items = $sales->constrainActiveItems($query, $now)
             ->orderBy('m.flash_sale_ends_at')->orderBy('m.id')
             ->get(['m.id', 'm.name', 'm.slug', 'm.image_url', 'm.price', 'm.flash_sale_discount',
-                'm.flash_sale_starts_at', 'm.flash_sale_ends_at', 'm.is_available',
-                'm.auto_availability_enabled'])
+                'm.flash_sale_starts_at', 'm.flash_sale_ends_at', 'm.is_available'])
             ->filter(fn ($item) => $availability->status($item)['is_available'])
             ->map(fn ($item) => [
                 'name' => $item->name,

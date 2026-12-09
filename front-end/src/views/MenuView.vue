@@ -37,6 +37,12 @@ const { items, loading, loadingMore, loadMoreError, hasMore, error, filters, tot
 const { modalVisible, modalMenuItem, modalItem, loadingItem } = storeToRefs(cartStore)
 
 const queryFilters = computed(() => parseFiltersFromQuery(route.query))
+function clearInvalidSizeQuery() {
+    if (!route.query.size || queryFilters.value.size) return
+    const query = { ...route.query }
+    delete query.size
+    void router.replace({ query })
+}
 const currentTime = ref(Date.now())
 let countdownTimer: ReturnType<typeof setInterval> | undefined
 const formatPrice = (price: number) => `${new Intl.NumberFormat('vi-VN').format(price)}đ`
@@ -83,6 +89,7 @@ function saleTiming(sale: FlashSaleItem['flash_sale']) {
 onMounted(async () => {
     countdownTimer = setInterval(() => { currentTime.value = Date.now() }, 1000)
     void loadFlashSales()
+    clearInvalidSizeQuery()
     await menuStore.initFromQuery(queryFilters.value)
     // Fetch cart để biết badge count
     if (authStore.isAuthenticated) await cartStore.fetchCart()
@@ -121,6 +128,7 @@ watch(filters, (newFilters) => {
  * Khi URL đổi (back/forward, share link) → cập nhật store.
  */
 watch(queryFilters, async (newQuery) => {
+    clearInvalidSizeQuery()
     // So sánh shallow để tránh loop vô hạn
     if (JSON.stringify(newQuery) === JSON.stringify(filters.value)) return
     await menuStore.setFilters(newQuery)
@@ -135,6 +143,7 @@ function handleAddToCart(item: MenuItemCard, combo?: MenuSuggestion) {
     selectedComboId.value = combo?.id ?? null
     cartStore.openAddModal({
         id: item.id,
+        slug: item.slug,
         name: item.name,
         price: item.price,
         price_formatted: item.price_formatted,
@@ -203,7 +212,8 @@ watch(modalVisible, async (val) => {
         await cartStore.fetchCart(true)
     }
 })
-useRealtimeRefresh(() => Promise.all([menuStore.loadItems(true), menuStore.loadCategories(true), loadFlashSales()]), () => !menuStore.loading && !menuStore.loadingMore, 15000)
+useRealtimeRefresh(() => Promise.all([menuStore.loadItems(true), menuStore.loadCategories(true), loadFlashSales(), cartStore.refreshModalItem()]),
+    () => !menuStore.loading && !menuStore.loadingMore, 15000)
 </script>
 
 <template>
@@ -260,13 +270,13 @@ useRealtimeRefresh(() => Promise.all([menuStore.loadItems(true), menuStore.loadC
                                     </span>
                                     <span v-else class="count-highlight">{{ resultText }}</span>
                                 </h2>
-                                <p v-if="activeFilterCount && !loading" class="active-filters-hint">
+                                <p v-if="activeFilterCount" class="active-filters-hint">
                                     {{ activeFilterCount }} bộ lọc đang áp dụng
                                 </p>
                             </div>
 
                             <!-- Active Filter Pills -->
-                            <div v-if="activeFilterCount && !loading" class="active-filters">
+                            <div v-if="activeFilterCount" class="active-filters">
                                 <button
                                     v-if="filters.category"
                                     type="button"
@@ -351,6 +361,7 @@ useRealtimeRefresh(() => Promise.all([menuStore.loadItems(true), menuStore.loadC
             :combo-suggestion-id="selectedComboId"
             :cart-item="modalItem"
             :loading="loadingItem"
+            :error="cartStore.error"
             @submit="handleModalSubmit"
             @add-combo="handleModalAddCombo"
         />
@@ -369,6 +380,7 @@ useRealtimeRefresh(() => Promise.all([menuStore.loadItems(true), menuStore.loadC
 .load-more p { margin: 0; }
 
 .menu-page {
+    overflow-anchor: none;
     min-height: 100vh;
     background: var(--color-cream);
 }

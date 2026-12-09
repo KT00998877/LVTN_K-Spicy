@@ -13,7 +13,7 @@ import { useRealtimeRefresh } from '@/composables/useRealtimeRefresh'
  * - Mobile sticky bottom action bar
  * - Real-time price calculation
  */
-import { ref, computed, watch } from 'vue'
+import { ref, computed, useId, watch } from 'vue'
 import { fetchToppings } from '@/api/cart'
 import type { ToppingItem } from '@/types/cart'
 import type { MenuSuggestion } from '@/types/menuSuggestion'
@@ -30,6 +30,7 @@ const props = defineProps<{
         default_spicy: number
         image_url: string
         category_slug?: string
+        is_available?: boolean
         description?: string
         /** Gợi ý combo nước uống do quản lý cấu hình (Phase 3). */
         suggestions?: MenuSuggestion[]
@@ -46,6 +47,7 @@ const props = defineProps<{
         toppings: ToppingItem[]
     } | null
     loading?: boolean
+    error?: string | null
 }>()
 
 const emit = defineEmits<{
@@ -67,7 +69,12 @@ const emit = defineEmits<{
 // ===== STATE =====
 const toppings = ref<ToppingItem[]>([])
 const loadingToppings = ref(false)
-const quantity = ref(1)
+const MIN_QUANTITY = 1
+const MAX_QUANTITY = 99
+const quantityInput = ref<number | ''>(MIN_QUANTITY)
+const quantityTouched = ref(false)
+const steppedQuantity = ref<number | null>(null)
+const quantityErrorId = useId()
 const spicyLevel = ref(0)
 const note = ref('')
 const selectedToppingIds = ref<number[]>([])
@@ -106,6 +113,11 @@ const isEditMode = computed(() => !!props.cartItem)
 const selectedCombo = computed(() => !isEditMode.value
     ? props.menuItem?.suggestions?.find(s => s.id === props.comboSuggestionId && s.combo_price !== null && s.suggested_item.is_available) ?? null
     : null)
+const unavailableMessage = computed(() => {
+    if (props.menuItem?.is_available === false) return 'Hết món'
+    if (props.comboSuggestionId && !selectedCombo.value) return 'Combo hiện không còn khả dụng.'
+    return ''
+})
 const isSpicyNoodle = computed(() => props.menuItem?.category_slug === 'mi-cay-han-quoc')
 const title = computed(() => isEditMode.value ? 'Cập nhật món' : 'Tùy chỉnh món')
 
@@ -127,7 +139,15 @@ const basePrice = computed(() => selectedCombo.value?.combo_price ?? props.menuI
 
 const unitPrice = computed(() => basePrice.value + selectedToppingPrice.value)
 
-const totalPrice = computed(() => unitPrice.value * quantity.value)
+const quantity = computed(() => {
+    const value = quantityInput.value
+    return typeof value === 'number' && Number.isInteger(value) && value >= MIN_QUANTITY && value <= MAX_QUANTITY
+        ? value : null
+})
+const showQuantityError = computed(() =>
+    quantity.value === null && (quantityTouched.value || quantityInput.value !== ''),
+)
+const totalPrice = computed(() => unitPrice.value * (quantity.value ?? 0))
 
 const totalPriceFormatted = computed(() =>
     new Intl.NumberFormat('vi-VN', {
@@ -153,11 +173,9 @@ const toppingTotalFormatted = computed(() =>
     }).format(selectedToppingPrice.value)
 )
 
-const canSubmit = computed(() => quantity.value > 0 && quantity.value <= 99)
-
 /** Gợi ý combo khả dụng (món gợi ý còn bán). */
 const availableSuggestions = computed(() =>
-    (props.menuItem?.suggestions ?? []).filter((s) => s.suggested_item?.is_available !== false),
+    (props.menuItem?.suggestions ?? []).filter((s) => s.combo_price !== null && s.saving > 0 && s.suggested_item.is_available),
 )
 
 const addingComboId = ref<number | null>(null)
@@ -176,16 +194,14 @@ function toggleTopping(id: number) {
     }
 }
 
-function increaseQty() {
-    if (quantity.value < 99) quantity.value++
-}
-
-function decreaseQty() {
-    if (quantity.value > 1) quantity.value--
+function stepQuantity(change: number) {
+    const next = Math.round(Number(quantityInput.value)) + change
+    quantityInput.value = Math.max(MIN_QUANTITY, Math.min(MAX_QUANTITY, next))
+    steppedQuantity.value = quantityInput.value
 }
 
 async function loadToppings() {
-    if (toppingsLoaded.value) return
+    if (toppingsLoaded.value || loadingToppings.value) return
     loadingToppings.value = true
     try {
         toppings.value = await fetchToppings()
@@ -198,18 +214,18 @@ async function loadToppings() {
 }
 
 function resetForm() {
+    quantityInput.value = props.cartItem?.quantity ?? MIN_QUANTITY
+    quantityTouched.value = false
+    steppedQuantity.value = null
     if (props.cartItem) {
-        quantity.value = props.cartItem.quantity
         spicyLevel.value = isSpicyNoodle.value ? props.cartItem.spicy_level : 0
         note.value = props.cartItem.note ?? ''
         selectedToppingIds.value = isSpicyNoodle.value ? [...(props.cartItem.topping_ids ?? [])] : []
     } else if (props.menuItem) {
-        quantity.value = 1
         spicyLevel.value = isSpicyNoodle.value ? (props.menuItem.default_spicy ?? 0) : 0
         note.value = ''
         selectedToppingIds.value = []
     } else {
-        quantity.value = 1
         spicyLevel.value = 0
         note.value = ''
         selectedToppingIds.value = []
@@ -218,7 +234,8 @@ function resetForm() {
 }
 
 function handleSubmit() {
-    if (!canSubmit.value) return
+    const requestedQuantity = quantity.value
+    if (requestedQuantity === null || unavailableMessage.value || props.loading) return
     if (selectedCombo.value) {
         handleAddCombo(selectedCombo.value)
         return
@@ -226,7 +243,7 @@ function handleSubmit() {
     const menuId = props.menuItem?.id ?? 0
     emit('submit', {
         menu_item_id: menuId,
-        quantity: quantity.value,
+        quantity: requestedQuantity,
         spicy_level: isSpicyNoodle.value ? spicyLevel.value : 0,
         note: note.value.trim(),
         topping_ids: isSpicyNoodle.value ? [...selectedToppingIds.value] : [],
@@ -240,12 +257,13 @@ function close() {
 /** Thêm nhanh món chính (theo tùy chỉnh hiện tại) + món gợi ý đi kèm. */
 function handleAddCombo(suggestion: MenuSuggestion) {
     const menuId = props.menuItem?.id ?? 0
-    if (!menuId) return
+    const requestedQuantity = quantity.value
+    if (!menuId || requestedQuantity === null || unavailableMessage.value || props.loading) return
     addingComboId.value = suggestion.id
     emit('add-combo', {
         main: {
             menu_item_id: menuId,
-            quantity: quantity.value,
+            quantity: requestedQuantity,
             spicy_level: isSpicyNoodle.value ? spicyLevel.value : 0,
             note: note.value.trim(),
             topping_ids: isSpicyNoodle.value ? [...selectedToppingIds.value] : [],
@@ -257,15 +275,18 @@ function handleAddCombo(suggestion: MenuSuggestion) {
 watch(() => props.visible, (val) => {
     if (val) {
         resetForm()
-        if (isSpicyNoodle.value) void loadToppings()
+        if (!unavailableMessage.value && isSpicyNoodle.value) void loadToppings()
     } else {
         addingComboId.value = null
     }
 })
+watch(unavailableMessage, (message) => {
+    if (!message && props.visible && isSpicyNoodle.value) void loadToppings()
+})
 watch(() => props.loading, (loading, wasLoading) => {
     if (wasLoading && !loading) addingComboId.value = null
 })
-useRealtimeRefresh(async () => { toppings.value = await fetchToppings() }, () => props.visible && isSpicyNoodle.value && !props.loading && !loadingToppings.value)
+useRealtimeRefresh(async () => { toppings.value = await fetchToppings() }, () => props.visible && !unavailableMessage.value && isSpicyNoodle.value && !props.loading && !loadingToppings.value)
 </script>
 
 <template>
@@ -314,7 +335,7 @@ useRealtimeRefresh(async () => { toppings.value = await fetchToppings() }, () =>
                                 
                                 <!-- Spicy Badge (only when selected > 0) -->
                                 <div
-                                    v-if="isSpicyNoodle && spicyLevel > 0"
+                                    v-if="!unavailableMessage && isSpicyNoodle && spicyLevel > 0"
                                     class="spicy-badge"
                                     :style="{ backgroundColor: selectedSpicyInfo.color }"
                                 >
@@ -323,7 +344,7 @@ useRealtimeRefresh(async () => { toppings.value = await fetchToppings() }, () =>
                             </div>
                             
                             <!-- Selected Toppings Summary (Mobile) -->
-                            <div v-if="selectedToppings.length > 0" class="toppings-summary-mobile">
+                            <div v-if="!unavailableMessage && selectedToppings.length > 0" class="toppings-summary-mobile">
                                 <div class="summary-label">Topping đã chọn</div>
                                 <div class="summary-items">
                                     <span v-for="t in selectedToppings" :key="t.id" class="summary-chip">
@@ -334,7 +355,7 @@ useRealtimeRefresh(async () => { toppings.value = await fetchToppings() }, () =>
                         </div>
 
                         <!-- ===== RIGHT: Customization ===== -->
-                        <div class="customize-section">
+                        <div class="customize-section" :class="{ 'customize-section--unavailable': unavailableMessage }">
                             <!-- Close Button (Mobile) -->
                             <button 
                                 type="button" 
@@ -350,7 +371,7 @@ useRealtimeRefresh(async () => { toppings.value = await fetchToppings() }, () =>
 
                             <!-- Header -->
                             <div class="section-header">
-                                    <span class="header-badge">{{ isEditMode ? 'Cập nhật' : selectedCombo ? 'COMBO MÓN VÀ NƯỚC' : 'Thêm món' }}</span>
+                                <span v-if="!unavailableMessage" class="header-badge">{{ isEditMode ? 'Cập nhật' : selectedCombo ? 'COMBO MÓN VÀ NƯỚC' : 'Thêm món' }}</span>
                                 <h2 class="header-title">{{ selectedCombo?.title ?? menuItem?.name }}</h2>
                                 <p v-if="selectedCombo" class="header-desc">{{ menuItem?.name }} + {{ selectedCombo.suggested_item.name }}</p>
                                 <div v-if="selectedCombo" class="combo-includes">
@@ -367,7 +388,7 @@ useRealtimeRefresh(async () => { toppings.value = await fetchToppings() }, () =>
                             </div>
 
                             <!-- Scrollable Content -->
-                            <div class="section-content">
+                            <div v-if="!unavailableMessage" class="section-content">
                                 <!-- ===== SPICY LEVEL SELECTOR ===== -->
                                 <section v-if="isSpicyNoodle" class="customize-group">
                                     <div class="group-label-row">
@@ -529,7 +550,7 @@ useRealtimeRefresh(async () => { toppings.value = await fetchToppings() }, () =>
                                             <button
                                                 type="button"
                                                 class="suggestion-btn"
-                                                :disabled="loading || addingComboId !== null"
+                                                :disabled="loading || addingComboId !== null || quantity === null"
                                                 @click="handleAddCombo(suggestion)"
                                             >
                                                 <span v-if="addingComboId === suggestion.id">Đang thêm…</span>
@@ -567,26 +588,47 @@ useRealtimeRefresh(async () => { toppings.value = await fetchToppings() }, () =>
                             </div>
 
                             <!-- ===== STICKY BOTTOM: Quantity + CTA ===== -->
-                            <div class="sticky-footer">
+                            <div v-if="unavailableMessage" class="sticky-footer" role="status">
+                                <strong class="qty-error">{{ unavailableMessage }}</strong>
+                            </div>
+                            <div v-else class="sticky-footer">
+                                <p v-if="error" class="qty-error" role="alert">{{ error }}</p>
+                                <p v-if="showQuantityError" :id="quantityErrorId" class="qty-error" role="alert">
+                                    Nhập số nguyên từ {{ MIN_QUANTITY }} đến {{ MAX_QUANTITY }}.
+                                </p>
                                 <!-- Quantity -->
                                 <div class="qty-control">
                                     <button
                                         type="button"
                                         class="qty-btn"
-                                        :disabled="quantity <= 1"
-                                        @click="decreaseQty"
+                                        :disabled="quantity === MIN_QUANTITY"
+                                        @click="stepQuantity(-1)"
                                         aria-label="Giảm số lượng"
                                     >
                                         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round">
                                             <line x1="5" y1="12" x2="19" y2="12"></line>
                                         </svg>
                                     </button>
-                                    <span class="qty-value" aria-live="polite">{{ quantity }}</span>
+                                    <input
+                                        v-model.number="quantityInput"
+                                        class="qty-value"
+                                        type="number"
+                                        inputmode="numeric"
+                                        :min="MIN_QUANTITY"
+                                        :max="MAX_QUANTITY"
+                                        step="1"
+                                        required
+                                        aria-label="Số lượng"
+                                        :aria-invalid="showQuantityError || undefined"
+                                        :aria-describedby="showQuantityError ? quantityErrorId : undefined"
+                                        @input="steppedQuantity = null"
+                                        @blur="quantityTouched = true"
+                                    />
                                     <button
                                         type="button"
                                         class="qty-btn"
-                                        :disabled="quantity >= 99"
-                                        @click="increaseQty"
+                                        :disabled="quantity === MAX_QUANTITY"
+                                        @click="stepQuantity(1)"
                                         aria-label="Tăng số lượng"
                                     >
                                         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round">
@@ -594,13 +636,14 @@ useRealtimeRefresh(async () => { toppings.value = await fetchToppings() }, () =>
                                             <line x1="5" y1="12" x2="19" y2="12"></line>
                                         </svg>
                                     </button>
+                                    <span class="sr-only" aria-live="polite">{{ steppedQuantity === null ? '' : `Số lượng: ${steppedQuantity}` }}</span>
                                 </div>
                                 
                                 <!-- Add to Cart -->
                                 <button
                                     type="button"
                                     class="add-btn"
-                                    :disabled="!canSubmit || loading"
+                                    :disabled="quantity === null || loading"
                                     @click="handleSubmit"
                                 >
                                     <svg v-if="loading" class="btn-spinner" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -610,7 +653,7 @@ useRealtimeRefresh(async () => { toppings.value = await fetchToppings() }, () =>
                                     <span v-if="loading">Đang xử lý...</span>
                                     <template v-else>
                                         <span class="btn-text">{{ isEditMode ? 'Lưu thay đổi' : selectedCombo ? 'Thêm combo vào giỏ' : 'Thêm vào giỏ' }}</span>
-                                        <span class="btn-price">{{ totalPriceFormatted }}</span>
+                                        <span v-if="quantity !== null" class="btn-price">{{ totalPriceFormatted }}</span>
                                     </template>
                                 </button>
                             </div>
@@ -742,6 +785,10 @@ useRealtimeRefresh(async () => { toppings.value = await fetchToppings() }, () =>
     flex-direction: column;
     max-height: 92vh;
     overflow: hidden;
+}
+
+.customize-section--unavailable {
+    overflow-y: auto;
 }
 
 /* Close Button */
@@ -1192,6 +1239,7 @@ useRealtimeRefresh(async () => { toppings.value = await fetchToppings() }, () =>
 /* ===== STICKY FOOTER ===== */
 .sticky-footer {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 16px;
     padding: 16px 24px;
@@ -1235,17 +1283,47 @@ useRealtimeRefresh(async () => { toppings.value = await fetchToppings() }, () =>
     cursor: not-allowed;
 }
 
-.qty-btn:focus-visible {
+.qty-btn:focus-visible,
+.qty-value:focus-visible {
     outline: 2px solid var(--color-chili-red);
     outline-offset: 2px;
 }
 
 .qty-value {
+    appearance: textfield;
     width: 48px;
+    height: 36px;
+    padding: 0;
+    border: 1px solid var(--color-gray-400);
+    border-radius: var(--radius-md);
+    background: transparent;
     text-align: center;
+    font-family: inherit;
     font-size: 18px;
     font-weight: 800;
     color: var(--color-charcoal-black);
+}
+
+.qty-value::-webkit-inner-spin-button,
+.qty-value::-webkit-outer-spin-button {
+    appearance: none;
+    margin: 0;
+}
+
+.qty-error {
+    flex: 0 0 100%;
+    margin: 0;
+    color: var(--color-chili-red);
+    font-size: 0.875rem;
+}
+
+.sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
 }
 
 /* Add to Cart Button */

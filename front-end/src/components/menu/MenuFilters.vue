@@ -120,7 +120,7 @@ function getCategoryIcon(slug: string): string {
 
         <Transition name="slide-down">
             <div v-if="showExtraFilters" class="extra-filters-panel">
-                <div class="filter-section">
+                <div v-if="filters.category === 'mi-cay-han-quoc'" class="filter-section">
                     <h4 class="filter-section-title">Kích thước</h4>
                     <div class="size-chips" role="radiogroup">
                         <button type="button" class="size-chip" :class="{ active: !filters.size }" @click="selectSize(null)">Tất cả</button>
@@ -185,7 +185,7 @@ function getCategoryIcon(slug: string): string {
         </nav>
 
         <div class="sidebar-extra">
-            <div class="filter-group">
+            <div v-if="filters.category === 'mi-cay-han-quoc'" class="filter-group">
                 <h4 class="filter-group-title">Kích thước</h4>
                 <div class="size-chips" role="radiogroup">
                     <button type="button" class="size-chip" :class="{ active: !filters.size }" @click="selectSize(null)">Tất cả</button>

@@ -26,7 +26,7 @@ function buildParams(filters: MenuFilters): Record<string, string | number> {
     if (filters.search.trim()) {
         params.search = filters.search.trim()
     }
-    if (filters.size) {
+    if (filters.category === 'mi-cay-han-quoc' && filters.size) {
         params.size = filters.size
     }
     if (filters.min_price !== null && filters.min_price !== undefined && filters.min_price > 0) {
@@ -73,7 +73,8 @@ export function parseFiltersFromQuery(query: Record<string, unknown>): MenuFilte
 
     const allowedSizes: MenuSize[] = ['SMALL', 'LARGE']
     const sizeRaw = get('size')
-    const size: MenuSize | null = sizeRaw && allowedSizes.includes(sizeRaw as MenuSize)
+    const category = get('category') ?? null
+    const size: MenuSize | null = category === 'mi-cay-han-quoc' && sizeRaw && allowedSizes.includes(sizeRaw as MenuSize)
         ? (sizeRaw as MenuSize)
         : null
 
@@ -84,7 +85,7 @@ export function parseFiltersFromQuery(query: Record<string, unknown>): MenuFilte
         : 'default'
 
     return {
-        category: get('category') ?? null,
+        category,
         search: get('search') ?? '',
         size,
         min_price: minRaw !== undefined && minRaw !== '' ? Number(minRaw) : null,
@@ -99,7 +100,7 @@ export function serializeFiltersToQuery(filters: MenuFilters): Record<string, st
 
     if (filters.category) q.category = filters.category
     if (filters.search.trim()) q.search = filters.search.trim()
-    if (filters.size) q.size = filters.size
+    if (filters.category === 'mi-cay-han-quoc' && filters.size) q.size = filters.size
     if (filters.min_price !== null && filters.min_price !== undefined && filters.min_price > 0) {
         q.min_price = String(filters.min_price)
     }

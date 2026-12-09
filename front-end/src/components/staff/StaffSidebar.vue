@@ -121,7 +121,7 @@ const managerGroups = [
         { path: '/staff/manager/menu', label: 'Món ăn' },
         { path: '/staff/manager/recipes', label: 'Công thức món ăn' },
         { path: '/staff/manager/categories', label: 'Danh mục món ăn' },
-        { path: '/staff/manager/combos', label: 'Combo nước uống' },
+        { path: '/staff/manager/combos', label: 'Quản lí combo món ăn' },
     ] },
     { id: 'inventory', label: 'Kho & nguyên liệu', items: [
         { path: '/staff/manager/inventory', label: 'Kho hàng' },

@@ -2,6 +2,8 @@
 import { defineAsyncComponent, onMounted } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useHomeStore } from '@/stores/home'
+import { useCartStore } from '@/stores/cart'
+import { useRealtimeRefresh } from '@/composables/useRealtimeRefresh'
 
 import NavbarHome from '@/components/home/NavbarHome.vue'
 import HeroSection from '@/components/home/HeroSection.vue'
@@ -17,15 +19,18 @@ const ComboPromotionSection = defineAsyncComponent(() => import('@/components/ho
 const MenuDiscoverySection = defineAsyncComponent(() => import('@/components/home/MenuDiscoverySection.vue'))
 const RestaurantStorySection = defineAsyncComponent(() => import('@/components/home/RestaurantStorySection.vue'))
 const ReservationCtaSection = defineAsyncComponent(() => import('@/components/home/ReservationCtaSection.vue'))
+const FoodDetailModal = defineAsyncComponent(() => import('@/components/menu/FoodDetailModal.vue'))
 
 import '@/components/home/home.css'
 
 const store = useHomeStore()
+const cart = useCartStore()
 const { loading, error, isReady } = storeToRefs(store)
 
 onMounted(() => {
-    store.load()
+    store.load(true)
 })
+useRealtimeRefresh(() => Promise.all([store.load(true, true), cart.refreshModalItem()]), () => !store.loading, 15000)
 </script>
 
 <template>
@@ -49,6 +54,15 @@ onMounted(() => {
         <UiLazySection><ReservationCtaSection /></UiLazySection>
     </main>
     <FooterHome />
+    <FoodDetailModal
+        v-if="cart.modalVisible"
+        v-model:visible="cart.modalVisible"
+        :menu-item="cart.modalMenuItem"
+        :loading="cart.loadingItem"
+        :error="cart.error"
+        @submit="cart.addItem"
+        @add-combo="payload => cart.addCombo(payload.main, payload.suggestion_id)"
+    />
 </template>
 
 <style scoped>

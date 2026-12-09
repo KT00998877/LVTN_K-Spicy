@@ -5,6 +5,7 @@ import { useRouter } from 'vue-router'
 import { useFavoritesStore } from '@/stores/favorites'
 import { useCartStore } from '@/stores/cart'
 import { useToast } from '@/composables/useStaffUtils'
+import { useRealtimeRefresh } from '@/composables/useRealtimeRefresh'
 import type { MenuItemCard } from '@/types/home'
 import NavbarHome from '@/components/home/NavbarHome.vue'
 import FooterHome from '@/components/home/FooterHome.vue'
@@ -19,11 +20,13 @@ const { items, loading, error, pendingIds } = storeToRefs(favoritesStore)
 const { modalVisible, modalMenuItem, modalItem, loadingItem } = storeToRefs(cartStore)
 
 onMounted(() => favoritesStore.load(true))
+useRealtimeRefresh(() => Promise.all([favoritesStore.load(true), cartStore.refreshModalItem()]), () => !loading.value, 15000)
 
 function handleAddToCart(item: MenuItemCard) {
     if (item.is_available === false) return
     cartStore.openAddModal({
         id: item.id,
+        slug: item.slug,
         name: item.name,
         price: item.price,
         price_formatted: item.price_formatted,
@@ -109,6 +112,7 @@ async function handleModalSubmit(payload: {
             :menu-item="modalMenuItem"
             :cart-item="modalItem"
             :loading="loadingItem"
+            :error="cartStore.error"
             @submit="handleModalSubmit"
             @add-combo="handleModalAddCombo"
         />

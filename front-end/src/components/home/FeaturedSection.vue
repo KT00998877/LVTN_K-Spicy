@@ -17,6 +17,7 @@
  *         UiButton variant="brand"/outline, UiBadge, UiReveal.
  */
 import { computed, ref, onMounted, onBeforeUnmount } from 'vue'
+import { useRouter } from 'vue-router'
 import { useHomeStore } from '@/stores/home'
 import { useCartStore } from '@/stores/cart'
 import { imageUrl } from '@/utils/image'
@@ -29,6 +30,7 @@ import UiReveal from '@/components/ui/UiReveal.vue'
 
 const store = useHomeStore()
 const cartStore = useCartStore()
+const router = useRouter()
 
 // =========================================================
 // PRODUCT SELECTION (Phase 4 §26 + Correction: sold-out strategy)
@@ -83,6 +85,7 @@ function handleOrder() {
     if (!isAvailable(p)) return
     cartStore.openAddModal({
         id: p.id,
+        slug: p.slug,
         name: p.name,
         price: p.price,
         price_formatted: p.price_formatted,
@@ -92,8 +95,7 @@ function handleOrder() {
     })
 }
 function handleDetail() {
-    // Same modal flow — FoodDetailModal covers full detail + options.
-    handleOrder()
+    if (activeProduct.value) void router.push({ name: 'menu-item-detail', params: { slug: activeProduct.value.slug } })
 }
 
 // =========================================================
@@ -264,20 +266,20 @@ onBeforeUnmount(() => {
                             </h3>
 
                             <div
-                                v-if="activeProduct"
+                                v-if="activeProduct?.category_slug === 'mi-cay-han-quoc'"
                                 class="stage-spicy"
-                                :aria-label="`Cấp cay ${activeProduct.spicy_level}/5`"
+                                :aria-label="`Cấp cay ${activeProduct.spicy_level}/7`"
                             >
                                 <span class="stage-spicy-dots" aria-hidden="true">
                                     <span
-                                        v-for="n in 5"
+                                        v-for="n in 7"
                                         :key="n"
                                         class="stage-spicy-dot"
                                         :class="{ 'is-on': n <= (activeProduct?.spicy_level ?? 0) }"
                                     ></span>
                                 </span>
                                 <span class="stage-spicy-label">
-                                    Cấp cay {{ activeProduct.spicy_level }}/5
+                                    Cấp cay {{ activeProduct.spicy_level }}/7
                                 </span>
                             </div>
 
@@ -290,6 +292,7 @@ onBeforeUnmount(() => {
                                 <span class="stage-price">
                                     {{ activeProduct?.price_formatted ?? '' }}
                                 </span>
+                                <s v-if="activeProduct?.flash_sale">{{ activeProduct.flash_sale.original_price.toLocaleString('vi-VN') }} đ</s>
                                 <span
                                     v-if="activeProduct?.preparation_minutes"
                                     class="stage-prep"

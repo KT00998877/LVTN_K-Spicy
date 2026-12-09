@@ -12,7 +12,7 @@ use Illuminate\Support\Facades\DB;
  * Hỗ trợ filter đa chiều:
  *  - category (slug)
  *  - search (tên món)
- *  - spicy_level (0..5)
+ *  - spicy_level (0..7)
  *  - size (SMALL | LARGE)
  *  - min_price, max_price
  *  - sort (price_asc | price_desc | name_asc | name_desc | newest)
@@ -26,7 +26,9 @@ class MenuService
      */
     public function listFavorites(User $user): array
     {
-        $availability = app(MenuAvailabilityService::class);
+        $availability = app(CartStockService::class);
+        $sales = app(FlashSaleService::class);
+        $now = now();
 
         return DB::table('user_favorite_menu_items as f')
             ->join('menu_items as m', 'm.id', '=', 'f.menu_item_id')
@@ -39,11 +41,12 @@ class MenuService
                 'm.id', 'm.name', 'm.slug', 'm.description', 'm.image_url',
                 'm.price', 'm.flash_sale_discount', 'm.flash_sale_starts_at', 'm.flash_sale_ends_at', 'm.spicy_level', 'm.size', 'm.preparation_minutes',
                 'm.is_available', 'm.sold_out_reason', 'm.sold_out_at',
-                'm.auto_availability_enabled',
                 'c.name as category_name', 'c.slug as category_slug',
             ])
-            ->map(function ($row) use ($availability) {
+            ->map(function ($row) use ($availability, $sales, $now) {
                 $status = $availability->status($row);
+                $sale = $status['is_available'] ? $sales->activeFor($row, $now) : null;
+                $price = $sale['price'] ?? (int) round((float) $row->price);
 
                 return [
                     'id' => (int) $row->id,
@@ -51,9 +54,9 @@ class MenuService
                     'slug' => $row->slug,
                     'description' => $row->description,
                     'image_url' => $row->image_url ?: $this->placeholderImage($row->category_slug),
-                    'price' => app(FlashSaleService::class)->priceFor($row),
-                    'price_formatted' => number_format(app(FlashSaleService::class)->priceFor($row), 0, ',', '.') . ' đ',
-                    'flash_sale' => app(FlashSaleService::class)->activeFor($row),
+                    'price' => $price,
+                    'price_formatted' => number_format($price, 0, ',', '.') . ' đ',
+                    'flash_sale' => $sale,
                     'spicy_level' => (int) $row->spicy_level,
                     'size' => $row->size,
                     'preparation_minutes' => (int) $row->preparation_minutes,
@@ -78,7 +81,7 @@ class MenuService
     {
         $category = $request->query('category');                  // slug hoặc null
         $search   = trim((string) $request->query('search', ''));
-        $spicy    = $request->query('spicy_level');                // 0..5
+        $spicy    = $request->query('spicy_level');
         $size     = strtoupper((string) $request->query('size', ''));
         $minPrice = $request->query('min_price');
         $maxPrice = $request->query('max_price');
@@ -111,32 +114,42 @@ class MenuService
 
         // Lọc theo cấp độ cay (nullable => bỏ qua)
         if ($spicy !== null && $spicy !== '') {
-            $q->where('m.spicy_level', (int) $spicy);
+            $data = $request->validate(['spicy_level' => ['integer', 'between:0,7']]);
+            $q->where('m.spicy_level', (int) $data['spicy_level']);
         }
 
         // Lọc theo size
-        if (in_array($size, ['SMALL', 'LARGE'], true)) {
+        if ($category === 'mi-cay-han-quoc' && in_array($size, ['SMALL', 'LARGE'], true)) {
             $q->where('m.size', $size);
         }
 
+        $now = now();
+        $sales = app(FlashSaleService::class);
+        $availability = app(CartStockService::class);
+        $saleIds = $sales->constrainActiveItems(clone $q, $now)
+            ->get(['m.id', 'm.slug', 'm.is_available'])
+            ->filter(fn ($item) => $availability->status($item)['is_available'])
+            ->pluck('id')->map(fn ($id) => (int) $id)->all();
+        $onSale = $saleIds ? 'm.id IN ('.implode(',', $saleIds).')' : '1 = 0';
+        $effectivePrice = "CASE WHEN {$onSale} THEN ROUND(m.price) - m.flash_sale_discount ELSE ROUND(m.price) END";
+
         // Lọc theo khoảng giá
         if ($minPrice !== null && $minPrice !== '') {
-            $q->where('m.price', '>=', (float) $minPrice);
+            $q->whereRaw("{$effectivePrice} >= CAST(? AS DECIMAL(14, 2))", [(float) $minPrice]);
         }
         if ($maxPrice !== null && $maxPrice !== '') {
-            $q->where('m.price', '<=', (float) $maxPrice);
+            $q->whereRaw("{$effectivePrice} <= CAST(? AS DECIMAL(14, 2))", [(float) $maxPrice]);
         }
 
         // Ưu tiên món Flash Sale đang bán trước khi phân trang; giữ lựa chọn sắp xếp của khách.
-        if (!in_array($sort, ['price_asc', 'price_desc', 'name_asc', 'name_desc', 'newest'], true)) {
-            $now = now()->toDateTimeString();
-            $q->orderByRaw('CASE WHEN m.flash_sale_discount > 0 AND m.flash_sale_discount < m.price AND m.flash_sale_starts_at <= ? AND m.flash_sale_ends_at > ? AND m.is_available = 1 THEN 0 ELSE 1 END', [$now, $now]);
+        if ($saleIds && !in_array($sort, ['price_asc', 'price_desc', 'name_asc', 'name_desc', 'newest'], true)) {
+            $q->orderByRaw("CASE WHEN {$onSale} THEN 0 ELSE 1 END");
         }
 
         // Sắp xếp — whitelist để chống SQL injection qua sort key
         match ($sort) {
-            'price_asc'  => $q->orderBy('m.price', 'asc'),
-            'price_desc' => $q->orderBy('m.price', 'desc'),
+            'price_asc'  => $q->orderByRaw("{$effectivePrice} ASC"),
+            'price_desc' => $q->orderByRaw("{$effectivePrice} DESC"),
             'name_asc'   => $q->orderBy('m.name', 'asc'),
             'name_desc'  => $q->orderBy('m.name', 'desc'),
             'newest'     => $q->orderByDesc('m.id'),
@@ -149,7 +162,6 @@ class MenuService
         $total = (clone $q)->count('m.id');
         $q->forPage($page, $perPage);
 
-        $availability = app(MenuAvailabilityService::class);
         $rows = $q
             ->get([
                 'm.id',
@@ -165,7 +177,6 @@ class MenuService
                 'm.is_available',
                 'm.sold_out_reason',
                 'm.sold_out_at',
-                'm.auto_availability_enabled',
                 'c.name as category_name',
                 'c.slug as category_slug',
             ]);
@@ -180,9 +191,11 @@ class MenuService
             ->get()
             ->keyBy('menu_item_id');
 
-        $rows = $rows->map(function ($row) use ($availability, $ratings) {
+        $rows = $rows->map(function ($row) use ($availability, $ratings, $sales, $now) {
                 $status = $availability->status($row);
                 $rating = $ratings->get($row->id);
+                $sale = $status['is_available'] ? $sales->activeFor($row, $now) : null;
+                $price = $sale['price'] ?? (int) round((float) $row->price);
                 return [
                 'rating_summary'      => [
                     'count' => (int) ($rating->review_count ?? 0),
@@ -193,9 +206,9 @@ class MenuService
                 'slug'                => $row->slug,
                 'description'         => $row->description,
                 'image_url'           => $row->image_url ?: $this->placeholderImage($row->category_slug),
-                'price'               => app(FlashSaleService::class)->priceFor($row),
-                'price_formatted'     => number_format(app(FlashSaleService::class)->priceFor($row), 0, ',', '.') . ' đ',
-                'flash_sale'          => app(FlashSaleService::class)->activeFor($row),
+                'price'               => $price,
+                'price_formatted'     => number_format($price, 0, ',', '.') . ' đ',
+                'flash_sale'          => $sale,
                 'spicy_level'         => (int) $row->spicy_level,
                 'size'                => $row->size,
                 'preparation_minutes' => (int) $row->preparation_minutes,
@@ -249,15 +262,18 @@ class MenuService
             ->join('categories as c', 'c.id', '=', 'm.category_id')
             ->where('m.slug', $slug)
             ->where('m.is_active', true)
+            ->where('c.is_active', true)
             ->first([
                 'm.id', 'm.name', 'm.slug', 'm.description', 'm.image_url',
                 'm.price', 'm.flash_sale_discount', 'm.flash_sale_starts_at', 'm.flash_sale_ends_at', 'm.spicy_level', 'm.size', 'm.preparation_minutes',
                 'm.is_available', 'm.sold_out_reason', 'm.sold_out_at',
-                'm.auto_availability_enabled',
                 'c.name as category_name', 'c.slug as category_slug',
             ]);
 
         if (!$row) return null;
+        $status = app(CartStockService::class)->status($row);
+        $sale = $status['is_available'] ? app(FlashSaleService::class)->activeFor($row) : null;
+        $price = $sale['price'] ?? (int) round((float) $row->price);
 
         return [
             'id'                  => (int) $row->id,
@@ -265,13 +281,14 @@ class MenuService
             'slug'                => $row->slug,
             'description'         => $row->description,
             'image_url'           => $row->image_url ?: $this->placeholderImage($row->category_slug),
-            'price'               => app(FlashSaleService::class)->priceFor($row),
-            'price_formatted'     => number_format(app(FlashSaleService::class)->priceFor($row), 0, ',', '.') . ' đ',
-            'flash_sale'          => app(FlashSaleService::class)->activeFor($row),
+            'price'               => $price,
+            'price_formatted'     => number_format($price, 0, ',', '.') . ' đ',
+            'flash_sale'          => $sale,
             'spicy_level'         => (int) $row->spicy_level,
             'size'                => $row->size,
             'preparation_minutes' => (int) $row->preparation_minutes,
-            'is_available'        => app(MenuAvailabilityService::class)->status($row)['is_available'],
+            'is_available'        => $status['is_available'],
+            'availability_reason' => $status['reason'],
             'sold_out_reason'     => $row->sold_out_reason,
             'sold_out_at'         => $row->sold_out_at,
             'category_name'       => $row->category_name,

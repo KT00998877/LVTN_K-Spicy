@@ -23,7 +23,7 @@ function handleReset() {
 </script>
 
 <template>
-    <div class="menu-grid-wrapper">
+    <div class="menu-grid-wrapper" :aria-busy="loading">
         <!-- Loading Skeleton -->
         <div v-if="loading && items.length === 0" class="menu-grid" aria-busy="true" aria-label="Đang tải danh sách món">
             <div v-for="i in 9" :key="i" class="skeleton-card">
@@ -62,7 +62,7 @@ function handleReset() {
         </div>
 
         <!-- Grid -->
-        <div v-else class="menu-grid">
+        <div v-else class="menu-grid" :inert="loading">
             <MenuCard
                 v-for="item in items"
                 :key="item.id"

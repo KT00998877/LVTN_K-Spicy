@@ -7,6 +7,7 @@ import { useCartStore } from '@/stores/cart'
 import { useFavoritesStore } from '@/stores/favorites'
 import { useHomeStore } from '@/stores/home'
 import { useToast } from '@/composables/useStaffUtils'
+import { useRealtimeRefresh } from '@/composables/useRealtimeRefresh'
 import { imageUrl } from '@/utils/image'
 import type { MenuItemCard } from '@/types/home'
 import NavbarHome from '@/components/home/NavbarHome.vue'
@@ -37,9 +38,10 @@ const isLoading = computed(() => homeStore.loading && featuredItems.value.length
 const hasError = computed(() => !isLoading.value && !!homeStore.error && featuredItems.value.length === 0)
 
 onMounted(async () => {
-    await homeStore.load()
+    await homeStore.load(true)
     if (authStore.isAuthenticated) await favoritesStore.load()
 })
+useRealtimeRefresh(() => Promise.all([homeStore.load(true, true), cartStore.refreshModalItem()]), () => !homeStore.loading, 15000)
 
 watch(() => authStore.isAuthenticated, async authenticated => {
     if (authenticated) await favoritesStore.load(true)
@@ -91,6 +93,7 @@ async function openItem(item: MenuItemCard) {
 
     cartStore.openAddModal({
         id: item.id,
+        slug: item.slug,
         name: item.name,
         price: item.price,
         price_formatted: item.price_formatted,
@@ -201,6 +204,7 @@ async function handleModalAddCombo(payload: {
                                     <span v-if="leadItem.preparation_minutes">{{ leadItem.preparation_minutes }} phút</span>
                                 </div>
                                 <strong>{{ leadItem.price_formatted }}</strong>
+                                <s v-if="leadItem.flash_sale">{{ leadItem.flash_sale.original_price.toLocaleString('vi-VN') }} đ</s>
                                 <UiButton
                                     variant="primary"
                                     size="lg"
@@ -262,6 +266,7 @@ async function handleModalAddCombo(payload: {
 
                             <div class="feature-menu-row-actions">
                                 <strong>{{ item.price_formatted }}</strong>
+                                <s v-if="item.flash_sale">{{ item.flash_sale.original_price.toLocaleString('vi-VN') }} đ</s>
                                 <div>
                                     <button
                                         type="button"
@@ -308,6 +313,7 @@ async function handleModalAddCombo(payload: {
             :menu-item="modalMenuItem"
             :cart-item="modalItem"
             :loading="loadingItem"
+            :error="cartStore.error"
             @submit="handleModalSubmit"
             @add-combo="handleModalAddCombo"
         />

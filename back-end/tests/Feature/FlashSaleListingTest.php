@@ -33,6 +33,8 @@ class FlashSaleListingTest extends TestCase
             $table->boolean('is_available');
             $table->boolean('auto_availability_enabled');
         });
+        (require database_path('migrations/2026_08_28_010300_create_inventory_tables.php'))->up();
+        (require database_path('migrations/2026_09_20_010000_add_recipe_fields.php'))->up();
 
         DB::table('categories')->insert(['id' => 1, 'is_active' => true]);
         foreach (['Món một', 'Món hai'] as $index => $name) {

@@ -29,6 +29,7 @@ async function openItem(item: MenuItemCard, event: MouseEvent) {
     const button = event.currentTarget as HTMLButtonElement
     cart.openAddModal({
         id: item.id,
+        slug: item.slug,
         name: item.name,
         price: item.price,
         price_formatted: item.price_formatted,
@@ -82,7 +83,6 @@ onBeforeUnmount(() => {
                     :key="item.id"
                     class="best-item"
                     :class="{ 'best-item--sold-out': item.is_available === false }"
-                    :title="item.sold_out_reason ?? (item.is_available === false ? 'Bếp trưởng vừa báo hết' : undefined)"
                 >
                     <div class="best-rank">#{{ idx + 1 }}</div>
                     <div class="best-img-wrap">
@@ -106,12 +106,6 @@ onBeforeUnmount(() => {
                                 Đã bán: <strong>{{ item.sold_count }}</strong>
                             </span>
                         </div>
-                        <p
-                            v-if="item.is_available === false && item.sold_out_reason"
-                            class="best-sold-reason"
-                        >
-                            {{ item.sold_out_reason }}
-                        </p>
                     </div>
                     <button
                         type="button"
@@ -259,20 +253,6 @@ onBeforeUnmount(() => {
     font-weight: 700;
     letter-spacing: 0.2px;
     box-shadow: 0 2px 6px rgba(0, 0, 0, 0.18);
-}
-
-/* Microcopy lý do hết (1 dòng, gọn) */
-.best-sold-reason {
-    margin: 6px 0 0;
-    padding: 6px 10px;
-    font-size: 12px;
-    color: var(--hp-dark);
-    background: var(--color-background-alt);
-    border-left: 3px solid var(--hp-primary);
-    border-radius: 4px;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
 }
 
 /* Item hết: khử hiệu ứng hover translateX */
