@@ -155,7 +155,6 @@ const managerGroups = [
     ] },
     { id: 'reports', label: 'Báo cáo thống kê', items: [
         { path: '/staff/manager/statistics', label: 'Phân tích kinh doanh' },
-        { path: '/staff/manager/report', label: 'Báo cáo & xuất dữ liệu' },
     ] },
 ]
 const openGroups = reactive<Record<string, boolean>>(
@@ -207,7 +206,6 @@ const menuByRole: Record<StaffRole, MenuItem[]> = {
         { path: '/staff/manager/daily-stock', label: 'Sổ kho hằng ngày',roles: ['MANAGER'] },
         { path: '/staff/manager/promotions', label: 'Khuyến mãi', roles: ['MANAGER'] },
         { path: '/staff/manager/accounts',   label: 'Tài khoản & nhân viên', roles: ['MANAGER'] },
-        { path: '/staff/manager/report',     label: 'Báo cáo',           roles: ['MANAGER'] },
     ],
 }
 

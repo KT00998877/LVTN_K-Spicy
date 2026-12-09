@@ -41,7 +41,6 @@ const ManagerMenuView      = () => import('../views/staff/manager/ManagerCatalog
 const ManagerFlashSaleView = () => import('../views/staff/manager/ManagerMenuView.vue')
 const ManagerInventoryView = () => import('../views/staff/manager/ManagerStockView.vue')
 const ManagerWarehouseSection = () => import('../views/staff/manager/ManagerWarehouseSection.vue')
-const ManagerReportView    = () => import('../views/staff/manager/ManagerReportView.vue')
 // Phase 7 — Statistics dashboard (end-to-end với Phase 6 API).
 const ManagerStatisticsView = () => import('../views/staff/manager/ManagerStatisticsView.vue')
 // Phase 3 — Promotions & Vouchers management
@@ -283,12 +282,16 @@ const router = createRouter({
                 { path: 'delivery-ratings', name: 'manager-delivery-ratings', component: ManagerDeliveryRatingView, meta: { title: 'Đánh giá giao hàng', subtitle: 'Chấm điểm dịch vụ giao và phân tích theo shipper' } },
                 { path: 'food-reviews', name: 'manager-food-reviews', component: ManagerFoodReviewsView, meta: { title: 'Đánh giá món', subtitle: 'Phản hồi và quản lý đánh giá của khách' } },
                 { path: 'staff', name: 'manager-staff', redirect: (to) => ({ name: 'manager-accounts', query: { ...to.query, staff: '1' }, hash: to.hash }) },
-                { path: 'statistics', name: 'manager-statistics', component: ManagerStatisticsView, meta: { title: 'Thống kê tổng quan', subtitle: 'Dashboard end-to-end: KPI · Charts · Kho' } },
+                { path: 'statistics', name: 'manager-statistics', component: ManagerStatisticsView, meta: { title: 'Thống kê tổng quan', subtitle: 'Thống kê và phân tích dữ liệu hoạt động' } },
                 { path: 'promotions', name: 'manager-promotions', component: ManagerPromotionsView, meta: { title: 'Khuyến mãi', subtitle: 'Tạo, gửi mã và đăng chương trình ưu đãi' } },
                 { path: 'flash-sales', name: 'manager-flash-sales', component: ManagerFlashSaleView, meta: { title: 'Flash Sale', subtitle: 'Đặt lịch giảm giá theo món' } },
                 { path: 'marketing-campaigns', name: 'manager-marketing-campaigns', redirect: (to) => ({ name: 'manager-promotions', query: { ...to.query, tab: undefined }, hash: to.hash }) },
                 { path: 'marketing', name: 'manager-marketing', component: ManagerMarketingView, meta: { title: 'Quản lý bài viết', subtitle: 'Soạn, duyệt và xuất bản bài viết' } },
-                { path: 'report',    name: 'manager-report',    component: ManagerReportView,    meta: { title: 'Báo cáo doanh thu', subtitle: 'Báo cáo gọn nhẹ (Phase 2)' } },
+                { path: 'report', name: 'manager-report', redirect: to => ({
+                    name: 'manager-statistics',
+                    query: { ...to.query, ...(to.query.from && to.query.to ? { period: 'custom' } : {}) },
+                    hash: '#report-export',
+                }) },
             ],
         },
     ],

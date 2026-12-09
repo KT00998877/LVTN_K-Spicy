@@ -16,7 +16,7 @@
         <div v-else class="table-wrap">
             <table v-if="tab === 'requests'">
                 <thead><tr><th>Đơn hàng</th><th>Bàn / loại đơn</th><th>Phục vụ</th><th>Yêu cầu lúc</th><th>Tổng tiền</th><th>Thao tác</th></tr></thead>
-                <tbody><tr v-for="o in visibleRequests" :key="o.id"><td><strong>{{ o.code }}</strong></td><td>{{ o.table_code ? 'Bàn ' + o.table_code : 'Mang đi / trực tuyến' }}</td><td>{{ o.waiter_name || '—' }}</td><td>{{ formatDateTime(o.invoice_requested_at) }}</td><td>{{ formatVND(o.total_amount) }}</td><td><button :disabled="busy || !exportableOrderStatuses.includes(o.status)" @click="exportOrder(o.id)">Xuất hóa đơn</button><small v-if="!exportableOrderStatuses.includes(o.status)">Chờ hoàn tất phục vụ hoặc giao hàng</small></td></tr></tbody>
+                <tbody><tr v-for="o in visibleRequests" :key="o.id"><td><strong>{{ o.code }}</strong></td><td>{{ o.table_code ? 'Bàn ' + o.table_code : 'Đặt trực tuyến' }}</td><td>{{ o.waiter_name || '—' }}</td><td>{{ formatDateTime(o.invoice_requested_at) }}</td><td>{{ formatVND(o.total_amount) }}</td><td><button :disabled="busy || !exportableOrderStatuses.includes(o.status)" @click="exportOrder(o.id)">Xuất hóa đơn</button><small v-if="!exportableOrderStatuses.includes(o.status)">Chờ hoàn tất phục vụ hoặc giao hàng</small></td></tr></tbody>
             </table>
             <table v-else>
                 <thead><tr><th>Hóa đơn / đơn hàng</th><th>Bàn / khách</th><th>Ngày tạo</th><th>Tổng tiền</th><th>Đã thu</th><th>Trạng thái</th><th>Thao tác</th></tr></thead>

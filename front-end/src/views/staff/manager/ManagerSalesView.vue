@@ -4,7 +4,7 @@
             <div>
                 <span class="eyebrow">ĐƠN HÀNG & HÓA ĐƠN</span>
                 <h2>{{ invoiceMode ? 'Quản lý hóa đơn' : 'Quản lý đơn hàng' }}</h2>
-                <p>Tra cứu tại bàn, mang đi và trực tuyến. Thời gian hiển thị theo giờ Việt Nam.</p>
+                <p>Tra cứu hóa đơn tại bàn và đơn đặt trực tuyến. Thời gian hiển thị theo giờ Việt Nam.</p>
             </div>
             <RouterLink :to="invoiceMode ? '/staff/manager/orders' : '/staff/manager/invoices'" class="manager-button">
                 {{ invoiceMode ? 'Xem đơn hàng' : 'Xem hóa đơn' }}
@@ -25,7 +25,6 @@
                 <select v-model="filter.order_type">
                     <option value="">Tất cả hình thức</option>
                     <option value="DINE_IN">Tại bàn</option>
-                    <option value="TAKEAWAY">Mang đi</option>
                     <option value="ONLINE">Trực tuyến</option>
                 </select>
             </label>

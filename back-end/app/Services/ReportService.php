@@ -32,7 +32,7 @@ class ReportService
     public const MAX_DAYS = 366;
 
     /**
-     * Chuẩn hóa filter từ request, đảm bảo [from, to] hợp lệ và không quá MAX_DAYS ngày.
+     * Khoảng ngày hiển thị bao gồm ngày cuối, mốc to dùng cho truy vấn là đầu ngày kế tiếp.
      *
      * @return array{from:Carbon,to:Carbon,from_date:string,to_date:string}
      */
@@ -54,8 +54,8 @@ class ReportService
         }
 
         $tz = config('app.timezone');
-        $from = Carbon::parse($fromDate, 'Asia/Ho_Chi_Minh')->setTimezone($tz)->startOfDay();
-        $to = Carbon::parse($toDate, 'Asia/Ho_Chi_Minh')->setTimezone($tz)->endOfDay();
+        $from = Carbon::parse($fromDate, 'Asia/Ho_Chi_Minh')->startOfDay()->setTimezone($tz);
+        $to = Carbon::parse($toDate, 'Asia/Ho_Chi_Minh')->addDay()->startOfDay()->setTimezone($tz);
 
         return [
             'from' => $from, 'to' => $to,
@@ -82,7 +82,7 @@ class ReportService
     public function buildRevenue(Carbon $from, Carbon $to): array
     {
         $payments = DB::table('payments')->where('status', 'SUCCESS')
-            ->whereBetween('processed_at', [$from, $to])
+            ->where('processed_at', '>=', $from)->where('processed_at', '<', $to)
             ->orderBy('processed_at')->get();
 
         $total = (float) $payments->sum('amount');
@@ -96,7 +96,11 @@ class ReportService
             ->join('orders as o', 'o.id', '=', 'i.order_id')
             ->whereIn('i.id', $payments->pluck('invoice_id')->unique())
             ->pluck('o.order_type', 'i.id');
-        $types = collect(['DINE_IN', 'TAKEAWAY', 'ONLINE'])->map(function ($type) use ($payments, $invoiceOrders) {
+        $orderTypes = ['DINE_IN', 'ONLINE'];
+        if ($invoiceOrders->contains('TAKEAWAY')) {
+            $orderTypes[] = 'TAKEAWAY';
+        }
+        $types = collect($orderTypes)->map(function ($type) use ($payments, $invoiceOrders) {
             $rows = $payments->filter(fn ($p) => $invoiceOrders->get($p->invoice_id) === $type);
             return [
                 'order_type' => $type,
@@ -106,10 +110,12 @@ class ReportService
         })->values()->all();
 
         $daily = [];
-        $cursor = $from->copy();
-        while ($cursor->lte($to)) {
+        $cursor = $from->copy()->setTimezone('Asia/Ho_Chi_Minh');
+        $byDay = $payments->groupBy(fn ($p) => Carbon::parse($p->processed_at, $from->getTimezone())
+            ->setTimezone('Asia/Ho_Chi_Minh')->toDateString());
+        while ($cursor->lt($to)) {
             $dayKey = $cursor->toDateString();
-            $rows = $payments->filter(fn ($p) => Carbon::parse($p->processed_at)->toDateString() === $dayKey);
+            $rows = $byDay->get($dayKey, collect());
             $daily[] = [
                 'date' => $dayKey,
                 'revenue' => (float) $rows->sum('amount'),
@@ -139,7 +145,7 @@ class ReportService
             ->leftJoin('tables as t', 't.id', '=', 'ts.table_id')
             ->leftJoin('users as c', 'c.id', '=', 'o.customer_id')
             ->leftJoin('users as w', 'w.id', '=', 'o.waiter_id')
-            ->whereBetween('o.placed_at', [$from, $to])
+            ->where('o.placed_at', '>=', $from)->where('o.placed_at', '<', $to)
             ->orderByDesc('o.placed_at');
         if ($status) $q->where('o.status', $status);
         if ($orderType) $q->where('o.order_type', $orderType);
@@ -184,7 +190,7 @@ class ReportService
             ->leftJoin('menu_items as m', 'm.id', '=', 'oi.menu_item_id')
             ->leftJoin('categories as c', 'c.id', '=', 'm.category_id')
             ->where('o.status', 'COMPLETED')
-            ->whereBetween('o.completed_at', [$from, $to])
+            ->where('o.completed_at', '>=', $from)->where('o.completed_at', '<', $to)
             ->where('oi.status', '!=', 'CANCELLED')
             ->groupBy('oi.menu_item_id', 'oi.item_name', 'c.name')
             ->selectRaw('oi.menu_item_id, oi.item_name, c.name as category_name, SUM(oi.quantity) as sold_qty, SUM(oi.subtotal) as revenue, COUNT(DISTINCT o.id) as order_count')
@@ -257,8 +263,8 @@ class ReportService
     {
         $q = DB::table('cashier_shift_reports as csr')
             ->leftJoin('users as u', 'u.id', '=', 'csr.cashier_id')
-            ->where('csr.created_at', '>=', $from)
-            ->where('csr.created_at', '<=', $to)
+            ->where('csr.from_at', '>=', $from)
+            ->where('csr.from_at', '<', $to)
             ->orderByDesc('csr.id');
         if ($cashierId) $q->where('csr.cashier_id', $cashierId);
 

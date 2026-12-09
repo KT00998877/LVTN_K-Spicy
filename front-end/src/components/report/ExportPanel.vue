@@ -136,7 +136,7 @@ async function download(format: ReportFormat) {
             from: fromDate.value || undefined,
             to: toDate.value || undefined,
             status: orderStatus.value || undefined,
-            order_type: (orderType.value as 'DINE_IN' | 'TAKEAWAY' | 'ONLINE') || undefined,
+            order_type: (orderType.value as 'DINE_IN' | 'ONLINE') || undefined,
         }
         const { filename, size } = await downloadReport(params)
         lastSuccess.value = `Đã tải ${filename} (${formatSize(size)}).`
@@ -159,25 +159,13 @@ function extractError(e: unknown): string {
 }
 
 function quickRange(value: 'today' | '7d' | 'month' | '30d') {
-    const today = new Date()
-    const yyyy = today.getFullYear()
-    const mm = String(today.getMonth() + 1).padStart(2, '0')
-    const dd = String(today.getDate()).padStart(2, '0')
-    const todayStr = `${yyyy}-${mm}-${dd}`
-    toDate.value = todayStr
-    if (value === 'today') {
-        fromDate.value = todayStr
-    } else if (value === '7d') {
-        const d = new Date(today)
-        d.setDate(d.getDate() - 6)
-        fromDate.value = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
-    } else if (value === '30d') {
-        const d = new Date(today)
-        d.setDate(d.getDate() - 29)
-        fromDate.value = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
-    } else if (value === 'month') {
-        fromDate.value = `${yyyy}-${mm}-01`
-    }
+    const today = new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Ho_Chi_Minh' })
+    const start = new Date(`${today}T00:00:00Z`)
+    if (value === 'month') start.setUTCDate(1)
+    else if (value === '7d') start.setUTCDate(start.getUTCDate() - 6)
+    else if (value === '30d') start.setUTCDate(start.getUTCDate() - 29)
+    toDate.value = today
+    fromDate.value = start.toISOString().slice(0, 10)
 }
 </script>
 
@@ -232,7 +220,6 @@ function quickRange(value: 'today' | '7d' | 'month' | '30d') {
                 <select v-model="orderType" class="export-panel__input">
                     <option value="">— Tất cả —</option>
                     <option value="DINE_IN">Tại bàn</option>
-                    <option value="TAKEAWAY">Mang đi</option>
                     <option value="ONLINE">Online</option>
                 </select>
             </label>

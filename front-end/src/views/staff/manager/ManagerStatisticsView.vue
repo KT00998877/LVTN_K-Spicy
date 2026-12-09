@@ -28,7 +28,7 @@
                 </svg>
                 {{ statsStore.isAnyLoading ? 'Đang tải…' : 'Làm mới' }}
             </button>
-            <router-link class="stats-btn stats-btn--ghost" :to="reportLocation">Xem báo cáo / xuất dữ liệu</router-link>
+            <router-link class="stats-btn stats-btn--ghost" :to="{ hash: '#report-export' }">Xuất báo cáo</router-link>
         </header>
 
         <!-- ============================================================
@@ -45,6 +45,13 @@
             @update:to="onTo"
             @apply="onApply"
         />
+        <section id="report-export" aria-label="Xuất báo cáo">
+            <ExportPanel
+                :initial-from="overview?.period.from ?? statsStore.fromDate"
+                :initial-to="overview?.period.to ?? statsStore.toDate"
+                :show-order-filters="true"
+            />
+        </section>
 
         <!-- ============================================================
              1. KPI CARDS
@@ -519,6 +526,7 @@ import { useManagerStatisticsStore } from '@/stores/managerStatistics'
 import type { StatisticsPeriod } from '@/api/statistics'
 
 import PeriodFilter from '@/components/staff/PeriodFilter.vue'
+import ExportPanel from '@/components/report/ExportPanel.vue'
 import StatsLineChart from '@/components/staff/StatsLineChart.vue'
 import StatsBarChart from '@/components/staff/StatsBarChart.vue'
 import StatsDoughnutChart from '@/components/staff/StatsDoughnutChart.vue'
@@ -554,14 +562,6 @@ const totalOrders = computed(() => {
 })
 
 const periodLabel = computed(() => statsStore.overview?.period?.label ?? '')
-const reportLocation = computed(() => ({
-    path: '/staff/manager/report',
-    query: {
-        period: statsStore.period,
-        from: statsStore.period === 'custom' ? statsStore.fromDate : statsStore.overview?.period.from,
-        to: statsStore.period === 'custom' ? statsStore.toDate : statsStore.overview?.period.to,
-    },
-}))
 
 const PAYMENT_COLORS: Record<string, string> = {
     CASH: '#d71920',

@@ -8,6 +8,7 @@ use App\Services\HomeService;
 use App\Services\ReportService;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 /**
@@ -50,7 +51,10 @@ class ReportController extends Controller
         $roles = $user->roles()->pluck('code')->map(fn ($r) => strtoupper($r))->all();
         $this->service->authorizeType($params['type'], $roles);
 
-        $range = $this->service->resolveRange($params['from'] ?? null, $params['to'] ?? null);
+        $range = $this->service->resolveRange(
+            $params['type'] === 'inventory' ? null : ($params['from'] ?? null),
+            $params['type'] === 'inventory' ? null : ($params['to'] ?? null),
+        );
         $payload = $this->buildPayload($params['type'], $range, $params);
         $fileBase = $this->makeFilename($params['type'], $range['from_date'], $range['to_date']);
 
@@ -59,7 +63,8 @@ class ReportController extends Controller
             'logoPath' => resource_path('images/restaurant-logo.png'),
             'period' => $params['type'] === 'inventory'
                 ? 'Tồn kho tại thời điểm xuất'
-                : 'Kỳ báo cáo '.$range['from']->format('d/m/Y').' – '.$range['to']->format('d/m/Y'),
+                : 'Kỳ báo cáo '.Carbon::parse($range['from_date'])->format('d/m/Y')
+                    .' – '.Carbon::parse($range['to_date'])->format('d/m/Y'),
             'generatedBy' => trim($user->full_name ?? '') ?: $user->name,
             'generatedAt' => now('Asia/Ho_Chi_Minh')->format('H:i d/m/Y'),
         ];

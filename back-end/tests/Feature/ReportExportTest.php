@@ -2,9 +2,11 @@
 
 namespace Tests\Feature;
 
-use App\Models\User;
+use App\Models\{Order, User};
 use App\Services\ReportService;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Carbon;
 use Laravel\Sanctum\Sanctum;
 use Mockery;
 use PhpOffice\PhpSpreadsheet\Reader\Xlsx;
@@ -13,10 +15,42 @@ use Tests\TestCase;
 
 class ReportExportTest extends TestCase
 {
+    use RefreshDatabase;
+
+    public function test_order_range_includes_the_entire_last_vietnamese_day(): void
+    {
+        $this->travelTo(Carbon::parse('2026-12-02 12:00:00', 'Asia/Ho_Chi_Minh'));
+        foreach ([
+            'BEFORE' => '2026-10-31 16:59:59',
+            'START' => '2026-10-31 17:00:00',
+            'LAST-MORNING' => '2026-11-29 17:00:00',
+            'LAST-EVENING' => '2026-11-30 16:59:59',
+            'AFTER' => '2026-11-30 17:00:00',
+        ] as $code => $utc) {
+            Order::create([
+                'code' => $code, 'order_type' => 'TAKEAWAY', 'status' => 'COMPLETED',
+                'subtotal' => 85000, 'total_amount' => 85000, 'placed_at' => $utc,
+            ]);
+        }
+
+        $service = app(ReportService::class);
+        $range = $service->resolveRange('2026-11-01', '2026-11-30');
+        $this->assertSame(['LAST-EVENING', 'LAST-MORNING', 'START'],
+            array_column($service->buildOrders($range['from'], $range['to'])['rows'], 'code'));
+        $singleDay = $service->resolveRange('2026-11-30', '2026-11-30');
+        $report = $service->buildOrders($singleDay['from'], $singleDay['to']);
+        $this->assertSame(['LAST-EVENING', 'LAST-MORNING'], array_column($report['rows'], 'code'));
+        $this->assertSame(170000.0, $report['total_amount']);
+        $crossMonth = $service->resolveRange('2026-11-30', '2026-12-01');
+        $this->assertSame(['AFTER', 'LAST-EVENING', 'LAST-MORNING'],
+            array_column($service->buildOrders($crossMonth['from'], $crossMonth['to'])['rows'], 'code'));
+    }
+
     #[TestWith(['pdf'])]
     #[TestWith(['xlsx'])]
     public function test_manager_downloads_branded_order_report(string $format): void
     {
+        $this->travelTo(Carbon::parse('2026-11-30 20:00:00', 'Asia/Ho_Chi_Minh'));
         $roles = Mockery::mock(BelongsToMany::class);
         $roles->shouldReceive('pluck')->with('code')->andReturn(collect(['MANAGER']));
         $user = Mockery::mock(User::class)->makePartial();
@@ -34,8 +68,8 @@ class ReportExportTest extends TestCase
             ]],
         ]);
 
-        $response = $this->get("/api/staff/reports/export?type=orders&format={$format}&from=2026-11-01&to=2026-11-25")
-            ->assertOk()->assertDownload('orders_2026-11-01_2026-11-25.'.$format);
+        $response = $this->get("/api/staff/reports/export?type=orders&format={$format}&from=2026-11-01&to=2026-11-30")
+            ->assertOk()->assertDownload('orders_2026-11-01_2026-11-30.'.$format);
 
         if ($format === 'pdf') {
             $this->assertStringStartsWith('%PDF-', $response->getContent());
@@ -47,7 +81,8 @@ class ReportExportTest extends TestCase
             file_put_contents($path, $response->streamedContent());
             $workbook = (new Xlsx())->load($path);
             $sheet = $workbook->getActiveSheet();
-            $this->assertStringContainsString('Korean Spice House', $sheet->getCell('B1')->getValue());
+            $this->assertStringContainsString(config('app.restaurant_name'), $sheet->getCell('B1')->getValue());
+            $this->assertSame('Kỳ báo cáo 01/11/2026 – 30/11/2026', $sheet->getCell('B4')->getValue());
             $this->assertStringContainsString('Nguyễn Thị Minh Anh', $sheet->getCell('B5')->getValue());
             $this->assertCount(1, $sheet->getDrawingCollection());
             $this->assertSame('A8', $sheet->getFreezePane());

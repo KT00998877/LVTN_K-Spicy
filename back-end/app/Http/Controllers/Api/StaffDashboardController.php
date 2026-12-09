@@ -78,7 +78,11 @@ class StaffDashboardController extends Controller
             'code' => $method, 'amount' => round((float) $payments->where('method', $method)->sum('amount'), 2), 'count' => $payments->where('method', $method)->count(),
         ])->values();
         $invoiceOrders = DB::table('invoices as i')->join('orders as o', 'o.id', '=', 'i.order_id')->whereIn('i.id', $payments->pluck('invoice_id')->unique())->pluck('o.order_type', 'i.id');
-        $types = collect(['DINE_IN', 'TAKEAWAY', 'ONLINE'])->map(function ($type) use ($payments, $invoiceOrders) {
+        $orderTypes = ['DINE_IN', 'ONLINE'];
+        if ($invoiceOrders->contains('TAKEAWAY')) {
+            $orderTypes[] = 'TAKEAWAY';
+        }
+        $types = collect($orderTypes)->map(function ($type) use ($payments, $invoiceOrders) {
             $rows = $payments->filter(fn ($p) => $invoiceOrders->get($p->invoice_id) === $type);
             return ['code' => $type, 'amount' => round((float) $rows->sum('amount'), 2), 'count' => $rows->pluck('invoice_id')->unique()->count()];
         })->values();

@@ -642,7 +642,10 @@ class StatisticsService
             ->get()
             ->keyBy('order_type');
 
-        $types = ['DINE_IN', 'TAKEAWAY', 'ONLINE'];
+        $types = ['DINE_IN', 'ONLINE'];
+        if ($rows->has('TAKEAWAY')) {
+            $types[] = 'TAKEAWAY';
+        }
         return ['by_order_type' => array_map(fn (string $type) => [
             'code' => $type,
             'amount' => round((float) ($rows->get($type)->amount ?? 0), 2),

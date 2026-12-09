@@ -27,7 +27,7 @@
                     </svg>
                     {{ refreshing ? 'Đang tải…' : 'Làm mới' }}
                 </button>
-                <router-link to="/staff/manager/report" class="mgr-btn mgr-btn--primary">
+                <router-link :to="{ name: 'manager-statistics', hash: '#report-export' }" class="mgr-btn mgr-btn--primary">
                     Xem thống kê & báo cáo
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true">
                         <polyline points="9 18 15 12 9 6" />
@@ -180,7 +180,7 @@
                 <article class="mgr-tile mgr-tile--staff" aria-label="Nhân viên đang hoạt động">
                     <header class="mgr-tile__head">
                         <h3 class="mgr-tile__title">Đội ngũ</h3>
-                        <router-link to="/staff/manager/staff" class="mgr-tile__link">Quản lý</router-link>
+                        <router-link to="/staff/manager/accounts?staff=1" class="mgr-tile__link">Quản lý</router-link>
                     </header>
                     <div class="mgr-tile__big">
                         {{ stats.total_staff }}
@@ -306,7 +306,7 @@
                     <h2 id="mgr-dishes-title" class="mgr-card__title">
                         Món bán chạy tháng này
                     </h2>
-                    <router-link to="/staff/manager/report" class="mgr-card__link">Báo cáo →</router-link>
+                    <router-link :to="{ name: 'manager-statistics', hash: '#report-export' }" class="mgr-card__link">Báo cáo →</router-link>
                 </header>
                 <div v-if="refreshing && !report" class="mgr-mini-empty">Đang tải…</div>
                 <div v-else-if="!dashboardStore.report?.top_dishes?.length" class="mgr-mini-empty">
@@ -368,7 +368,7 @@
             <article class="mgr-card mgr-card--people" aria-labelledby="mgr-people-title">
                 <header class="mgr-card__head">
                     <h2 id="mgr-people-title" class="mgr-card__title">Nhân viên</h2>
-                    <router-link to="/staff/manager/staff" class="mgr-card__link">Tất cả →</router-link>
+                    <router-link to="/staff/manager/accounts?staff=1" class="mgr-card__link">Tất cả →</router-link>
                 </header>
                 <div v-if="!dashboardStore.staffUsers.length" class="mgr-mini-empty">Chưa có nhân viên.</div>
                 <ul v-else class="mgr-people">

@@ -88,9 +88,9 @@ class StaffInvoiceController extends Controller
         return DB::transaction(function () use ($orderId) {
             $order = Order::lockForUpdate()->findOrFail($orderId);
             if ($existing = DB::table('invoices')->where('order_id', $orderId)->first()) return $this->show($existing->id);
-            // Thanh toán tại bàn do phục vụ xử lý; chỉ thu ngân tạo hóa đơn cho đơn mang đi.
+            // Thanh toán tại bàn do phục vụ xử lý.
             if ($order->order_type === 'DINE_IN' || in_array($order->status, ['COMPLETED', 'CANCELLED']) || !$order->items()->where('status', '!=', 'CANCELLED')->exists()) {
-                throw ValidationException::withMessages(['order' => ['Đơn tại bàn cần được phục vụ thanh toán trước; đơn mang đi phải có món và chưa đóng.']]);
+                throw ValidationException::withMessages(['order' => ['Đơn tại bàn do phục vụ thanh toán. Đơn khác phải có món và chưa đóng.']]);
             }
             $id = DB::table('invoices')->insertGetId([
                 'code' => 'HD-' . now()->format('Ymd') . '-' . str_pad((string) $orderId, 6, '0', STR_PAD_LEFT),
