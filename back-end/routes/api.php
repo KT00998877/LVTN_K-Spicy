@@ -321,6 +321,13 @@ Route::prefix('staff')->group(function () {
             Route::get('/ingredients', [\App\Http\Controllers\Api\ManagerInventoryController::class, 'index']);
             Route::post('/ingredients', [\App\Http\Controllers\Api\ManagerInventoryController::class, 'save']);
             Route::patch('/ingredients/{id}', [\App\Http\Controllers\Api\ManagerInventoryController::class, 'save'])->whereNumber('id');
+            Route::prefix('stock-lots')->controller(\App\Http\Controllers\Api\ManagerInventoryLotController::class)->group(function () {
+                Route::get('/', 'index');
+                Route::post('/reconcile', 'reconcile');
+                Route::get('/{id}/history', 'history')->whereNumber('id');
+                Route::patch('/{id}/lock', 'setLock')->whereNumber('id');
+                Route::patch('/{id}/quantity', 'adjust')->whereNumber('id');
+            });
             Route::get('/inventory-transactions', [\App\Http\Controllers\Api\ManagerInventoryController::class, 'history']);
             Route::post('/inventory-transactions', [\App\Http\Controllers\Api\ManagerInventoryController::class, 'transact']);
             Route::post('/menu-items', [\App\Http\Controllers\Api\ManagerMenuController::class, 'save']);

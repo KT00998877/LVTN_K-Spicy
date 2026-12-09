@@ -13,6 +13,7 @@ defineProps<{ section: 'stock' | 'receiving' }>()
 const tabs = {
     stock: [
         { name: 'manager-inventory', label: 'Tồn kho' },
+        { name: 'manager-stock-lots', label: 'Lô hàng' },
         { name: 'manager-ingredients', label: 'Nguyên liệu' },
     ],
     receiving: [

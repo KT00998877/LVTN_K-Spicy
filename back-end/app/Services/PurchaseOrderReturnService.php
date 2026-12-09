@@ -55,7 +55,7 @@ class PurchaseOrderReturnService
             }
 
             $submitted = collect($data['items'])->keyBy('stock_import_item_id');
-            $items = StockImportItem::where('stock_import_id', $import->id)
+            $items = StockImportItem::with('inventoryLot')->where('stock_import_id', $import->id)
                 ->whereIn('id', $submitted->keys())
                 ->orderBy('ingredient_id')
                 ->lockForUpdate()
@@ -78,6 +78,9 @@ class PurchaseOrderReturnService
 
             foreach ($items as $item) {
                 $quantity = (int) $submitted->get($item->id)['quantity'];
+                if (!$item->inventoryLot) {
+                    throw ValidationException::withMessages(['items' => 'Hàng nhập cũ chưa đối chiếu mã lô nguồn để trả nhà cung cấp.']);
+                }
                 $alreadyReturned = (int) SupplierReturnItem::where('stock_import_item_id', $item->id)->sum('quantity');
                 $remaining = (int) $item->quantity - $alreadyReturned;
                 if ($quantity > $remaining) {
@@ -101,6 +104,7 @@ class PurchaseOrderReturnService
                     'quantity' => $quantity,
                     'type' => 'EXPORT',
                     'reason_code' => 'SUPPLIER_RETURN',
+                    'lot_id' => $item->inventoryLot->id,
                     'reference_type' => 'supplier_return',
                     'reference_id' => $return->id,
                     'note' => sprintf('Trả nhà cung cấp từ %s: %s', $import->code, trim($data['reason'])),

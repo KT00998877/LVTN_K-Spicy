@@ -150,6 +150,26 @@ class NonKitchenOrderItemTest extends TestCase
         ]);
     }
 
+    public function test_legacy_takeaway_dish_reaches_kitchen_after_confirmation(): void
+    {
+        $this->seed(DatabaseSeeder::class);
+        $kitchen = User::whereHas('roles', fn ($query) => $query->where('code', 'KITCHEN'))->firstOrFail();
+        $order = Order::create([
+            'code' => 'LEGACY-TAKEAWAY-KITCHEN', 'order_type' => 'TAKEAWAY',
+            'status' => 'PENDING', 'placed_at' => now(),
+        ]);
+        $dish = MenuItem::where('slug', 'mi-cay-bo-nho')->firstOrFail();
+        $item = $order->items()->create([
+            'menu_item_id' => $dish->id, 'item_name' => $dish->name,
+            'unit_price' => $dish->price, 'quantity' => 1, 'subtotal' => $dish->price, 'status' => 'PENDING',
+        ]);
+
+        $this->actingAs($kitchen)->getJson('/api/staff/kitchen/items')->assertOk()->assertJsonCount(0, 'data');
+
+        $order->forceFill(['confirmed_at' => now(), 'status' => 'CONFIRMED'])->save();
+        $this->getJson('/api/staff/kitchen/items')->assertOk()->assertJsonPath('data.0.item.id', $item->id);
+    }
+
     public function test_takeaway_drink_is_ready_and_deducted_on_confirmation(): void
     {
         $this->seed(DatabaseSeeder::class);

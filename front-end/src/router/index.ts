@@ -252,6 +252,7 @@ const router = createRouter({
                     props: { section: 'stock' },
                     children: [
                         { path: '', name: 'manager-inventory', component: ManagerInventoryView, meta: { title: 'Kho hàng', subtitle: 'Xem tồn kho và ghi nhận xuất kho' } },
+                        { path: 'lots', name: 'manager-stock-lots', component: () => import('../views/staff/manager/ManagerStockLotsView.vue'), meta: { title: 'Lô hàng', subtitle: 'Theo dõi hạn sử dụng và tồn theo lô' } },
                         { path: '/staff/manager/ingredients', name: 'manager-ingredients', component: ManagerInventoryView, meta: { title: 'Nguyên liệu', subtitle: 'Danh sách nguyên liệu và đơn vị tính' } },
                         { path: '/staff/manager/ingredients/manager', name: 'manager-ingredients-crud', component: ManagerIngredientsView, meta: { title: 'Quản lý nguyên liệu' } },
                     ],

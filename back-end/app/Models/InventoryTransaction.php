@@ -4,6 +4,7 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 
 /**
  * InventoryTransaction — bản ghi lịch sử biến động tồn kho (audit).
@@ -32,6 +33,11 @@ class InventoryTransaction extends Model
             'stock_after'   => 'integer',
             'transacted_at' => 'datetime',
         ];
+    }
+
+    public function lots(): BelongsToMany
+    {
+        return $this->belongsToMany(InventoryLot::class, 'inventory_lot_movements')->withPivot('quantity');
     }
 
     public function ingredient(): BelongsTo

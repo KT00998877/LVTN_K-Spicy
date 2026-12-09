@@ -22,6 +22,10 @@ class UpdatePurchaseOrderReceiptRequest extends FormRequest
             'items.*.rejection_reason' => ['nullable', 'string', 'max:500'],
             'items.*.supplier_lot_code' => ['nullable', 'string', 'max:60'],
             'items.*.expiry_date' => ['nullable', 'date_format:Y-m-d'],
+            'items.*.lots' => ['sometimes', 'array', 'min:1', 'max:50'],
+            'items.*.lots.*.purchase_quantity' => ['required', 'integer', 'min:1', 'max:9999999999'],
+            'items.*.lots.*.expiry_date' => ['nullable', 'date_format:Y-m-d'],
+            'items.*.lots.*.supplier_lot_code' => ['nullable', 'string', 'max:60'],
         ];
     }
 }

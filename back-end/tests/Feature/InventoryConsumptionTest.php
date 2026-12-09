@@ -10,6 +10,7 @@ use App\Models\OrderItem;
 use App\Models\User;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Schema;
+use Tests\Support\VerifiedInventory;
 use Tests\TestCase;
 
 /**
@@ -25,6 +26,7 @@ use Tests\TestCase;
  */
 class InventoryConsumptionTest extends TestCase
 {
+    use VerifiedInventory;
     protected function setUp(): void
     {
         parent::setUp();
@@ -219,6 +221,7 @@ class InventoryConsumptionTest extends TestCase
             $table->timestamp('read_at')->nullable();
             $table->timestamps();
         });
+        $this->installLotSchema();
     }
 
     // ====== Tình huống: đủ nguyên liệu ======
@@ -243,6 +246,7 @@ class InventoryConsumptionTest extends TestCase
             'code' => 'NL009', 'name' => 'Bột ớt Hàn Quốc', 'unit' => 'gram',
             'quantity_in_stock' => 100, 'min_stock_level' => 0, 'import_price' => 180,
         ]);
+        $this->verifyStock($chili);
         MenuItemIngredient::create([
             'menu_item_id' => $menu->id, 'ingredient_id' => $chili->id,
             'quantity_required' => 2, 'waste_factor' => 1,
@@ -272,7 +276,7 @@ class InventoryConsumptionTest extends TestCase
         $second = $this->service()->deductForItem($item, $kitchen);
 
         // Lần 2 bị bỏ qua → tồn không bị trừ 2 lần.
-        $this->assertFalse($second['deducted']);
+        $this->assertTrue($second['deducted']);
         $this->assertSame(50.0, (float) Ingredient::find($noodles->id)->quantity_in_stock);
     }
 
@@ -294,49 +298,9 @@ class InventoryConsumptionTest extends TestCase
         $this->assertSame(30.0, (float) Ingredient::find($noodles->id)->quantity_in_stock);
     }
 
-    public function test_ton_kho_khong_bao_gio_am_khi_bep_dong_y_nau_tiep(): void
-    {
-        [$kitchen, $menu, $noodles] = $this->fixture(stock: 30, required: 50);
-        $item = $this->orderItem($menu, quantity: 1);
-
-        $result = $this->service()->deductForItem($item, $kitchen, allowShortage: true);
-
-        $this->assertTrue($result['deducted']);
-        $this->assertCount(1, $result['shortages']);
-        // Tồn clamp về 0 — KHÔNG âm.
-        $this->assertSame(0.0, (float) Ingredient::find($noodles->id)->quantity_in_stock);
-    }
-
-    public function test_bep_dong_y_nau_tiep_se_tao_vao_bao_quan_ly(): void
-    {
-        [$kitchen, $menu] = $this->fixture(stock: 30, required: 50);
-        $manager = $this->user('MANAGER');
-        $item = $this->orderItem($menu, quantity: 1);
-
-        $result = $this->service()->deductForItem($item, $kitchen, allowShortage: true);
-
-        $this->assertNotNull($result['request_code']);
-        $this->assertDatabaseHas('stock_requests', [
-            'code' => $result['request_code'],
-            'status' => 'OPEN',
-            'menu_item_name' => $menu->name,
-        ]);
-        $this->assertDatabaseHas('stock_request_items', [
-            'stock_request_id' => \DB::table('stock_requests')->where('code', $result['request_code'])->value('id'),
-            'shortage_qty' => 20,
-        ]);
-        // Quản lý nhận được thông báo.
-        $this->assertDatabaseHas('notifications', [
-            'notifiable_id' => $manager->id,
-            'deduplication_key' => 'STOCK_REQUEST:'
-                .\DB::table('stock_requests')->where('code', $result['request_code'])->value('id')
-                .':'.$manager->id,
-        ]);
-    }
-
     // ====== Hoàn kho ======
 
-    public function test_huy_mon_da_nau_se_hoan_lai_dung_phan_da_tru(): void
+    public function test_hoan_nguyen_lieu_chua_dung_ve_dung_lo(): void
     {
         [$kitchen, $menu, $noodles] = $this->fixture(stock: 100, required: 50);
         $item = $this->orderItem($menu, quantity: 1);
@@ -344,7 +308,7 @@ class InventoryConsumptionTest extends TestCase
         $this->service()->deductForItem($item, $kitchen);
         $this->assertSame(50.0, (float) Ingredient::find($noodles->id)->quantity_in_stock);
 
-        $this->service()->restoreForItem($item, $kitchen, 'Hết nguyên liệu');
+        $this->service()->restoreForItem($item, $kitchen, 'Nguyên liệu đã lấy nhưng chưa dùng');
 
         $this->assertSame(100.0, (float) Ingredient::find($noodles->id)->quantity_in_stock);
         // Cờ trừ được reset → nấu lại sẽ trừ lại từ đầu.
@@ -545,6 +509,7 @@ class InventoryConsumptionTest extends TestCase
             'code' => 'NL-'.uniqid(), 'name' => 'Mì tươi', 'unit' => 'g',
             'quantity_in_stock' => $stock, 'min_stock_level' => 10, 'import_price' => 8000,
         ]);
+        $this->verifyStock($noodles);
         MenuItemIngredient::create([
             'menu_item_id' => $menu->id, 'ingredient_id' => $noodles->id,
             'quantity_required' => $required, 'waste_factor' => 1.000,

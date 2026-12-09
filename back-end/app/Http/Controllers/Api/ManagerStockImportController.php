@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Http\Requests\StoreStockImportRequest;
+use App\Models\InventoryLot;
 use App\Models\{Ingredient, IngredientPackaging, StockImport, StockImportItem, Supplier};
 use App\Services\InventoryService;
 use Carbon\Carbon;
@@ -261,6 +262,7 @@ class ManagerStockImportController extends Controller
 
     private function present(StockImport $imp): array
     {
+        $imp->loadMissing('items.inventoryLot');
         return [
             'id'                => (int) $imp->id,
             'code'              => $imp->code,
@@ -303,6 +305,7 @@ class ManagerStockImportController extends Controller
                 'subtotal'         => (float) $it->subtotal,
                 'expiry_date'      => $it->expiry_date?->toDateString(),
                 'supplier_lot_code'=> $it->supplier_lot_code,
+                'lot_code'         => $it->inventoryLot?->code,
                 'note'             => $it->note,
                 'expiry_status'    => $this->expiryStatus($it->expiry_date),
             ])->all(),
@@ -314,10 +317,9 @@ class ManagerStockImportController extends Controller
     private function expiryStatus(?Carbon $date): string
     {
         if (!$date) return 'NONE';
-        $today = Carbon::now('Asia/Ho_Chi_Minh')->startOfDay();
-        $diff = $today->diffInDays($date, false);
-        if ($diff < 0)  return 'EXPIRED';
-        if ($diff <= 7) return 'NEAR_EXPIRY';
+        $expiry = $date->toDateString();
+        if ($expiry <= InventoryLot::today()) return 'EXPIRED';
+        if ($expiry <= now(InventoryLot::TIMEZONE)->addDays(InventoryLot::WARNING_DAYS)->toDateString()) return 'NEAR_EXPIRY';
         return 'OK';
     }
 }

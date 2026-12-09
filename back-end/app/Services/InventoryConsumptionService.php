@@ -3,14 +3,14 @@
 namespace App\Services;
 
 use App\Models\Ingredient;
+use App\Models\InventoryLot;
 use App\Models\InventoryTransaction;
 use App\Models\MenuItem;
 use App\Models\OrderItem;
-use App\Models\StockRequest;
-use App\Models\StockRequestItem;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Ramsey\Uuid\Uuid;
 
 /**
  * InventoryConsumptionService — Phase F: tự trừ kho theo TỪNG MÓN khi bếp bắt đầu nấu.
@@ -21,13 +21,12 @@ use Illuminate\Support\Str;
  *  - Bảng "đã bán món nào trừ bao nhiêu" cần gắn ở cấp món, không phải cấp đơn.
  *
  * Nguyên tắc tồn kho:
- *  - Tồn KHÔNG BAO GIỜ âm (BR-INV-04). Khi thiếu, trừ tới 0 rồi ghi nhận phần thiếu.
- *  - Bếp là người quyết định: thiếu nhẹ vẫn nấu được, thiếu nặng thì hủy món.
+ *  - Chỉ trừ các lô đủ điều kiện. Nếu thiếu, giữ món ở trạng thái hiện tại.
  *  - Mọi thay đổi tồn đi qua InventoryService (cổng duy nhất) để giữ audit trail.
  */
 class InventoryConsumptionService
 {
-    public function __construct(private readonly InventoryService $inventory)
+    public function __construct(private readonly InventoryService $inventory, private readonly InventoryLotService $lots)
     {
     }
 
@@ -45,11 +44,12 @@ class InventoryConsumptionService
             return ['has_shortage' => false, 'shortages' => []];
         }
 
+        $stock = $this->lots->available(array_keys($required));
         $shortages = [];
         foreach ($required as $ingredientId => $need) {
             $ingredient = Ingredient::find($ingredientId);
             if (!$ingredient) continue;
-            $available = (int) $ingredient->quantity_in_stock;
+            $available = $stock[$ingredientId] ?? 0;
             if ($available < $need) {
                 $shortages[] = [
                     'ingredient_id' => (int) $ingredientId,
@@ -69,23 +69,22 @@ class InventoryConsumptionService
      * Trừ kho cho 1 món khi bếp bắt đầu nấu.
      *
      * - Idempotent: nếu item đã có inventory_deducted_at → không trừ lần 2.
-     * - Không âm: phần thiếu được trừ tới 0 và trả về để bếp quyết định.
+     * - Thiếu tồn đủ điều kiện thì giữ món và chưa trừ bất kỳ lô nào.
      * - Dùng recipe_snapshot (chụp lúc bắt đầu nấu) nên đúng công thức tại thời điểm nấu,
      *   không bị ảnh hưởng khi manager sửa công thức giữa lúc bếp đang nấu.
      *
-     * @param  bool  $allowShortage  true = bếp chọn "tiếp tục nấu" dù thiếu (trừ tới 0).
      * @return array{deducted:bool, shortages:array, request_code:?string}
      */
-    public function deductForItem(OrderItem $item, User $actor, bool $allowShortage = false): array
+    public function deductForItem(OrderItem $item, User $actor): array
     {
-        return DB::transaction(function () use ($item, $actor, $allowShortage) {
+        return DB::transaction(function () use ($item, $actor) {
             $locked = OrderItem::lockForUpdate()->find($item->id);
             if (!$locked) {
                 return ['deducted' => false, 'shortages' => [], 'request_code' => null];
             }
             // BR-INV-07: 1 món chỉ trừ kho đúng 1 lần.
             if ($locked->inventory_deducted_at !== null) {
-                return ['deducted' => false, 'shortages' => [], 'request_code' => null];
+                return ['deducted' => true, 'shortages' => [], 'request_code' => null];
             }
 
             $required = $this->requiredQuantity($locked);
@@ -102,11 +101,13 @@ class InventoryConsumptionService
                 ->get()
                 ->keyBy('id');
 
+            $date = InventoryLot::today();
+            $stock = $this->lots->available(array_keys($required), lock: true, date: $date);
             $shortages = [];
             foreach ($required as $ingredientId => $need) {
                 $ingredient = $ingredients->get($ingredientId);
                 if (!$ingredient) continue;
-                $available = (int) $ingredient->quantity_in_stock;
+                $available = $stock[$ingredientId] ?? 0;
                 if ($available < $need) {
                     $shortages[] = [
                         'ingredient_id' => (int) $ingredientId,
@@ -119,42 +120,33 @@ class InventoryConsumptionService
                 }
             }
 
-            // Bếp chưa đồng ý nấu tiếp dù thiếu → không trừ gì, để bếp quyết định.
-            if ($shortages !== [] && !$allowShortage) {
+            if ($shortages !== []) {
                 return ['deducted' => false, 'shortages' => $shortages, 'request_code' => null];
             }
 
+            $deductionKey = (string) Str::uuid();
             foreach ($required as $ingredientId => $need) {
                 $ingredient = $ingredients->get($ingredientId);
-                if (!$ingredient) continue;
-
-                // Clamp: trừ tối đa tới 0 — tồn không bao giờ âm.
-                $deducted = min($need, (int) $ingredient->quantity_in_stock);
-                if ($deducted <= 0) continue;
+                if (!$ingredient || $need <= 0) continue;
 
                 $this->inventory->decreaseStock([
                     'ingredient_id'   => $ingredient->id,
-                    'quantity'        => $deducted,
+                    'quantity'        => $need,
+                    'lot_date'        => $date,
                     'type'            => 'EXPORT',
                     'note'            => sprintf('Tiêu hao món %s (đơn %s)', $locked->item_name, $locked->order?->code ?? '-'),
                     'reference_type'  => 'order_item',
                     'reference_id'    => $locked->id,
-                    'request_key'     => sprintf('consume:%s:%d:%d', $locked->inventory_deduction_key, $locked->id, $ingredient->id),
+                    'request_key'     => $this->consumptionKey($deductionKey, $locked->id, $ingredient->id),
                 ], $actor->id);
             }
 
             $locked->forceFill([
                 'inventory_deducted_at'   => now(),
-                'inventory_deduction_key' => (string) Str::uuid(),
+                'inventory_deduction_key' => $deductionKey,
             ])->save();
 
-            $requestCode = null;
-            if ($shortages !== []) {
-                $request = $this->createStockRequest($locked, $shortages, $actor);
-                $requestCode = $request?->code;
-            }
-
-            return ['deducted' => true, 'shortages' => $shortages, 'request_code' => $requestCode];
+            return ['deducted' => true, 'shortages' => [], 'request_code' => null];
         });
     }
 
@@ -172,12 +164,16 @@ class InventoryConsumptionService
                 return 0;
             }
 
-            $transactions = InventoryTransaction::where('reference_type', 'order_item')
-                ->where('reference_id', $locked->id)
-                ->where('type', 'EXPORT')
-                ->get();
-
             $deductionKey = (string) ($locked->inventory_deduction_key ?? '');
+            $exports = InventoryTransaction::with('lots')->where('reference_type', 'order_item')
+                ->where('reference_id', $locked->id)->where('type', 'EXPORT')->orderBy('ingredient_id');
+            $keys = (clone $exports)->pluck('ingredient_id')->unique()
+                ->map(fn ($id) => $this->consumptionKey($deductionKey, $locked->id, (int) $id))->all();
+            $transactions = (clone $exports)->whereIn('request_key', $keys)->get();
+            // Các lượt trừ trước khi có lô chỉ có thể hoàn vào phần tồn chưa xác minh.
+            if ($transactions->isEmpty()) {
+                $transactions = $exports->whereDoesntHave('lots')->latest('id')->get()->unique('ingredient_id');
+            }
 
             $restored = 0;
             foreach ($transactions as $tx) {
@@ -195,10 +191,11 @@ class InventoryConsumptionService
                 $this->inventory->adjustStock([
                     'ingredient_id'   => $ingredient->id,
                     'expected_stock'  => $after,
+                    'lot_movements'   => $tx->lots->mapWithKeys(fn ($lot) => [$lot->id => abs((int) $lot->pivot->quantity)])->all(),
                     'reference_type'  => 'order_item_restore',
                     'reference_id'    => $locked->id,
                     'note'            => sprintf('Hoàn kho món %s: %s', $locked->item_name, $reason),
-                    'request_key'     => sprintf('restore:%s:%d:%d', $deductionKey, $locked->id, $tx->ingredient_id),
+                    'request_key'     => Uuid::uuid5(Uuid::NAMESPACE_DNS, 'restore:'.$tx->id)->toString(),
                 ], $actor->id);
                 $restored++;
             }
@@ -211,6 +208,11 @@ class InventoryConsumptionService
 
             return $restored;
         });
+    }
+
+    private function consumptionKey(string $cycle, int $itemId, int $ingredientId): string
+    {
+        return Uuid::uuid5(Uuid::NAMESPACE_DNS, "consume:{$cycle}:{$itemId}:{$ingredientId}")->toString();
     }
 
     /**
@@ -245,9 +247,7 @@ class InventoryConsumptionService
             ->get(['r.menu_item_id', 'r.ingredient_id', 'r.quantity_required', 'r.waste_factor', 'r.unit_override', 'i.unit', 'i.name', 'i.code'])
             ->groupBy('menu_item_id');
 
-        $stock = Ingredient::whereIn('id',
-            DB::table('menu_item_ingredient')->whereIn('menu_item_id', array_keys($menuIds))->distinct()->pluck('ingredient_id')
-        )->pluck('quantity_in_stock', 'id');
+        $stock = $this->lots->available($recipes->flatten(1)->pluck('ingredient_id')->unique()->all());
 
         $result = [];
         foreach ($items as $item) {
@@ -399,53 +399,6 @@ class InventoryConsumptionService
         return $found ? $required : null;
     }
 
-    /**
-     * Tạo yêu cầu nhập kho từ bếp + báo MANAGER.
-     */
-    private function createStockRequest(OrderItem $item, array $shortages, User $actor): ?StockRequest
-    {
-        $code = $this->nextRequestCode();
-        $request = StockRequest::create([
-            'code'            => $code,
-            'menu_item_id'    => (int) $item->menu_item_id,
-            'menu_item_name'  => (string) $item->item_name,
-            'requested_by'    => $actor->id,
-            'status'          => StockRequest::STATUS_OPEN,
-            'note'            => sprintf('Bếp báo thiếu nguyên liệu khi bắt đầu nấu món %s.', $item->item_name),
-        ]);
-
-        foreach ($shortages as $shortage) {
-            StockRequestItem::create([
-                'stock_request_id' => $request->id,
-                'ingredient_id'    => $shortage['ingredient_id'],
-                'required_qty'     => $shortage['required'],
-                'available_qty'    => $shortage['available'],
-                'shortage_qty'     => $shortage['shortage'],
-                'unit'             => $shortage['unit'],
-            ]);
-        }
-
-        $this->notifyManagers($request, $shortages, $actor);
-
-        return $request;
-    }
-
-    /** Thông báo cho các quản lý đang hoạt động. Dùng deduplication_key để không spam. */
-    private function notifyManagers(StockRequest $request, array $shortages, User $actor): void
-    {
-        $summary = collect($shortages)
-            ->map(fn ($s) => sprintf('%s thiếu %s %s', $s['ingredient'], number_format($s['shortage'], 0, ',', '.'), $s['unit']))
-            ->implode('; ');
-
-        $this->sendManagerNotification(
-            'STOCK_REQUEST_CREATED',
-            'STOCK_REQUEST:'.$request->id,
-            sprintf('Bếp cần nhập %s — %s', $request->menu_item_name, $summary),
-            '/staff/manager/stock-requests',
-            $request->code,
-        );
-    }
-
     /** Bếp hủy món vì hết nguyên liệu → báo quản lý biết món đã bị ẩn. */
     private function notifyManagersAboutHiddenDish(string $dishName, string $reason): void
     {
@@ -499,15 +452,4 @@ class InventoryConsumptionService
         }
     }
 
-    private function nextRequestCode(): string
-    {
-        $today = now('Asia/Ho_Chi_Minh')->format('Ymd');
-        $prefix = "YC-{$today}-";
-        $latest = StockRequest::where('code', 'like', $prefix.'%')->orderByDesc('id')->value('code');
-        $next = 1;
-        if ($latest && preg_match('/(\d+)$/', $latest, $m)) {
-            $next = ((int) $m[1]) + 1;
-        }
-        return $prefix.str_pad((string) $next, 4, '0', STR_PAD_LEFT);
-    }
 }

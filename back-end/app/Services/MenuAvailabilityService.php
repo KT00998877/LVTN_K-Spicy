@@ -8,7 +8,6 @@ use Illuminate\Validation\ValidationException;
 class MenuAvailabilityService
 {
     private ?array $balance = null;
-    private bool $balanceKnown = false;
 
     /** Khả dụng hiệu lực: bếp báo hết luôn ưu tiên hơn dự kiến kho. */
     public function status(object $menu, int $quantity = 1): array
@@ -16,9 +15,10 @@ class MenuAvailabilityService
         if (!(bool) $menu->is_available) return ['is_available' => false, 'reason' => 'manual'];
         if (!(bool) $menu->auto_availability_enabled) return ['is_available' => true, 'reason' => null];
         $required = $this->required((int) $menu->id, $quantity);
-        if ($required === null || !$this->loadBalance()) {
+        if ($required === null) {
             return ['is_available' => true, 'reason' => 'insufficient_data'];
         }
+        $this->loadBalance();
         foreach ($required as $ingredientId => $amount) {
             if (($this->balance[$ingredientId] ?? -1) < $amount) {
                 return ['is_available' => false, 'reason' => 'ingredient'];
@@ -48,7 +48,8 @@ class MenuAvailabilityService
                 $requiredTotal[$ingredientId] = ($requiredTotal[$ingredientId] ?? 0) + $amount;
             }
         }
-        if (!$requiredTotal || !$this->loadBalance($excludeOrderItemId)) return;
+        if (!$requiredTotal) return;
+        $this->loadBalance($excludeOrderItemId);
         foreach ($requiredTotal as $ingredientId => $amount) {
             if (($this->balance[$ingredientId] ?? -1) < $amount) {
                 throw ValidationException::withMessages(['cart' => 'Không đủ nguyên liệu cho số phần đã chọn. Vui lòng cập nhật giỏ hàng.']);
@@ -72,32 +73,24 @@ class MenuAvailabilityService
         return $required;
     }
 
-    private function loadBalance(?int $excludeOrderItemId = null): bool
+    private function loadBalance(?int $excludeOrderItemId = null): void
     {
-        if ($this->balance !== null) return $this->balanceKnown;
+        if ($this->balance !== null) return;
         $this->balance = [];
         $last = DB::table('daily_stock_sheets')->where('status', 'CLOSED')->orderByDesc('closed_at')->first();
-        if (!$last) return false;
-        $counted = DB::table('daily_stock_sheet_items')->where('daily_stock_sheet_id', $last->id)
-            ->whereNotNull('counted_qty')->pluck('ingredient_id')->map(fn ($id) => (int) $id)->all();
-        $ingredientQuery = DB::table('ingredients')->where('is_active', true);
-        if (DB::transactionLevel() > 0) $ingredientQuery->lockForUpdate();
-        $ingredients = $ingredientQuery->get(['id', 'quantity_in_stock']);
-        if ($ingredients->contains(fn ($ingredient) => !in_array((int) $ingredient->id, $counted, true))) return false;
-        $used = app(ExpectedUsageService::class)->undeductedBetween($last->closed_at, now(), DB::transactionLevel() > 0);
-        if ($used['missing_recipe_items'] > 0 || $used['legacy_items'] > 0
-            || collect($used['by_ingredient'])->contains(fn ($row) => $row['uncomparable_items'] > 0)) return false;
-        foreach ($ingredients as $ingredient) {
-            $this->balance[(int) $ingredient->id] = (int) $ingredient->quantity_in_stock
-                - (int) ($used['by_ingredient'][$ingredient->id]['quantity'] ?? 0);
+        $ingredientQuery = DB::table('ingredients')->where('is_active', true)->orderBy('id');
+        $lock = DB::transactionLevel() > 0;
+        if ($lock) $ingredientQuery->lockForUpdate();
+        $ids = $ingredientQuery->get(['id'])->pluck('id')->all();
+        $stock = app(InventoryLotService::class)->available($ids, $lock);
+        $used = app(ExpectedUsageService::class)->undeductedBetween($last?->closed_at, now(), $lock);
+        foreach ($ids as $id) {
+            $this->balance[(int) $id] = ($stock[$id] ?? 0) - (int) ($used['by_ingredient'][$id]['quantity'] ?? 0);
         }
         $reserved = $this->pendingUsage($excludeOrderItemId);
-        if ($reserved === null) return false;
-        foreach ($reserved as $ingredientId => $quantity) {
+        foreach ($reserved ?? [] as $ingredientId => $quantity) {
             $this->balance[$ingredientId] = ($this->balance[$ingredientId] ?? 0) - $quantity;
         }
-        $this->balanceKnown = true;
-        return true;
     }
 
     /** Lượng giữ chỗ của đơn chưa bắt đầu nấu; null nếu thiếu công thức hoặc lệch đơn vị. */

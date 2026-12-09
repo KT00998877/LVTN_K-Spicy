@@ -204,7 +204,6 @@ class StaffOrderController extends Controller
         $data = $request->validate([
             'status' => ['required', 'string', $canManage ? 'in:PENDING,PREPARING,READY,SERVED,CANCELLED' : 'in:SERVED,CANCELLED'],
             'reason' => ['nullable', 'string', 'max:500'],
-            'allow_shortage' => ['sometimes', 'boolean'],
         ]);
         /** @var User $user */
         $user = $request->user();
@@ -214,7 +213,6 @@ class StaffOrderController extends Controller
             $data['status'],
             $data['reason'] ?? null,
             $user,
-            (bool) ($data['allow_shortage'] ?? false)
         );
         return response()->json([
             'success'      => true,

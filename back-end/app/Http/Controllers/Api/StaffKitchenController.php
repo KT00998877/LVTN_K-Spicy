@@ -46,7 +46,7 @@ class StaffKitchenController extends Controller
         // Lấy order_items không bị huỷ, join order để lấy table_code
         $items = OrderItem::with(['order.tableSession.table', 'menuItem.category', 'toppings.topping'])
             ->whereHas('order', fn ($q) => $q->whereNotIn('status', ['COMPLETED', 'CANCELLED', 'DELIVERING'])
-                ->where(fn ($q) => $q->where('order_type', '!=', 'ONLINE')->orWhereNotNull('confirmed_at')))
+                ->where(fn ($q) => $q->where('order_type', 'DINE_IN')->orWhereNotNull('confirmed_at')))
             ->whereHas('menuItem.category', fn ($category) => $category->whereIn('slug', ['mi-cay-han-quoc', 'mon-phu']))
             ->whereIn('status', $statusArray)
             ->where('status', '!=', 'CANCELLED')
@@ -105,11 +105,7 @@ class StaffKitchenController extends Controller
      * PATCH /api/staff/kitchen/items/{orderId}/{itemId}/status
      * Cập nhật trạng thái 1 món (bếp xác nhận bắt đầu / xong).
      *
-     * Khi chuyển sang PREPARING mà thiếu nguyên liệu:
-     *  - Chưa gửi allow_shortage → trả 409 kèm danh sách nguyên liệu thiếu.
-     *    Món KHÔNG đổi trạng thái, bếp quyết định "Tiếp tục nấu" hoặc "Hủy món".
-     *  - Gửi allow_shortage=true → bếp đã xem cảnh báo và chọn tiếp tục nấu.
-     *    Hệ thống trừ tới 0, tạo yêu cầu nhập kho và báo quản lý.
+     * Thiếu nguyên liệu từ các lô đủ điều kiện trả 409 và giữ trạng thái món.
      */
     public function updateStatus(Request $request, int $orderId, int $itemId): JsonResponse
     {
@@ -117,7 +113,6 @@ class StaffKitchenController extends Controller
         $data = $request->validate([
             'status' => ['required', 'string', $canManage ? 'in:PENDING,PREPARING,READY,SERVED,CANCELLED' : 'in:PENDING,PREPARING,READY,CANCELLED'],
             'reason' => ['required_if:status,CANCELLED', 'nullable', 'string', 'max:500'],
-            'allow_shortage' => ['sometimes', 'boolean'],
         ]);
 
         $result = $this->service->updateItemStatus(
@@ -126,7 +121,6 @@ class StaffKitchenController extends Controller
             $data['status'],
             $data['reason'] ?? null,
             $request->user(),
-            (bool) ($data['allow_shortage'] ?? false)
         );
 
         return response()->json([

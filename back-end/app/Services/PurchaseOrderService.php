@@ -131,6 +131,7 @@ class PurchaseOrderService
         if ($includeReceipt) {
             $order->loadMissing([
                 'stockImport.items.ingredient',
+                'stockImport.items.inventoryLot',
                 'stockImport.supplierReturns.returner',
                 'stockImport.supplierReturns.items.ingredient',
                 'stockImport.supplierReturns.transactions',
@@ -201,7 +202,11 @@ class PurchaseOrderService
                 'confirmed_at' => $import->confirmed_at?->toIso8601String(),
                 'items' => $import->items->map(fn ($item) => [
                     'id' => (int) $item->id,
-                    'purchase_order_item_id' => (int) $item->purchase_order_item_id,
+                    'purchase_order_item_id' => (int) ($item->purchase_order_item_id
+                        ?? $import->items->firstWhere('id', $item->receipt_parent_item_id)?->purchase_order_item_id),
+                    'receipt_parent_item_id' => $item->receipt_parent_item_id,
+                    'lot_splits' => $item->lot_splits,
+                    'lot_code' => $item->inventoryLot?->code,
                     'ingredient_id' => (int) $item->ingredient_id,
                     'ingredient_code' => $item->ingredient?->code,
                     'ingredient_name' => $item->ingredient?->name,
@@ -213,7 +218,8 @@ class PurchaseOrderService
                     'rejection_reason' => $item->rejection_reason,
                     'quantity' => (int) $item->quantity,
                     'returned_quantity' => (int) ($returnedByImportItem->get($item->id) ?? 0),
-                    'returnable_quantity' => max(0, (int) $item->quantity - (int) ($returnedByImportItem->get($item->id) ?? 0)),
+                    'returnable_quantity' => min($item->inventoryLot?->quantity_remaining ?? 0,
+                        max(0, (int) $item->quantity - (int) ($returnedByImportItem->get($item->id) ?? 0))),
                     'unit' => $item->unit,
                     'purchase_unit_price' => (float) $item->purchase_unit_price,
                     'subtotal' => (float) $item->subtotal,

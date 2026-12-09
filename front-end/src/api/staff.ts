@@ -502,15 +502,13 @@ export const staffKitchen = {
     /**
      * PATCH /api/staff/kitchen/items/{oid}/{iid}/status
      *
-     * Khi chuyển sang PREPARING mà thiếu nguyên liệu, backend trả 409 kèm
-     * `shortages` — bếp phải chọn "Tiếp tục nấu" (allowShortage=true) hoặc "Hủy món".
+     * Backend trả 409 kèm danh sách nguyên liệu thiếu nếu tồn có thể dùng không đủ.
      */
     async updateItemStatus(
         orderId: number,
         itemId: number,
         status: 'PENDING' | 'PREPARING' | 'READY' | 'SERVED' | 'CANCELLED',
-        reason?: string,
-        allowShortage = false
+        reason?: string
     ): Promise<{ order: Order; shortages: KitchenShortage[]; requestCode: string | null }> {
         const res = await apiClient.patch<{
             success: boolean
@@ -519,7 +517,7 @@ export const staffKitchen = {
             request_code: string | null
         }>(
             `/staff/kitchen/items/${orderId}/${itemId}/status`,
-            { status, reason, allow_shortage: allowShortage }
+            { status, reason }
         )
         return {
             order: res.data.data,

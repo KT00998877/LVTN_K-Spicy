@@ -15,7 +15,7 @@ import { useNotificationOrderTarget } from '@/composables/useNotificationOrderTa
 
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { storeToRefs } from 'pinia'
-import { useKitchenStore } from '@/stores/staffKitchen'
+import { ShortageError, useKitchenStore } from '@/stores/staffKitchen'
 import { useToast } from '@/composables/useStaffUtils'
 import { useRouter } from 'vue-router'
 import type { KitchenItem } from '@/api/staff'
@@ -123,14 +123,15 @@ const sections = computed(() => {
     )
     const orderTypes: { type: KitchenItem['order']['order_type']; label: string; icon: string }[] = [
         { type: 'DINE_IN', label: 'Tại bàn', icon: '🪑' },
-        { type: 'TAKEAWAY', label: 'Mang đi', icon: '📦' },
         { type: 'ONLINE', label: 'Trực tuyến', icon: '🛵' },
     ]
-    return orderTypes.map(section => ({
-        ...section,
-        orders: sorted.filter(g => g.order.order_type === section.type),
-        count: sorted.filter(g => g.order.order_type === section.type).length
-    }))
+    if (sorted.some(group => group.order.order_type === 'TAKEAWAY')) {
+        orderTypes.push({ type: 'TAKEAWAY', label: 'Mang đi (đơn cũ)', icon: '📦' })
+    }
+    return orderTypes.map(section => {
+        const orders = sorted.filter(group => group.order.order_type === section.type)
+        return { ...section, orders, count: orders.length }
+    })
 })
 
 function selectTabWithOrders(): void {
@@ -194,10 +195,16 @@ function spicyLabel(level: number): string {
 
 async function onReady(entry: { order: { id: number }; item: { id: number } }): Promise<void> {
     try {
-        await kitchenStore.updateItemStatus(entry.order.id, entry.item.id, 'READY', undefined, true)
+        await kitchenStore.updateItemStatus(entry.order.id, entry.item.id, 'READY')
         toast.success('Đã hoàn thành món này')
     } catch (err) {
-        toast.error(err instanceof Error ? err.message : 'Lỗi')
+        if (err instanceof ShortageError) {
+            toast.error('Thiếu nguyên liệu dùng được: ' + err.shortages.map(item => item.ingredient + ' (' + item.shortage + ' ' + item.unit + ')').join(', '))
+            void kitchenStore.fetchAll()
+            return
+        }
+        const response = (err as { response?: { data?: { message?: string } } }).response
+        toast.error(response?.data?.message || 'Không cập nhật được món. Vui lòng thử lại.')
     }
 }
 

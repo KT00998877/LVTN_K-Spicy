@@ -26,9 +26,18 @@ export interface PurchaseOrderItem {
   supplier_note: string | null
 }
 
+export interface ReceiptLot {
+  purchase_quantity: number
+  supplier_lot_code: string | null
+  expiry_date: string | null
+}
+
 export interface PurchaseOrderReceiptItem {
   id: number
   purchase_order_item_id: number
+  receipt_parent_item_id: number | null
+  lot_code: string | null
+  lot_splits: ReceiptLot[] | null
   ingredient_id: number
   ingredient_code: string | null
   ingredient_name: string | null
@@ -152,6 +161,7 @@ export interface ReceiptPayload {
     rejection_reason?: string | null
     supplier_lot_code?: string | null
     expiry_date?: string | null
+    lots?: ReceiptLot[]
   }>
 }
 

@@ -142,7 +142,10 @@
                         <input v-if="selectedPackaging(row.line)" v-model.number="row.line.purchase_unit_price" type="number" min="0" step="0.01" required />
                         <input v-else v-model.number="row.line.unit_price" type="number" min="0" step="0.01" required />
                       </label></td>
-                      <td><input v-model="row.line.expiry_date" type="date" /></td>
+                      <td>
+                        <label>HSD khi xác nhận <input v-model="row.line.expiry_date" type="date" /></label>
+                        <label>Mã bao bì (nếu có) <input v-model.trim="row.line.supplier_lot_code" maxlength="60" /></label>
+                        <RouterLink v-if="dialogMode === 'view' && viewRow?.items[row.idx]?.lot_code" :to="{ name: 'manager-stock-lots', query: { q: viewRow.items[row.idx]?.lot_code } }">{{ viewRow.items[row.idx]?.lot_code }}</RouterLink></td>
                       <td class="number">{{ formatVnd(row.line.quantity * row.line.unit_price) }}</td>
                       <td v-if="dialogMode !== 'view'"><button type="button" class="manager-button danger" @click="removeLine(row.idx)">Xoá</button></td>
                     </tr>
@@ -180,7 +183,7 @@
         <div class="form-body">
           <p v-if="receiveError" class="manager-notice error" role="alert">{{ receiveError }}</p>
           <label>Giờ nhận thực tế<input v-model="receivedAt" type="datetime-local" step="1" required /></label>
-          <p class="help">Phiếu sẽ cộng tồn một lần khi xác nhận. Giờ nhận phải sau lần đếm kho đã chốt gần nhất.</p>
+          <p class="help">Mỗi dòng có nhập kho phải có HSD sau ngày hiện tại và ngày nhận. Hệ thống tự cấp mã lô và chỉ cộng tồn một lần khi xác nhận.</p>
         </div>
         <footer><button type="button" class="manager-button" :disabled="busyId !== null" @click="receiveDialog?.close()">Hủy</button><button class="manager-button primary" :disabled="busyId !== null">Xác nhận nhập</button></footer>
       </form>
@@ -403,8 +406,7 @@ async function onSubmit() {
 
 function openReceive(row: StockImport) {
   pendingImport.value = row
-  const now = new Date()
-  receivedAt.value = new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 19)
+  receivedAt.value = new Date().toLocaleString('sv-SE', { timeZone: 'Asia/Ho_Chi_Minh' }).replace(' ', 'T')
   receiveError.value = ''
   receiveDialog.value?.showModal()
 }

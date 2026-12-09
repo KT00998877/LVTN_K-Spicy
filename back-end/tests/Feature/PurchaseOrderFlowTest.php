@@ -232,6 +232,35 @@ class PurchaseOrderFlowTest extends TestCase
         ])->assertUnprocessable()->assertJsonValidationErrors('items');
     }
 
+    public function test_receipt_requires_expiry_and_splits_a_line_into_individually_returnable_lots(): void
+    {
+        [$manager] = $this->fixture();
+        [$orderId, $lineId] = $this->sentOrder($manager);
+        $url = "/api/staff/manager/purchase-orders/{$orderId}";
+        $receive = ['received_at' => now('Asia/Ho_Chi_Minh')->subSecond()->format('Y-m-d H:i:s')];
+        $this->postJson("$url/receipt")->assertCreated();
+        $this->postJson("$url/receive", $receive)->assertUnprocessable()->assertJsonValidationErrors('expiry_date');
+        $this->assertDatabaseCount('inventory_lots', 0);
+
+        $line = ['purchase_order_item_id' => $lineId, 'delivered_purchase_quantity' => 5, 'accepted_purchase_quantity' => 5];
+        $first = ['purchase_quantity' => 2, 'supplier_lot_code' => 'A', 'expiry_date' => now()->addDays(5)->toDateString()];
+        $second = ['purchase_quantity' => 3, 'supplier_lot_code' => 'B', 'expiry_date' => now('Asia/Ho_Chi_Minh')->toDateString()];
+        $this->patchJson("$url/receipt", ['items' => [$line + ['lots' => [$first]]]])->assertUnprocessable();
+        $this->patchJson("$url/receipt", ['items' => [$line + ['lots' => [$first, $second]]]])->assertOk();
+        $this->postJson("$url/receive", $receive)->assertUnprocessable()->assertJsonValidationErrors('expiry_date');
+        $this->assertDatabaseCount('inventory_lots', 0);
+
+        $second['expiry_date'] = now()->addDays(15)->toDateString();
+        $this->patchJson("$url/receipt", ['items' => [$line + ['lots' => [$first, $second]]]])->assertOk();
+        $items = $this->postJson("$url/receive", $receive)->assertOk()->json('data.stock_import.items');
+        $this->assertCount(2, $items);
+        $this->assertNotEquals($items[0]['lot_code'], $items[1]['lot_code']);
+        $this->assertSame([2, 3], array_column($items, 'accepted_purchase_quantity'));
+        $this->assertSame([$lineId, $lineId], array_column($items, 'purchase_order_item_id'));
+        $this->postJson("$url/receive", $receive)->assertOk()->assertJsonPath('data.stock_import.items.1.lot_code', $items[1]['lot_code']);
+        $this->assertDatabaseCount('inventory_lots', 2);
+    }
+
     public function test_manager_can_reject_all_received_goods_without_changing_stock(): void
     {
         [$manager, , , $ingredientId] = $this->fixture();
@@ -362,7 +391,6 @@ class PurchaseOrderFlowTest extends TestCase
             'items' => [['stock_import_item_id' => $stockImportItemId, 'quantity' => 121]],
         ])->assertUnprocessable()->assertJsonValidationErrors('items');
 
-        DB::table('ingredients')->where('id', $ingredientId)->update(['quantity_in_stock' => 10]);
         $requestResponse = $this->postJson("/api/staff/manager/return-requests/purchase-orders/{$orderId}", [
             'request_key' => 'fc7ec9e3-a6a1-42e8-af87-4c41e7f4af92',
             'reason' => 'Trả hàng lỗi.',
@@ -371,9 +399,17 @@ class PurchaseOrderFlowTest extends TestCase
                 'quantity' => 24,
             ]],
         ])->assertCreated();
+        $lot = \App\Models\InventoryLot::where('stock_import_item_id', $stockImportItemId)->firstOrFail();
+        app(\App\Services\InventoryService::class)->decreaseStock([
+            'ingredient_id' => $ingredientId, 'lot_id' => $lot->id,
+            'type' => 'EXPORT', 'quantity' => $lot->quantity_remaining - 10,
+        ], $manager->id);
+        $remainingStock = (int) DB::table('ingredients')->where('id', $ingredientId)->value('quantity_in_stock');
+        $this->assertGreaterThan(24, $remainingStock);
         $this->postJson('/api/staff/manager/return-requests/'.$requestResponse->json('data.id').'/dispatch')->assertUnprocessable();
 
-        $this->assertSame(10, (int) DB::table('ingredients')->where('id', $ingredientId)->value('quantity_in_stock'));
+        $this->assertSame(10, $lot->fresh()->quantity_remaining);
+        $this->assertSame($remainingStock, (int) DB::table('ingredients')->where('id', $ingredientId)->value('quantity_in_stock'));
         $this->assertDatabaseCount('supplier_returns', 0);
     }
 
@@ -503,6 +539,7 @@ class PurchaseOrderFlowTest extends TestCase
                 'purchase_order_item_id' => $purchaseOrderItemId,
                 'delivered_purchase_quantity' => 5,
                 'accepted_purchase_quantity' => 5,
+                'expiry_date' => now()->addMonth()->toDateString(),
             ]],
         ])->assertOk();
         $this->postJson("/api/staff/manager/purchase-orders/{$orderId}/receive", [

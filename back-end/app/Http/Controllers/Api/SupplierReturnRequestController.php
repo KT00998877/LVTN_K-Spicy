@@ -41,7 +41,7 @@ class SupplierReturnRequestController extends Controller
             abort_unless($order->status === PurchaseOrder::STATUS_RECEIVED, 422, 'Đơn chưa được nhập kho.');
             $import = StockImport::where('purchase_order_id', $orderId)->where('status', StockImport::STATUS_CONFIRMED)->firstOrFail();
             $submitted = collect($data['items'])->keyBy('stock_import_item_id');
-            $lines = StockImportItem::where('stock_import_id', $import->id)->whereIn('id', $submitted->keys())->get();
+            $lines = StockImportItem::with('inventoryLot')->where('stock_import_id', $import->id)->whereIn('id', $submitted->keys())->get();
             if ($lines->count() !== $submitted->count()) {
                 throw ValidationException::withMessages(['items' => 'Dòng trả không thuộc phiếu nhập gốc.']);
             }
@@ -51,9 +51,8 @@ class SupplierReturnRequestController extends Controller
                     ->where('ri.stock_import_item_id', $line->id)
                     ->whereIn('r.status', ['REQUESTED', 'ACCEPTED'])
                     ->sum('ri.quantity');
-                $available = (int) $line->quantity
-                    - (int) SupplierReturnItem::where('stock_import_item_id', $line->id)->sum('quantity')
-                    - (int) $reserved;
+                $documentRemaining = (int) $line->quantity - (int) SupplierReturnItem::where('stock_import_item_id', $line->id)->sum('quantity');
+                $available = max(0, min($line->inventoryLot?->quantity_remaining ?? 0, $documentRemaining) - (int) $reserved);
                 if ((int) $submitted[$line->id]['quantity'] > $available) {
                     throw ValidationException::withMessages(['items' => "Số lượng yêu cầu trả vượt mức còn có thể trả ({$available} {$line->unit})."]);
                 }

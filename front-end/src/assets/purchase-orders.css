@@ -316,6 +316,9 @@
 .purchase-order-summary strong { margin-top: var(--space-1); font-variant-numeric: tabular-nums; }
 
 .purchase-order-receipt-table input { min-width: 110px; }
+.purchase-order-receipt-table td:has(.receipt-lot) { min-width: 235px; }
+.receipt-lot { border: 1px solid var(--color-gray-200); border-radius: 8px; margin: 0 0 8px; padding: 8px; }
+.receipt-lot legend { padding-inline: 4px; font-weight: 600; }
 .purchase-order-link { color: var(--color-brand-ink); font-weight: var(--weight-semibold); }
 
 .purchase-order-pagination {

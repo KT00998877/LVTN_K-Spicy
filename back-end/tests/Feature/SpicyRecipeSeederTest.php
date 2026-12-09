@@ -2,6 +2,8 @@
 
 namespace Tests\Feature;
 
+use App\Models\{Ingredient, InventoryLot, User};
+use App\Services\InventoryService;
 use Database\Seeders\DatabaseSeeder;
 use Database\Seeders\InventorySeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -103,6 +105,37 @@ class SpicyRecipeSeederTest extends TestCase
 
             $this->assertSame([$code => 1], $actual, $slug);
         }
+    }
+
+    public function test_demo_inventory_seeds_lots_once_and_leaves_existing_stock_unchanged(): void
+    {
+        $legacy = Ingredient::create([
+            'code' => 'NL020', 'name' => 'Coca Cola đã có sẵn', 'unit' => 'lon',
+            'quantity_in_stock' => 18,
+        ]);
+        $this->seed(DatabaseSeeder::class);
+
+        $noodles = Ingredient::where('code', 'NL001')->firstOrFail();
+        $lot = InventoryLot::where('code', 'LO-MAU-NL001')->firstOrFail();
+        $quantity = $noodles->quantity_in_stock;
+        $this->assertSame($noodles->id, $lot->ingredient_id);
+        $this->assertSame($quantity, $lot->quantity_remaining);
+        $this->assertSame($noodles->expiry_date->toDateString(), $lot->expiry_date->toDateString());
+        $this->assertSame(
+            Ingredient::where('quantity_in_stock', '>', 0)->count() - 1,
+            InventoryLot::count(),
+        );
+        $this->assertDatabaseMissing('inventory_lots', ['ingredient_id' => $legacy->id]);
+
+        app(InventoryService::class)->decreaseStock([
+            'ingredient_id' => $noodles->id, 'type' => 'EXPORT', 'quantity' => 1,
+        ], User::firstOrFail()->id);
+        $this->seed(InventorySeeder::class);
+
+        $this->assertSame($quantity - 1, $noodles->fresh()->quantity_in_stock);
+        $this->assertSame($quantity - 1, $lot->fresh()->quantity_remaining);
+        $this->assertSame(18, $legacy->fresh()->quantity_in_stock);
+        $this->assertDatabaseMissing('inventory_lots', ['ingredient_id' => $legacy->id]);
     }
 
     private function chiliQuantity(string $slug): ?int

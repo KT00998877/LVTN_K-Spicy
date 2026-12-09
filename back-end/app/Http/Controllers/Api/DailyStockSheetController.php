@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\Ingredient;
 use App\Models\InventoryTransaction;
+use App\Services\InventoryLotService;
 use App\Services\InventoryService;
 use App\Services\ExpectedUsageService;
 use App\Services\MenuAvailabilityService;
@@ -76,10 +77,13 @@ class DailyStockSheetController extends Controller
 
         $reserved = $date === Carbon::now('Asia/Ho_Chi_Minh')->toDateString() && $sheet?->status !== 'CLOSED'
             ? app(MenuAvailabilityService::class)->pendingUsage() : null;
-        $items = array_map(function (array $item) use ($reserved) {
+        $usable = $reserved === null ? [] : app(InventoryLotService::class)->available(array_column($items, 'ingredient_id'));
+        $items = array_map(function (array $item) use ($reserved, $usable) {
             $item['reserved_qty'] = $reserved === null ? null : (int) ($reserved[$item['ingredient_id']] ?? 0);
             $item['available_estimate_qty'] = $item['expected_balance_qty'] !== null && $item['reserved_qty'] !== null
-                ? $item['expected_balance_qty'] - $item['reserved_qty'] : null;
+                ? max(0, ($usable[$item['ingredient_id']] ?? 0)
+                    - max(0, $item['system_stock_qty'] - $item['expected_balance_qty']) - $item['reserved_qty'])
+                : null;
             return $item;
         }, $items);
 

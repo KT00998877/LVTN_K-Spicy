@@ -22,6 +22,7 @@ export interface StockImportItem {
   rejection_reason: string | null
   subtotal: number
   expiry_date: string | null
+  lot_code: string | null
   supplier_lot_code: string | null
   note: string | null
   expiry_status?: 'OK' | 'NEAR_EXPIRY' | 'EXPIRED' | 'NONE'

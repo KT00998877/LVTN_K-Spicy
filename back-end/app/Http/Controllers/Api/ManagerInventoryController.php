@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\InventoryLot;
 use App\Models\InventoryTransaction;
 use App\Services\InventoryService;
 use Carbon\Carbon;
@@ -29,11 +30,19 @@ class ManagerInventoryController extends Controller
     /** GET /api/staff/dashboard/ingredients — danh sách + suppliers lookup */
     public function index(): JsonResponse
     {
+        $today = InventoryLot::today();
+        $balances = InventoryLot::query()
+            ->selectRaw('ingredient_id, SUM(quantity_remaining) AS assigned, SUM(CASE WHEN locked_at IS NULL AND DATE(expiry_date) > ? THEN quantity_remaining ELSE 0 END) AS usable', [$today])
+            ->groupBy('ingredient_id')->get()->keyBy('ingredient_id');
+
         return response()->json([
             'data' => DB::table('ingredients as i')
                 ->leftJoin('suppliers as s', 's.id', '=', 'i.supplier_id')
                 ->select('i.*', 's.name as supplier_name')
-                ->orderBy('i.name')->get()->map(function ($row) {
+                ->orderBy('i.name')->get()->map(function ($row) use ($balances) {
+                    $balance = $balances->get($row->id);
+                    $row->usable_quantity = (int) ($balance->usable ?? 0);
+                    $row->unassigned_quantity = max(0, (int) $row->quantity_in_stock - (int) ($balance->assigned ?? 0));
                     $row->quantity_in_stock = (int) $row->quantity_in_stock;
                     $row->min_stock_level = (int) $row->min_stock_level;
                     $row->import_price = (float) $row->import_price;
@@ -83,6 +92,7 @@ class ManagerInventoryController extends Controller
         $data = $request->validate([
             'ingredient_id' => ['required', 'integer', 'exists:ingredients,id'],
             'type'          => ['required', Rule::in(['EXPORT', 'WASTE'])],
+            'lot_id'        => ['nullable', 'integer', 'exists:inventory_lots,id'],
             'quantity'      => ['required', 'integer', 'min:1', 'max:9999999999'],
             'reason_code'   => ['required', Rule::in(['SUPPLIER_RETURN', 'OTHER_OUT', 'DAMAGED', 'EXPIRED', 'OTHER_WASTE'])],
             'note'          => ['required', 'string', 'max:2000'],

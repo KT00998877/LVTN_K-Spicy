@@ -2,12 +2,14 @@
 
 namespace Database\Seeders;
 
+use App\Models\{Ingredient, InventoryLot};
+use App\Services\InventoryLotService;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\DB;
 
 class InventorySeeder extends Seeder
 {
-    public function run(): void
+    public function run(InventoryLotService $lots): void
     {
         $categoryMap = [];
         foreach (
@@ -149,14 +151,11 @@ class InventorySeeder extends Seeder
 
         ];
         $ingredientIds = [];
+        $today = now(InventoryLot::TIMEZONE);
+        $expiry = $today->copy()->addMonths(3)->toDateString();
+
         foreach ($ingredients as $i) {
-            $existing = DB::table('ingredients')->where('code', $i['code'])->first();
-            if ($existing) {
-                $ingredientIds[$i['code']] = $existing->id;
-                continue;
-            }
-            $ingredientIds[$i['code']] = DB::table('ingredients')->insertGetId([
-                'code' => $i['code'],
+            $data = [
                 'name' => $i['name'],
                 'unit' => in_array($i['code'], $scaledIngredientCodes, true)
                     ? (in_array($i['code'], $volumeIngredientCodes, true) ? 'ml' : 'gram')
@@ -170,14 +169,24 @@ class InventorySeeder extends Seeder
                 'import_price' => in_array($i['code'], $scaledIngredientCodes, true)
                     ? round($i['import_price'] / 1000, 2)
                     : $i['import_price'],
-                'import_date' => now()->toDateString(),
-                'expiry_date' => now()->addMonths(3)->toDateString(),
+                'import_date' => $today->toDateString(),
+                'expiry_date' => $expiry,
                 'supplier_id' => $supplierId,
                 'ingredient_category_id' => $categoryMap[$this->categoryFor($i['code'])],
                 'is_active' => true,
-                'created_at' => now(),
-                'updated_at' => now(),
-            ]);
+            ];
+
+            $ingredientIds[$i['code']] = DB::transaction(function () use ($i, $data, $expiry, $lots) {
+                $ingredient = Ingredient::firstOrCreate(['code' => $i['code']], $data);
+                if ($ingredient->wasRecentlyCreated && $ingredient->quantity_in_stock > 0) {
+                    $lots->create($ingredient, $ingredient->quantity_in_stock, $expiry, [
+                        'code' => 'LO-MAU-'.$ingredient->code,
+                        'received_at' => $ingredient->created_at,
+                    ]);
+                }
+
+                return $ingredient->id;
+            });
         }
 
         DB::table('ingredients')->where('code', 'NL009')->where('name', 'Bột ớt Hàn Quốc cấp 5')

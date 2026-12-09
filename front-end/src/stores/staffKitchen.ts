@@ -64,22 +64,19 @@ export const useKitchenStore = defineStore('staffKitchen', {
         /**
          * Cập nhật trạng thái món.
          *
-         * Khi bếp bắt đầu nấu mà thiếu nguyên liệu, backend trả 409 kèm danh sách
-         * thiếu → hàm này ném ShortageError để UI mở dialog cho bếp quyết định.
-         * Gọi lại với allowShortage=true sau khi bếp chọn "Tiếp tục nấu".
+         * Thiếu nguyên liệu từ các lô có thể dùng giữ nguyên trạng thái món.
          */
         async updateItemStatus(
             orderId: number,
             itemId: number,
             status: 'PENDING' | 'PREPARING' | 'READY' | 'SERVED' | 'CANCELLED',
-            reason?: string,
-            allowShortage = false
+            reason?: string
         ): Promise<void> {
             if (this.updatingIds.includes(itemId)) return
             this.updatingIds.push(itemId)
             this.revision++
             try {
-                const result = await staffKitchen.updateItemStatus(orderId, itemId, status, reason, allowShortage)
+                const result = await staffKitchen.updateItemStatus(orderId, itemId, status, reason)
                 this.revision++
                 const entry = [...this.pendingItems, ...this.preparingItems, ...this.readyItems].find(e => e.item.id === itemId)
                 this.pendingItems = this.pendingItems.filter(e => e.item.id !== itemId)

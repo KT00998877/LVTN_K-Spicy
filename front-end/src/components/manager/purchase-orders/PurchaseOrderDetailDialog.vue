@@ -97,9 +97,9 @@
                   <tr><th>Nguyên liệu</th><th class="is-number">Dự kiến</th><th>Thực nhận</th><th>Chấp nhận</th><th>Từ chối / lý do</th><th>Thông tin lô hàng</th><th class="is-number">Thành tiền</th></tr>
                 </thead>
                 <tbody>
-                  <tr v-for="line in receiptLines" :key="line.purchase_order_item_id">
+                  <tr v-for="line in receiptLines" :key="line.id">
                     <td><strong>{{ line.ingredient_name }}</strong><br><span class="purchase-order-muted">{{ line.purchase_unit }}</span></td>
-                    <td class="is-number">{{ formatQuantity(expectedFor(line.purchase_order_item_id)) }}</td>
+                    <td class="is-number">{{ line.receipt_parent_item_id ? '—' : formatQuantity(expectedFor(line.purchase_order_item_id)) }}</td>
                     <td>
                       <label class="purchase-order-muted" :for="`delivered-${line.id}`">Số thực nhận</label>
                       <input :id="`delivered-${line.id}`" v-model.number="line.delivered_purchase_quantity" class="purchase-order-input" type="number" min="0" step="1" :disabled="receiptLocked || busy" />
@@ -114,11 +114,41 @@
                       <input v-if="rejectedFor(line) > 0" :id="`reason-${line.id}`" v-model.trim="line.rejection_reason" class="purchase-order-input" maxlength="500" :disabled="receiptLocked || busy" />
                     </td>
                     <td>
-                      <label class="purchase-order-muted" :for="`lot-${line.id}`">Mã lô trên bao bì (nếu có)</label>
-                      <input :id="`lot-${line.id}`" v-model.trim="line.supplier_lot_code" class="purchase-order-input" maxlength="60" :disabled="receiptLocked || busy" />
-                      <label class="purchase-order-muted" :for="`expiry-${line.id}`">HSD trên lô hàng thực nhận</label>
-                      <input :id="`expiry-${line.id}`" v-model="line.expiry_date" class="purchase-order-input" type="date" :disabled="receiptLocked || busy" />
-                      <small class="purchase-order-muted">Đối chiếu với nhãn hàng trước khi nhập kho.</small>
+                      <template v-if="receiptLocked">
+                        <RouterLink v-if="line.lot_code" :to="{ name: 'manager-stock-lots', query: { q: line.lot_code } }">{{ line.lot_code }}</RouterLink>
+                        <p v-else class="purchase-order-muted">{{ line.quantity ? 'Chưa có mã lô nội bộ' : 'Không nhập kho' }}</p>
+                        <p v-if="line.supplier_lot_code" class="purchase-order-muted">Mã bao bì {{ line.supplier_lot_code }}</p>
+                        <p v-if="line.expiry_date" class="purchase-order-muted">HSD {{ line.expiry_date.split('-').reverse().join('/') }}</p>
+                      </template>
+                      <template v-else-if="line.accepted_purchase_quantity > 0">
+                        <template v-if="line.lot_splits?.length">
+                          <fieldset v-for="(lot, index) in line.lot_splits" :key="index" class="receipt-lot">
+                            <legend>Lô {{ index + 1 }}</legend>
+                            <label class="purchase-order-muted">Số nhập ({{ line.purchase_unit }})
+                              <input v-model.number="lot.purchase_quantity" class="purchase-order-input" type="number" min="1" step="1" :disabled="busy" />
+                            </label>
+                            <label class="purchase-order-muted">Mã trên bao bì (nếu có)
+                              <input v-model.trim="lot.supplier_lot_code" class="purchase-order-input" maxlength="60" :disabled="busy" />
+                            </label>
+                            <label class="purchase-order-muted">HSD (bắt buộc khi xác nhận)
+                              <input v-model="lot.expiry_date" class="purchase-order-input" type="date" :disabled="busy" aria-required="true" />
+                            </label>
+                            <button class="purchase-order-button" type="button" :disabled="busy" @click="removeLot(line, index)">Bỏ lô {{ index + 1 }}</button>
+                          </fieldset>
+                          <button class="purchase-order-button" type="button" :disabled="busy || line.lot_splits.length >= 50" @click="addLot(line)">Thêm lô</button>
+                        </template>
+                        <template v-else>
+                          <label class="purchase-order-muted">Mã trên bao bì (nếu có)
+                            <input v-model.trim="line.supplier_lot_code" class="purchase-order-input" maxlength="60" :disabled="busy" />
+                          </label>
+                          <label class="purchase-order-muted">HSD (bắt buộc khi xác nhận)
+                            <input v-model="line.expiry_date" class="purchase-order-input" type="date" :disabled="busy" aria-required="true" />
+                          </label>
+                          <button v-if="line.accepted_purchase_quantity > 1" class="purchase-order-button" type="button" :disabled="busy" @click="addLot(line)">Tách lô</button>
+                        </template>
+                        <small class="purchase-order-muted">Mã lô nội bộ được cấp khi xác nhận nhập kho.</small>
+                      </template>
+                      <span v-else class="purchase-order-muted">Không nhập kho</span>
                     </td>
                     <td class="is-number">{{ formatMoney(line.accepted_purchase_quantity * line.purchase_unit_price) }}</td>
                   </tr>
@@ -300,6 +330,26 @@ async function createReceipt() {
   }
 }
 
+function addLot(line: PurchaseOrderReceiptItem) {
+  if (!line.lot_splits?.length) {
+    line.lot_splits = [{
+      purchase_quantity: line.accepted_purchase_quantity - 1,
+      supplier_lot_code: line.supplier_lot_code,
+      expiry_date: line.expiry_date,
+    }]
+  }
+  line.lot_splits.push({ purchase_quantity: 1, supplier_lot_code: null, expiry_date: null })
+}
+
+function removeLot(line: PurchaseOrderReceiptItem, index: number) {
+  line.lot_splits?.splice(index, 1)
+  if (line.lot_splits?.length === 1) {
+    line.supplier_lot_code = line.lot_splits[0]!.supplier_lot_code
+    line.expiry_date = line.lot_splits[0]!.expiry_date
+    line.lot_splits = null
+  }
+}
+
 function receiptPayload(): ReceiptPayload {
   return {
     note: order.value?.stock_import?.note ?? null,
@@ -310,6 +360,13 @@ function receiptPayload(): ReceiptPayload {
       rejection_reason: rejectedFor(line) > 0 ? line.rejection_reason : null,
       supplier_lot_code: line.supplier_lot_code || null,
       expiry_date: line.expiry_date || null,
+      ...(line.accepted_purchase_quantity > 0 && line.lot_splits ? {
+        lots: line.lot_splits.map(lot => ({
+          purchase_quantity: lot.purchase_quantity,
+          expiry_date: lot.expiry_date || null,
+          supplier_lot_code: lot.supplier_lot_code || null,
+        })),
+      } : {}),
     })),
   }
 }
@@ -325,6 +382,15 @@ async function persistReceipt(): Promise<boolean> {
   )
   if (invalidLine) {
     receiptError.value = 'Số thực nhận và số chấp nhận phải là số nguyên không âm; số chấp nhận không được vượt số thực nhận.'
+    await nextTick()
+    receiptErrorSummary.value?.focus()
+    return false
+  }
+  const wrongSplit = receiptLines.value.find(line => line.accepted_purchase_quantity > 0 && line.lot_splits?.length
+    && (line.lot_splits.some(lot => !Number.isInteger(lot.purchase_quantity) || lot.purchase_quantity < 1)
+      || line.lot_splits.reduce((sum, lot) => sum + lot.purchase_quantity, 0) !== line.accepted_purchase_quantity))
+  if (wrongSplit) {
+    receiptError.value = `${wrongSplit.ingredient_name}: tổng số lượng của các lô phải khớp với số nhập kho.`
     await nextTick()
     receiptErrorSummary.value?.focus()
     return false
@@ -357,6 +423,15 @@ async function saveReceipt() {
 
 async function confirmReceipt() {
   if (!order.value || busy.value) return
+  const today = currentLocalDateTime().slice(0, 10)
+  const invalidExpiry = receiptLines.value.find(line => line.accepted_purchase_quantity > 0
+    && (line.lot_splits?.length ? line.lot_splits : [line]).some(lot => !lot.expiry_date || lot.expiry_date <= today))
+  if (invalidExpiry) {
+    receiptError.value = `${invalidExpiry.ingredient_name}: hãy nhập HSD sau ngày hiện tại cho từng lô được nhập kho.`
+    await nextTick()
+    receiptErrorSummary.value?.focus()
+    return
+  }
   const confirmed = await appDialog.confirm({
     title: `Xác nhận nhập kho ${order.value.code}?`,
     message: `Hệ thống sẽ cộng ${formatQuantity(totalStockQuantity.value)} đơn vị tồn kho, ghi giao dịch và khóa phiếu kiểm nhận.`,
@@ -442,9 +517,7 @@ function formatDateTime(value: string | null) {
 }
 
 function currentLocalDateTime() {
-  const now = new Date()
-  const local = new Date(now.getTime() - now.getTimezoneOffset() * 60_000)
-  return local.toISOString().slice(0, 19).replace('T', ' ')
+  return new Date().toLocaleString('sv-SE', { timeZone: 'Asia/Ho_Chi_Minh' })
 }
 
 defineExpose({ open })

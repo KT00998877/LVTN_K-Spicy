@@ -115,6 +115,13 @@ class PurchaseOrderReceiptService
                     ]);
                 }
 
+                $splits = $input['lots'] ?? [];
+                if ($splits !== [] && (int) array_sum(array_column($splits, 'purchase_quantity')) !== $accepted) {
+                    throw ValidationException::withMessages([
+                        'items' => sprintf('%s: tổng số lượng các lô phải khớp số nhập kho.', $item->ingredient?->name ?? $item->ingredient_id),
+                    ]);
+                }
+
                 $rejected = $delivered - $accepted;
                 $rejectionReason = trim((string) ($input['rejection_reason'] ?? ''));
                 if ($rejected > 0 && $rejectionReason === '') {
@@ -137,6 +144,7 @@ class PurchaseOrderReceiptService
                     'rejected_purchase_quantity' => $rejected,
                     'rejection_reason' => $rejected > 0 ? $rejectionReason : null,
                     'subtotal' => $subtotal,
+                    'lot_splits' => $splits ?: null,
                     'expiry_date' => $input['expiry_date'] ?? null,
                     'supplier_lot_code' => $input['supplier_lot_code'] ?? null,
                 ]);

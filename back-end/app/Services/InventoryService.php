@@ -2,7 +2,7 @@
 
 namespace App\Services;
 
-use App\Models\{Ingredient, InventoryTransaction, PurchaseOrder, StockImport, Stocktake};
+use App\Models\{Ingredient, InventoryLot, InventoryTransaction, PurchaseOrder, StockImport, Stocktake};
 use App\Models\StockImportItem;
 use App\Models\StocktakeItem;
 use Carbon\Carbon;
@@ -31,6 +31,8 @@ use Illuminate\Validation\ValidationException;
  */
 class InventoryService
 {
+    public function __construct(private readonly InventoryLotService $lots) {}
+
     /* =====================================================================
      * 1. INCREASE STOCK (nhập kho)
      * =====================================================================
@@ -72,6 +74,16 @@ class InventoryService
                 }
             }
 
+            $expiry = $payload['expiry_date'] ?? null;
+            if (!$expiry || $expiry <= InventoryLot::today()) {
+                throw ValidationException::withMessages(['expiry_date' => 'HSD là bắt buộc và phải sau ngày hiện tại.']);
+            }
+            $lot = $this->lots->create($ingredient, $qty, $expiry, [
+                'stock_import_item_id' => $payload['stock_import_item_id'] ?? null,
+                'supplier_lot_code' => $payload['supplier_lot_code'] ?? null,
+                'received_at' => $payload['received_at'] ?? now(),
+            ]);
+
             $ingredient->update([
                 'quantity_in_stock' => $after,
                 'import_price'      => (float) $payload['unit_price'],
@@ -79,7 +91,7 @@ class InventoryService
                 'updated_at'        => now(),
             ]);
 
-            return $this->writeTransaction([
+            $transaction = $this->writeTransaction([
                 'ingredient_id' => $ingredient->id,
                 'type'          => 'IMPORT',
                 'quantity'      => $qty,
@@ -93,6 +105,9 @@ class InventoryService
                 'request_key'   => $payload['request_key'] ?? (string) Str::uuid(),
                 'transacted_at' => now(),
             ]);
+            $this->lots->record($transaction, [$lot->id => ['quantity' => $qty]]);
+
+            return $transaction;
         });
     }
 
@@ -142,12 +157,14 @@ class InventoryService
                 ]);
             }
 
+            $movements = $this->lots->take($ingredient, $qty, $payload);
+
             $ingredient->update([
                 'quantity_in_stock' => $after,
                 'updated_at'        => now(),
             ]);
 
-            return $this->writeTransaction([
+            $transaction = $this->writeTransaction([
                 'ingredient_id' => $ingredient->id,
                 'type'          => $type,
                 'quantity'      => -$qty,
@@ -162,6 +179,9 @@ class InventoryService
                 'request_key'   => $payload['request_key'] ?? (string) Str::uuid(),
                 'transacted_at' => now(),
             ]);
+            $this->lots->record($transaction, $movements);
+
+            return $transaction;
         });
     }
 
@@ -208,13 +228,33 @@ class InventoryService
             }
 
             $change = $after - $before;
+            $movements = $payload['lot_movements'] ?? [];
+            if ($movements !== []) {
+                $lots = InventoryLot::where('ingredient_id', $ingredient->id)->whereKey(array_keys($movements))
+                    ->orderBy('id')->lockForUpdate()->get()->keyBy('id');
+                if ($lots->count() !== count($movements) || array_sum($movements) !== $change) {
+                    throw ValidationException::withMessages(['quantity' => 'Điều chỉnh kho phải khớp với các lô hàng.']);
+                }
+                foreach ($movements as $lotId => $quantity) {
+                    $lot = $lots->get($lotId);
+                    if ($lot->quantity_remaining + $quantity < 0) {
+                        throw ValidationException::withMessages(['quantity' => 'Số lượng vượt tồn còn lại của lô.']);
+                    }
+                    $lot->increment('quantity_remaining', $quantity);
+                }
+            } elseif ($change !== 0 && ($payload['reference_type'] ?? null) !== 'order_item_restore'
+                && $this->lots->unassigned($ingredient) !== $before) {
+                throw ValidationException::withMessages([
+                    'expected_stock' => 'Tồn đếm lệch tồn hệ thống. Hãy điều chỉnh theo từng lô trong Kho hàng trước khi chốt sổ.',
+                ]);
+            }
 
             $ingredient->update([
                 'quantity_in_stock' => $after,
                 'updated_at'        => now(),
             ]);
 
-            return $this->writeTransaction([
+            $transaction = $this->writeTransaction([
                 'ingredient_id' => $ingredient->id,
                 'type'          => 'ADJUSTMENT',
                 'quantity'      => $change,
@@ -228,6 +268,9 @@ class InventoryService
                 'request_key'   => $payload['request_key'] ?? (string) Str::uuid(),
                 'transacted_at' => now(),
             ]);
+            $this->lots->record($transaction, array_map(fn ($quantity) => ['quantity' => $quantity], $movements));
+
+            return $transaction;
         });
     }
 
@@ -249,10 +292,6 @@ class InventoryService
         return DB::transaction(function () use ($import, $performedBy, $receivedAt) {
             // Khóa cùng trang sổ mà bếp dùng khi chốt để phiếu không chen vào sau giờ đếm.
             DB::table('daily_stock_sheets')->orderByDesc('business_date')->lockForUpdate()->first();
-            $latestCount = DB::table('daily_stock_sheets')->where('status', 'CLOSED')->orderByDesc('closed_at')->value('counted_at');
-            if ($latestCount && $receivedAt->lessThanOrEqualTo(Carbon::parse($latestCount))) {
-                throw ValidationException::withMessages(['received_at' => 'Hàng nhận trước hoặc đúng lần đếm đã chốt. Cần đối chiếu sổ trước khi ghi nhập.']);
-            }
             $purchaseOrder = null;
             if ($import->purchase_order_id) {
                 /** @var PurchaseOrder $purchaseOrder */
@@ -264,6 +303,11 @@ class InventoryService
             if ($locked->status === StockImport::STATUS_CONFIRMED) {
                 return $locked; // Idempotent.
             }
+            $latestCount = DB::table('daily_stock_sheets')->where('status', 'CLOSED')->orderByDesc('closed_at')->value('counted_at');
+            if ($latestCount && $receivedAt->lessThanOrEqualTo(Carbon::parse($latestCount))) {
+                throw ValidationException::withMessages(['received_at' => 'Hàng nhận trước hoặc đúng lần đếm đã chốt. Cần đối chiếu sổ trước khi ghi nhập.']);
+            }
+
             if ($locked->status === StockImport::STATUS_CANCELLED) {
                 throw ValidationException::withMessages([
                     'status' => 'Phiếu nhập đã bị huỷ, không thể xác nhận.',
@@ -275,23 +319,26 @@ class InventoryService
                 ]);
             }
 
-            // Chốt từng item → gọi increaseStock với reference_type='stock_import'.
-            // Lưu ý: increaseStock tự lockForUpdate, nên ta phải chấp nhận nested lockForUpdate
-            // (Postgres/MySQL đều cho phép nested locks cùng transaction).
-            foreach ($locked->items()->orderBy('ingredient_id')->lockForUpdate()->get() as $item) {
-                /** @var StockImportItem $item */
-                if ((int) $item->quantity === 0) {
-                    continue;
+            $date = max(InventoryLot::today(), $receivedAt->copy()->setTimezone(InventoryLot::TIMEZONE)->toDateString());
+            $items = $locked->items()->with('ingredient')->orderBy('ingredient_id')->orderBy('id')->lockForUpdate()->get();
+            foreach ($items as $line) {
+                if ((int) $line->quantity === 0) continue;
+
+                foreach ($this->receiptLots($line, $date) as $item) {
+                    $this->increaseStock([
+                        'ingredient_id'   => $item->ingredient_id,
+                        'quantity'        => (int) $item->quantity,
+                        'unit_price'      => (float) $item->unit_price,
+                        'stock_import_item_id' => $item->id,
+                        'expiry_date' => $item->expiry_date->toDateString(),
+                        'supplier_lot_code' => $item->supplier_lot_code,
+                        'received_at' => $receivedAt->copy()->setTimezone(config('app.timezone')),
+                        'note'            => sprintf('Phiếu nhập %s', $locked->code),
+                        'reference_type'  => 'stock_import',
+                        'reference_id'    => $locked->id,
+                        'request_key'     => \Ramsey\Uuid\Uuid::uuid5(\Ramsey\Uuid\Uuid::NAMESPACE_DNS, sprintf('stock_import:%d:item:%d', $locked->id, $item->id))->toString(),
+                    ], $performedBy);
                 }
-                $this->increaseStock([
-                    'ingredient_id'   => $item->ingredient_id,
-                    'quantity'        => (int) $item->quantity,
-                    'unit_price'      => (float) $item->unit_price,
-                    'note'            => sprintf('Phiếu nhập %s', $locked->code),
-                    'reference_type'  => 'stock_import',
-                    'reference_id'    => $locked->id,
-                    'request_key'     => \Ramsey\Uuid\Uuid::uuid5(\Ramsey\Uuid\Uuid::NAMESPACE_DNS, sprintf('stock_import:%d:item:%d', $locked->id, $item->id))->toString(),
-                ], $performedBy);
             }
 
             $locked->update([
@@ -316,6 +363,44 @@ class InventoryService
 
             return $locked->fresh('items', 'confirmer');
         });
+    }
+
+    /** Split a checked purchase line into individually returnable receipt lines. */
+    private function receiptLots(StockImportItem $line, string $date): array
+    {
+        $splits = $line->lot_splits ?? [];
+        $expiries = $splits === [] ? [$line->expiry_date?->toDateString()] : array_map(fn ($split) => $split['expiry_date'] ?? null, $splits);
+        foreach ($expiries as $expiry) {
+            if (!$expiry || $expiry <= $date) {
+                throw ValidationException::withMessages([
+                    'expiry_date' => sprintf('%s: mỗi lô nhập kho phải có HSD sau ngày hiện tại và ngày nhận hàng.', $line->ingredient?->name ?? $line->ingredient_id),
+                ]);
+            }
+        }
+        if ($splits === []) return [$line];
+
+        $lots = [];
+        foreach ($splits as $index => $split) {
+            $accepted = (int) $split['purchase_quantity'];
+            $item = $index === 0 ? $line : $line->replicate(['purchase_order_item_id']);
+            $rejected = $index === 0 ? (int) $line->rejected_purchase_quantity : 0;
+            $item->fill([
+                'receipt_parent_item_id' => $index === 0 ? null : $line->id,
+                'lot_splits' => null,
+                'purchase_quantity' => $accepted,
+                'quantity' => $accepted * (int) $line->conversion_quantity,
+                'delivered_purchase_quantity' => $accepted + $rejected,
+                'accepted_purchase_quantity' => $accepted,
+                'rejected_purchase_quantity' => $rejected,
+                'rejection_reason' => $index === 0 ? $line->rejection_reason : null,
+                'subtotal' => round($accepted * (float) $line->purchase_unit_price, 2),
+                'expiry_date' => $split['expiry_date'],
+                'supplier_lot_code' => $split['supplier_lot_code'] ?? null,
+            ])->save();
+            $lots[] = $item;
+        }
+
+        return $lots;
     }
 
     /* =====================================================================
@@ -433,6 +518,10 @@ class InventoryService
         } else {
             $matches = $matches && $existing->type === ($payload['type'] ?? 'IMPORT')
                 && abs((int) $existing->quantity) === (int) $payload['quantity'];
+        }
+
+        if (isset($payload['lot_id'])) {
+            $matches = $matches && $existing->lots()->whereKey($payload['lot_id'])->exists();
         }
 
         if (!$matches) {

@@ -12,6 +12,7 @@ use App\Models\User;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
+use Tests\Support\VerifiedInventory;
 use Tests\TestCase;
 
 /**
@@ -27,6 +28,7 @@ use Tests\TestCase;
  */
 class DailyStockSheetFormulaTest extends TestCase
 {
+    use VerifiedInventory;
     protected function setUp(): void
     {
         parent::setUp();
@@ -188,6 +190,8 @@ class DailyStockSheetFormulaTest extends TestCase
             $table->foreignId('user_id');
             $table->foreignId('role_id');
         });
+
+        $this->installLotSchema();
 
         // Đăng nhập sẵn bằng user KITCHEN (bếp được xem/chốt sổ kho ngày).
         $user = User::create([

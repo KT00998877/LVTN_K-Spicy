@@ -18,7 +18,7 @@ class ManagerPurchaseOrderReceiptTest extends TestCase
     public function test_manager_can_receive_a_sent_order_and_count_only_accepted_stock_once(): void
     {
         $this->seed(DatabaseSeeder::class);
-        $manager = User::where('email', 'manager@micay.local')->firstOrFail();
+        $manager = User::where('email', 'manager@kspicy.com')->firstOrFail();
         $ingredient = Ingredient::where('code', 'NL003')->firstOrFail();
         $packaging = IngredientPackaging::where('ingredient_id', $ingredient->id)
             ->where('purchase_unit', 'kg')->firstOrFail();
@@ -56,6 +56,7 @@ class ManagerPurchaseOrderReceiptTest extends TestCase
             'accepted_purchase_quantity' => 1,
             'rejection_reason' => 'Damaged packaging',
             'supplier_lot_code' => 'LOT-01',
+            'expiry_date' => now()->addMonth()->toDateString(),
         ]]])->assertOk()->assertJsonPath('data.stock_import.items.0.supplier_lot_code', 'LOT-01');
         $this->assertSame($stockBefore, $ingredient->fresh()->quantity_in_stock);
 
@@ -85,7 +86,7 @@ class ManagerPurchaseOrderReceiptTest extends TestCase
             ->assertJsonPath('data.status', 'RECEIVED');
         $this->assertSame($stockBefore, $ingredient->fresh()->quantity_in_stock);
 
-        Sanctum::actingAs(User::where('email', 'supplier@micay.local')->firstOrFail());
+        Sanctum::actingAs(User::where('email', 'supplier@kspicy.com')->firstOrFail());
         $this->postJson($order.'/receive', $payload)->assertForbidden();
         $this->getJson('/api/staff/supplier/purchase-orders')->assertNotFound();
     }

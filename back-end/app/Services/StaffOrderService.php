@@ -311,14 +311,11 @@ class StaffOrderService
     /**
      * Cập nhật status 1 order_item (theo state machine).
      *
-     * @param  bool  $allowShortage  true = bếp đã xem cảnh báo thiếu nguyên liệu và chọn
-     *                              "tiếp tục nấu" hoặc xác nhận món đã hoàn thành.
-     *
      * @return array{order:array, shortages:array, request_code:?string}
      */
-    public function updateItemStatus(int $orderId, int $itemId, string $status, ?string $reason = null, ?User $byUser = null, bool $allowShortage = false): array
+    public function updateItemStatus(int $orderId, int $itemId, string $status, ?string $reason = null, ?User $byUser = null): array
     {
-        return DB::transaction(function () use ($orderId, $itemId, $status, $reason, $byUser, $allowShortage) {
+        return DB::transaction(function () use ($orderId, $itemId, $status, $reason, $byUser) {
             /** @var Order|null $order */
             $order = Order::with('items')->lockForUpdate()->find($orderId);
             if (!$order) {
@@ -376,11 +373,7 @@ class StaffOrderService
             if ($status === 'PREPARING' || ($status === 'READY' && $item->inventory_deducted_at === null)) {
                 // Món xác nhận trực tiếp từ hàng chờ được trừ kho khi hoàn thành.
                 abort_if($byUser === null, 403, 'Cần đăng nhập để cập nhật món bếp.');
-                $consumption = app(InventoryConsumptionService::class)->deductForItem(
-                    $item,
-                    $byUser,
-                    $allowShortage,
-                );
+                $consumption = app(InventoryConsumptionService::class)->deductForItem($item, $byUser);
                 if (!$consumption['deducted']) {
                     // Rollback toàn bộ transaction để trạng thái món không đổi.
                     throw new ShortageDetectedException($consumption['shortages']);
@@ -396,15 +389,6 @@ class StaffOrderService
                 if ($shortages === []) {
                     $shortages = app(InventoryConsumptionService::class)->checkShortage($item)['shortages'];
                 }
-            }
-
-            if ($status === 'CANCELLED' && $item->inventory_deducted_at !== null && $byUser) {
-                // Món đã bắt đầu nấu (đã trừ kho) mà bị hủy → hoàn lại đúng phần đã trừ.
-                app(InventoryConsumptionService::class)->restoreForItem(
-                    $item,
-                    $byUser,
-                    $reason ?? 'Bếp hủy món',
-                );
             }
 
             if ($status === 'CANCELLED' && $reason && str_contains($reason, 'Hết nguyên liệu')) {
