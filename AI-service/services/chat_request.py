@@ -18,6 +18,7 @@ _ALIASES = {
     "btuoc": "bach tuoc", "bachtuoc": "bach tuoc", "b tuoc": "bach tuoc", "b.tuoc": "bach tuoc",
     "7up": "7-up", "7 up": "7-up",
 }
+
 _ALIAS_PATTERN = re.compile(r"\b(?:(?<!\d )km|" + "|".join(re.escape(word) for word in _ALIASES if word != "km") + r")\b")
 _POLITENESS = r"(?:\s+(?:nha|nhe|voi|di|a|vay|thoi))+$"
 CART_SIZE_PROMPT = "Bạn chọn tô nhỏ hay tô lớn"
@@ -84,6 +85,18 @@ def cart_command_body(clause: str) -> str | None:
         )
         if _FOOD_ORDER_ITEM.match(body) and not asks_question:
             return re.sub(r"\s+(?:vao\s+)?gio(?: hang)?$", "", body)
+    # No verb, but a dish name plus an explicit amount ("mi cay lon 3 do 1 cai")
+    # is still an order. Requiring a unit avoids treating a bare dish name as one.
+    bare = _FOOD_ORDER_ITEM.match(_fix_noodle_typo(clause))
+    if bare and re.search(r"\b\d+\s*(?:" + _DISH_UNITS + r")\b", clause):
+        return clause
+    # A specific noodle type alone ("mi cay bo") starts an order too: the bot
+    # then asks for size, quantity and spice level. Questions stay out of it.
+    if (
+        re.match(r"^(?:my|mi)(?:\s+cay)?\s+(?:" + _NOODLE_TYPE.pattern + r")\s*$", _fix_noodle_typo(clause))
+        and not re.search(r"\b(?:bao nhieu(?: tien)?|gia|con(?: hang)? khong|co khong|o dau)\b", clause)
+    ):
+        return clause
     return None
 
 
@@ -163,10 +176,46 @@ def _cart_draft(body: str) -> CartDraft:
     amount = re.match(r"^(\d+)(?:\s+(?:" + _DISH_UNITS + r")\b)?(?:\s+|$)", body)
     quantity = int(amount[1]) if amount else None
     name = body[amount.end():] if amount else body
+    if quantity is None:
+        # "mi cay lon 1 cai": the amount can trail the dish name. "lon" is left
+        # out on purpose because it doubles as the bowl size.
+        trailing = re.search(r"\s+(\d+)\s+(?:to|phan|suat|mon|cai|ly|chai)\b", body)
+        if trailing:
+            quantity = int(trailing[1])
+            name = f"{body[:trailing.start()]} {body[trailing.end():]}"
     name = menu_name_key(re.sub(r"^mon\s+", "", name.strip()))
+    name = _fix_noodle_typo(name)
     if name in _UNSPECIFIED_ITEMS and name != "mi cay":
         name = ""
     return CartDraft(name, quantity, spicy_level)
+
+
+# Common misspellings for the dish type. "my cay bo" (y instead of ì) is the
+# most frequent typo, so it is folded before any matching happens.
+_NOODLE_TYPO = re.compile(r"^my(\s+cay)?(\s|$)|^mi cay(\s|$)")
+_SIZE_WORD = re.compile(r"^(?:to|phan|size|co)\s+")
+_SIZE_VALUE = r"(nho|lon)"
+_SPICE_ONLY = re.compile(r"^(?:" + _SPICE_OPTION + r")$")
+_QUANTITY_ONLY = re.compile(r"^(\d+)(?:\s+(?:" + _DISH_UNITS + r"))?$")
+
+
+def _fix_noodle_typo(name: str) -> str:
+    return re.sub(r"^my(\s+cay)?(?=\s|$)", "mi cay", name)
+
+
+def _apply_cart_followups(draft: CartDraft, messages: list[str]) -> CartDraft | None:
+    """Apply one or more follow-up replies to a draft.
+
+    A customer rarely answers one slot per turn: "lon, 2, 3" means size, quantity
+    and spice level at once. Every token group is matched independently, in any
+    order, instead of demanding the whole reply be a single field.
+    """
+    current: CartDraft | None = draft
+    for message in messages:
+        if current is None:
+            return None
+        current = _apply_cart_followup(current, message)
+    return current
 
 
 def single_cart_draft(message: str) -> CartDraft | None:
@@ -194,55 +243,134 @@ def parse_cart_lines(body: str) -> list[CartLine]:
 def _apply_cart_followup(draft: CartDraft, message: str) -> CartDraft | None:
     choice = re.sub(_POLITENESS, "", normalize_chat_text(message).rstrip(".!?"))
     choice = re.sub(r"^(?:cho minh|cho toi|lay|chon)\s+", "", choice)
-    if spice := re.fullmatch(_SPICE_OPTION, choice):
-        return CartDraft(draft.name, draft.quantity, int(spice[1] or spice[2]))
-    if choice == "khong cay":
-        return CartDraft(draft.name, draft.quantity, 0)
-    if amount := re.fullmatch(
-        r"(\d+)(?:\s+(" + _DISH_UNITS + r"))?(?:\s+(?:" + _SPICE_OPTION + r"))?", choice,
-    ):
-        spice = amount[3] or amount[4]
-        if amount[2] or spice or draft.quantity is None or not 1 <= draft.quantity <= 99:
-            return CartDraft(
-                draft.name, int(amount[1]), int(spice) if spice is not None else draft.spicy_level,
-            )
-    if size := re.fullmatch(r"(?:(?:to|phan|size|co)\s+)*(nho|lon)", choice):
-        if draft.name.startswith("mi cay "):
-            name = re.sub(r"\s+(?:nho|lon)$", "", draft.name)
-            return CartDraft(f"{name} {size[1]}", draft.quantity, draft.spicy_level)
-    if draft.name == "mi cay" and _NOODLE_TYPE.fullmatch(choice):
-        return CartDraft(f"mi cay {choice}", draft.quantity, draft.spicy_level)
-    if draft.needs_item and re.fullmatch(r"(?:mon |mi (?:cay )?)[\w -]+", choice):
-        item = _cart_draft(choice)
-        if not item.needs_item:
-            spice = item.spicy_level if item.spicy_level is not None else draft.spicy_level
-            return CartDraft(item.name, draft.quantity, spice)
-    return None
+    if not choice:
+        return None
+
+    # Read each slot independently, wherever it appears in the reply, so a
+    # combined answer ("lon 2 cap 3", "2,3", "lon, 2, 3") fills everything at
+    # once instead of needing one field per turn.
+    name = draft.name
+    quantity = draft.quantity
+    spice = draft.spicy_level
+    touched = False
+
+    if spice_match := re.search(r"(?<!\S)(?:" + _SPICE_OPTION + r")", choice):
+        spice = int(spice_match[1] or spice_match[2])
+        touched = True
+        choice = f"{choice[:spice_match.start()]} {choice[spice_match.end():]}"
+    if quantity_match := re.search(r"(?<!\S)(\d+)\s+(?:" + _DISH_UNITS + r")\b", choice):
+        quantity = int(quantity_match[1])
+        touched = True
+        choice = f"{choice[:quantity_match.start()]} {choice[quantity_match.end():]}"
+    if size := re.search(r"\b(?:" + _SIZE_VALUE + r")\b", choice):
+        if name.startswith("mi cay "):
+            name = re.sub(r"\s+(?:nho|lon)$", "", name) + f" {size[1]}"
+            touched = True
+            choice = f"{choice[:size.start()]} {choice[size.end():]}"
+    if re.search(r"\bkhong cay\b", choice):
+        spice = 0
+        touched = True
+        choice = re.sub(r"\bkhong cay\b", " ", choice)
+
+    # Whatever is left: a dish name (when the draft still lacks one) and bare
+    # numbers, which fill the remaining slots in order.
+    rest = re.sub(r"\s*(?:,|;|\bvà\b|\bva\b|\bvoi\b|\bcung\b|\+)\s*", " ", choice).strip()
+    if rest and (draft.needs_item or name in {"", "mi cay"}) and (item := _cart_draft(rest)) and not item.needs_item:
+        name = item.name
+        spice = item.spicy_level if item.spicy_level is not None else spice
+        quantity = item.quantity if item.quantity is not None else quantity
+        touched = True
+        rest = ""
+    bare = [int(value) for value in re.findall(r"(?<!\S)(\d+)(?!\S)", rest)]
+    if bare:
+        touched = True
+    if len(bare) == 1 and quantity is not None and spice is None and bare[0] <= 7:
+        spice = bare[0]
+        bare = []
+    # "2,3" with both slots open: the first number is the quantity.
+    if len(bare) == 2 and spice is None and bare[1] <= 7:
+        quantity, spice = bare
+        bare = []
+    for value in bare:
+        if quantity is None:
+            quantity = value
+        elif spice is None and 0 <= value <= 7:
+            spice = value
+        else:
+            quantity = value
+
+    if not touched:
+        return None
+    if quantity is not None and not 1 <= quantity <= 99:
+        return None
+    if spice is not None and not 0 <= spice <= 7:
+        return None
+    return CartDraft(_fix_noodle_typo(name), quantity, spice)
 
 
-def active_cart_draft(history: list[dict]) -> CartDraft | None:
-    """Recover a draft only from consecutive clarification turns in this session."""
+def draft_from_metadata(pending_draft: dict | None) -> CartDraft | None:
+    """Rebuild a draft from the structured value stored by the previous turn."""
+    if not isinstance(pending_draft, dict):
+        return None
+    name = str(pending_draft.get("name") or "").strip()
+    if not name:
+        return None
+    quantity = pending_draft.get("quantity")
+    spice = pending_draft.get("spicy_level")
+    return CartDraft(
+        _fix_noodle_typo(menu_name_key(name)),
+        int(quantity) if isinstance(quantity, (int, float)) and 1 <= int(quantity) <= 99 else None,
+        int(spice) if isinstance(spice, (int, float)) and 0 <= int(spice) <= 7 else None,
+    )
+
+
+def draft_to_metadata(draft: CartDraft | None) -> dict | None:
+    """Serialize a draft so the caller can send it back on the next message."""
+    if draft is None:
+        return None
+    return {"name": draft.name, "quantity": draft.quantity, "spicy_level": draft.spicy_level}
+
+
+# A clarification is any assistant turn that asks for missing order details.
+# Matching by shape (question + order words) instead of exact template text lets
+# a paraphrased model reply still carry the draft forward.
+_CLARIFICATION_HINT = re.compile(
+    r"(nho hay lon|co nao|bao nhieu|cap (?:do )?cay|ten mon|mon nao|loai mi|"
+    r"chon to|so luong|may phan)",
+)
+
+
+def _is_clarification(reply: str) -> bool:
+    normalized = normalize_diacritics(reply)
+    return bool("?" in reply and _CLARIFICATION_HINT.search(normalized))
+
+
+def active_cart_draft(history: list[dict], pending_draft: dict | None = None) -> CartDraft | None:
+    """Recover a draft from consecutive clarification turns in this session.
+
+    The structured `pending_draft` sent by the caller wins: it survives a
+    model that paraphrases its question. Text scanning stays as the fallback
+    for clients that do not send it.
+    """
+    structured = draft_from_metadata(pending_draft)
     prompts = (
         CART_QUANTITY_PROMPT, CART_ITEM_PROMPT, CART_NOODLE_PROMPT, CART_SPICE_PROMPT, CART_SIZE_PROMPT,
         CART_SIZE_REMINDER, "Bạn muốn thêm món nào và bao nhiêu phần?",
         "Bạn muốn xem thông tin hay thêm món vào giỏ? Nếu muốn thêm món, hãy cho mình tên món và số lượng nhé.",
     )
     followups = []
-    for index in range(len(history) - 2, -1, -2):
+    end = len(history) if len(history) % 2 == 0 else len(history) - 1
+    for index in range(end - 2, -1, -2):
         previous, reply = history[index:index + 2]
         if previous["role"] != "user" or reply["role"] != "assistant":
-            return None
-        if not any(prompt in reply["content"] for prompt in prompts):
-            return None
+            return structured
+        if not any(prompt in reply["content"] for prompt in prompts) and not _is_clarification(reply["content"]):
+            return structured
         draft = single_cart_draft(previous["content"])
         if draft is not None:
-            for followup in reversed(followups):
-                draft = _apply_cart_followup(draft, followup)
-                if draft is None:
-                    return None
-            return draft
+            return _apply_cart_followups(draft, list(reversed(followups))) or structured
         followups.append(previous["content"])
-    return None
+    return structured
 
 
 def resume_cart_details(message: str, draft: CartDraft | None) -> str:

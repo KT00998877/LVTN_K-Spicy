@@ -252,7 +252,10 @@ onMounted(async () => {
                                     location: msg.metadata.quick_action.prefill.location,
                                 } : {} }"
                                 @click="store.close()"
-                            >Đặt bàn</RouterLink>
+                            >
+                                <span>Đặt bàn</span>
+                                <span class="chatbot-msg__booking-arrow" aria-hidden="true">→</span>
+                            </RouterLink>
                         </div>
                     </div>
                 </template>
@@ -551,17 +554,25 @@ onMounted(async () => {
 .chatbot-msg__links a:focus-visible,
 .chatbot-msg__booking:focus-visible { outline: 2px solid #a8122a; outline-offset: 3px; }
 .chatbot-msg__booking {
-    display: inline-flex;
+    display: flex;
     align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    width: 100%;
     min-height: 44px;
     margin-top: 12px;
-    padding: 0 16px;
+    padding: 0 14px;
     border-radius: 10px;
     background: #a8122a;
     color: #fff;
     font-weight: 600;
+    white-space: normal;
     text-decoration: none;
+    transition: background 0.15s ease, transform 0.15s ease;
 }
+.chatbot-msg__booking:hover { background: #84212b; }
+.chatbot-msg__booking:active { transform: scale(0.99); }
+.chatbot-msg__booking-arrow { font-size: 16px; line-height: 1; opacity: 0.9; }
 
 .chatbot-typing {
     display: inline-flex;

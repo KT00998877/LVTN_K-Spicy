@@ -128,7 +128,7 @@ class ToolRegistry:
         
         self.register(ToolSpec(
             name="menu_item_detail",
-            description="Get detailed information about a specific menu item by its slug.",
+            description="Get detailed information about a specific menu item by its slug, including its ingredient list (thành phần). Use it whenever a customer asks what a dish contains or whether it has a specific ingredient.",
             parameters={
                 "type": "object",
                 "properties": {

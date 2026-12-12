@@ -337,6 +337,10 @@ class ChatbotController extends Controller
             if ($menuSuggestions) {
                 $metadata['menu_suggestions'] = $menuSuggestions;
             }
+            // Carry an unfinished order to the next turn (see callAiService).
+            if (!empty($aiResponse['pending_draft']) && is_array($aiResponse['pending_draft'])) {
+                $metadata['pending_draft'] = $aiResponse['pending_draft'];
+            }
 
             // Handle confirmation flow for write tools
             $confirmationRequired = false;
@@ -935,6 +939,15 @@ class ChatbotController extends Controller
             'messages' => $messages,
             'use_tools' => $useTools,
         ];
+
+        // A half-filled order survives turns through metadata instead of being
+        // re-parsed from the model's wording, which changes every reply.
+        $recent = $session->messages()->orderByDesc('id')->limit(10)->get();
+        $pendingDraft = $recent->first(fn ($m) => !empty($m->metadata['pending_draft']))
+            ?->metadata['pending_draft'] ?? null;
+        if ($pendingDraft) {
+            $payload['pending_draft'] = $pendingDraft;
+        }
 
         // Forward the customer's Sanctum token so AI Service can call
         // authenticated Laravel endpoints (cart, orders, voucher preview).

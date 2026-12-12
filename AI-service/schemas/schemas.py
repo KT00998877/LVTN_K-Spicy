@@ -84,6 +84,13 @@ class ChatRequest(BaseModel):
                     "AI Service can call authenticated Laravel endpoints",
         max_length=4096,
     )
+    pending_draft: Optional[dict] = Field(
+        default=None,
+        description="Unfinished cart draft carried over from the previous turn "
+                    "(e.g. {'name': 'mi cay bo', 'quantity': 2, 'spicy_level': 3}). "
+                    "Lets the bot continue a multi-turn order even when the model "
+                    "paraphrases its clarification question.",
+    )
 
     model_config = {
         "json_schema_extra": {
@@ -185,6 +192,10 @@ class ChatResponse(BaseModel):
     quick_action: Optional[QuickAction] = Field(
         default=None,
         description="UI action the frontend should offer (e.g. open the reservation form)",
+    )
+    pending_draft: Optional[dict] = Field(
+        default=None,
+        description="Unfinished cart draft the caller should send back with the next message",
     )
     timestamp: datetime = Field(
         default_factory=datetime.utcnow,

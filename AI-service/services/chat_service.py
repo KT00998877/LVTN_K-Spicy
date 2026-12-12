@@ -156,6 +156,39 @@ def is_negated_cart_request(message: str) -> bool:
 
 
 _MENU_AVAILABILITY = re.compile(r"(?:quan\s+)?co ban (?P<name>.+?) khong(?: a| nhi| vay)?[?!. ]*")
+_TABLE_AVAILABILITY = re.compile(
+    r"\b(?:con|het|khong con)\s+(?:ban|cho)(?: trong| trong)?\b"
+    r"|\b(?:ban|cho)\s+(?:trong|con trong)\b"
+    r"|\b\d{1,2}\s*(?:nguoi|khach)\b(?=[^?!.]*\b(?:con|trong|duoc|khong|chua|cho|hom nay|toi nay|ngay mai|\d{1,2}\s*(?:h|gio))\b)"
+)
+
+_INGREDIENT_ASK = re.compile(
+    r"\bco\s+(?P<ingredient>hanh|toi|ot|pho mai|trung|thit|tom|muc|ga|bo|hai san|xuc xich|kim chi|banh gao)\b"
+    r"|\b(?:khong an duoc|di ung|khong dung duoc)\s+(?P<avoid>hanh|toi|ot|pho mai|trung|thit|tom|muc|ga|bo|hai san|xuc xich|kim chi|banh gao)\b"
+)
+_INGREDIENT_DISH_ASK = re.compile(r"^(?:mon\s+)?(?P<dish>.+?)\s+(?:co|gom)\s+(?:gi|nhung gi)[?!. ]*$")
+_INGREDIENT_GENERIC_DISHES = {
+    "menu", "thuc don", "quan", "nha hang", "hom nay", "gi", "mon nao", "mon gi", "co", "khong",
+}
+
+
+def is_ingredient_question(message: str) -> bool:
+    """Questions about what a dish contains, answered from the recipe data."""
+    normalized = normalize_chat_text(message)
+    if re.search(r"\b(?:nguyen lieu|thanh phan)\b", normalized) or _INGREDIENT_ASK.search(normalized):
+        return True
+    match = _INGREDIENT_DISH_ASK.match(normalized.strip())
+    return bool(match and match.group("dish").strip() not in _INGREDIENT_GENERIC_DISHES)
+
+
+def _ingredient_summary(ingredients: Any) -> str:
+    """Join the ingredient list returned by Laravel into a short Vietnamese phrase."""
+    if not isinstance(ingredients, list):
+        return ""
+    names = [str(item.get("name", "")).strip() for item in ingredients if isinstance(item, dict) and item.get("name")]
+    return ", ".join(dict.fromkeys(names))
+
+
 _CHEAPEST_NOODLES = re.compile(r"(?:mon )?mi cay re nhat(?: la)?(?: gia)?(?: bao nhieu)?(?: vay| a)?[?!. ]*")
 
 
@@ -198,6 +231,12 @@ def detect_intent(message: str) -> str:
     # Menu queries
     if _MENU_AVAILABILITY.fullmatch(normalized.strip()):
         return "get_menu"
+    # Table availability for a party size / time is a reservation check, not a menu search.
+    if _TABLE_AVAILABILITY.search(normalized):
+        return "make_reservation"
+    # Ingredient questions ("món nào có hành", "thành phần món này") need the recipe data.
+    if is_ingredient_question(message):
+        return "ask_ingredient"
     menu_keywords = ["menu", "thực đơn", "danh mục", "món", "món gì", "có gì"]
     if any(matches_whole_word(msg_lower, k, tokens) for k in menu_keywords):
         return "get_menu"
@@ -673,6 +712,7 @@ class BusinessToolService:
         # Offer the union of tools needed by each recognized intent.
         tool_sets = {
             'get_menu': {'menu_lookup', 'menu_item_detail'},
+            'ask_ingredient': {'menu_lookup', 'menu_item_detail'},
             'get_price': {'menu_lookup', 'menu_item_detail'},
             'add_to_cart': {'menu_lookup', 'menu_item_detail', 'cart_add_item'},
             'get_promotion': {'promotion_list', 'flash_sale_list', 'voucher_preview'},
@@ -825,6 +865,10 @@ class BusinessToolService:
                 "reply": f"Bạn thích ăn cay nhiều thì có thể thử {names}. Khi chọn mì cay, bạn có thể chọn cấp cay phù hợp, tối đa cấp 7.",
                 "model": "live-api",
             }
+
+        ingredient_answer = await self._answer_ingredient_question(message, user_id, user_token)
+        if ingredient_answer is not None:
+            return ingredient_answer
 
         live_answer = await self._answer_menu_requests(message, user_id, user_token)
         if live_answer is not None:
@@ -1329,6 +1373,89 @@ Với các thông tin chung (địa chỉ, giờ mở cửa), bạn có thể tr
                 reply += await self._suggest_spicy_noodles(user_id, user_token)
         return {"intent": intent, "reply": reply, "model": "live-api"}
 
+    _INGREDIENT_NAMES = {
+        "hanh": "hành", "toi": "tỏi", "ot": "ớt", "pho mai": "phô mai", "trung": "trứng",
+        "thit": "thịt", "tom": "tôm", "muc": "mực", "ga": "gà", "bo": "bò",
+        "hai san": "hải sản", "xuc xich": "xúc xích", "kim chi": "kim chi", "banh gao": "bánh gạo",
+    }
+
+    async def _answer_ingredient_question(
+        self, message: str, user_id: int | None, user_token: str | None,
+    ) -> Optional[dict[str, Any]]:
+        """Answer "món nào có X" / "thành phần món Y" from the real recipe list of each dish."""
+        normalized = normalize_chat_text(message)
+        match = _INGREDIENT_ASK.search(normalized)
+        if not match and not re.search(r"\b(?:nguyen lieu|thanh phan)\b", normalized) and not is_ingredient_question(message):
+            return None
+        ingredient = (match.group("ingredient") or match.group("avoid")) if match else None
+        ingredient_label = self._INGREDIENT_NAMES.get(ingredient, ingredient) if ingredient else None
+
+        # Prefer the exact dish the customer named, otherwise scan the whole menu.
+        dish_name = None
+        for candidate in split_chat_clauses(message):
+            named = named_menu_query(candidate)
+            if named:
+                dish_name = named
+                break
+        if not dish_name:
+            dish_match = _INGREDIENT_DISH_ASK.match(normalized.strip())
+            if dish_match:
+                dish_name = menu_name_key(dish_match.group("dish"))
+            elif match and match.group("ingredient"):
+                prefix = re.sub(r"^(?:mon|toi muon hoi|hoi|xem)\s+", "", normalized[:match.start()].strip(" ?!.,"))
+                if prefix and prefix not in _INGREDIENT_GENERIC_DISHES and prefix not in {"nao", "gi", "khong"}:
+                    dish_name = menu_name_key(prefix)
+        arguments: dict[str, Any] = {"per_page": 50}
+        if dish_name:
+            arguments["search"] = dish_name
+
+        result = await self._tool_executor.execute(
+            tool_name="menu_lookup", arguments=arguments, user_id=user_id, user_token=user_token,
+        )
+        items = self._unwrap_data(result.data)
+        if not result.success or not isinstance(items, list):
+            return {"intent": "ask_ingredient", "reply": "Mình chưa tra được thành phần món lúc này. Bạn thử lại sau nhé.", "model": "live-api"}
+        if dish_name:
+            key = menu_name_key(dish_name)
+            scoped = [item for item in items if menu_name_key(item.get("name", "")) == key] or [
+                item for item in items if menu_name_key(item.get("name", "")) in {key + " nho", key + " lon"}
+            ]
+            if not scoped:
+                return {"intent": "ask_ingredient", "reply": f"Mình chưa tìm thấy món {dish_name} trên thực đơn. Bạn nhắn lại tên món giúp mình nhé.", "model": "live-api"}
+            items = scoped
+
+        if ingredient:
+            contains = []
+            for item in items:
+                names = [normalize_chat_text(str(i.get("name", ""))) for i in (item.get("ingredients") or []) if isinstance(i, dict)]
+                if any(ingredient in name for name in names):
+                    contains.append(item["name"])
+            if dish_name and not contains:
+                return {"intent": "ask_ingredient", "reply": f"Món {items[0]['name'] if items else dish_name} không có {ingredient_label} trong công thức.", "model": "live-api"}
+            unique = list(dict.fromkeys(re.sub(r"\s+(nho|lon)$", "", name) for name in contains))
+            if unique:
+                avoid = bool(match and match.group("avoid"))
+                if dish_name:
+                    reply = f"Các món {re.sub(r'\s+(nho|lon)$', '', dish_name)} có {ingredient_label}: " + ", ".join(unique[:8]) + "."
+                elif avoid:
+                    reply = f"Bạn nên tránh các món có {ingredient_label}: " + ", ".join(unique[:8]) + "."
+                else:
+                    reply = f"Các món có {ingredient_label}: " + ", ".join(unique[:8]) + "."
+                return {"intent": "ask_ingredient", "reply": reply, "model": "live-api"}
+            return {
+                "intent": "ask_ingredient",
+                "reply": f"Hiện không có món nào dùng {ingredient_label} trong công thức. Bạn thử hỏi nguyên liệu khác nhé.",
+                "model": "live-api",
+            }
+
+        item = items[0] if items else None
+        if not item:
+            return {"intent": "ask_ingredient", "reply": "Mình chưa tìm thấy món bạn nhắc tới. Bạn cho mình tên món nhé.", "model": "live-api"}
+        summary = _ingredient_summary(item.get("ingredients"))
+        reply = (f"{item['name']} gồm: {summary}." if summary
+                 else f"Mình chưa có dữ liệu thành phần cho {item['name']}.")
+        return {"intent": "ask_ingredient", "reply": reply, "model": "live-api"}
+
     async def _suggest_spicy_noodles(self, user_id: int | None, user_token: str | None) -> str:
         result = await self._tool_executor.execute(
             tool_name="menu_lookup",
@@ -1452,6 +1579,9 @@ Với các thông tin chung (địa chỉ, giờ mở cửa), bạn có thể tr
                     avail = item.get("is_available")
                     avail_str = "" if avail is None else (" (còn)" if avail else " (hết)")
                     lines.append(f"- {name} {spicy_str}: {price}{avail_str}")
+                    ingredient_str = _ingredient_summary(item.get("ingredients"))
+                    if ingredient_str:
+                        lines.append(f"  Thành phần: {ingredient_str}")
                 return "\n".join(lines)
             return "Không có món nào phù hợp."
 
@@ -1465,7 +1595,14 @@ Với các thông tin chung (địa chỉ, giờ mở cửa), bạn có thể tr
             spicy_str = "🌶" * spicy if spicy else "Không cay"
             available = data.get("is_available", True)
             avail_str = "Còn" if available else "Hết"
-            return f"{name}\nGiá: {price}\nCấp cay: {spicy_str}\nTrạng thái: {avail_str}\n{desc}"
+            ingredients = data.get("ingredients") or []
+            ingredient_str = _ingredient_summary(ingredients)
+            lines = [name, f"Giá: {price}", f"Cấp cay: {spicy_str}", f"Trạng thái: {avail_str}"]
+            if ingredient_str:
+                lines.append(f"Thành phần: {ingredient_str}")
+            if desc:
+                lines.append(desc)
+            return "\n".join(lines)
 
         # Cart view
         if tool_name == "cart_view":

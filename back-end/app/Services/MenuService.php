@@ -191,7 +191,16 @@ class MenuService
             ->get()
             ->keyBy('menu_item_id');
 
-        $rows = $rows->map(function ($row) use ($availability, $ratings, $sales, $now) {
+        // Nguyên liệu chính của từng món trên trang (1 query) — để chatbot trả lời "món này có gì".
+        $recipeRows = DB::table('menu_item_ingredient as r')
+            ->join('ingredients as i', 'i.id', '=', 'r.ingredient_id')
+            ->whereIn('r.menu_item_id', $rows->pluck('id'))
+            ->where('i.is_active', true)
+            ->orderBy('i.name')
+            ->get(['r.menu_item_id', 'i.name', 'i.unit'])
+            ->groupBy('menu_item_id');
+
+        $rows = $rows->map(function ($row) use ($availability, $ratings, $sales, $now, $recipeRows) {
                 $status = $availability->status($row);
                 $rating = $ratings->get($row->id);
                 $sale = $status['is_available'] ? $sales->activeFor($row, $now) : null;
@@ -218,6 +227,8 @@ class MenuService
                 'sold_out_at'         => $row->sold_out_at,
                 'category_name'       => $row->category_name,
                 'category_slug'       => $row->category_slug,
+                'ingredients'         => ($recipeRows->get($row->id) ?? collect())
+                    ->map(fn ($i) => ['name' => $i->name, 'unit' => $i->unit])->values()->all(),
                 ];
             })
             ->values()
@@ -274,6 +285,15 @@ class MenuService
         $status = app(CartStockService::class)->status($row);
         $sale = $status['is_available'] ? app(FlashSaleService::class)->activeFor($row) : null;
         $price = $sale['price'] ?? (int) round((float) $row->price);
+        // Thành phần của món — để chatbot trả lời câu hỏi "món này có gì" từ dữ liệu công thức thật.
+        $ingredients = DB::table('menu_item_ingredient as r')
+            ->join('ingredients as i', 'i.id', '=', 'r.ingredient_id')
+            ->where('r.menu_item_id', $row->id)
+            ->where('i.is_active', true)
+            ->orderBy('i.name')
+            ->get(['i.name', 'i.unit'])
+            ->map(fn ($i) => ['name' => $i->name, 'unit' => $i->unit])
+            ->all();
 
         return [
             'id'                  => (int) $row->id,
@@ -293,6 +313,7 @@ class MenuService
             'sold_out_at'         => $row->sold_out_at,
             'category_name'       => $row->category_name,
             'category_slug'       => $row->category_slug,
+            'ingredients'         => $ingredients,
             'suggestions' => app(MenuSuggestionService::class)->forMenuItem((int) $row->id),
         ];
     }

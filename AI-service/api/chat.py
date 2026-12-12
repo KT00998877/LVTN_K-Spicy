@@ -26,7 +26,9 @@ from schemas import (
 )
 from services.chat_service import chat_service, business_tool_service, detect_intents, is_negated_cart_request
 from services.chat_request import (
+    CartDraft,
     active_cart_draft,
+    draft_to_metadata,
     named_menu_query,
     normalize_chat_text,
     promotion_query_tool,
@@ -147,6 +149,7 @@ async def chat(
             tool_calls=result.get("tool_calls"),
             confirmation_required=result.get("confirmation_required", False),
             quick_action=result.get("quick_action"),
+            pending_draft=result.get("pending_draft"),
             timestamp=datetime.utcnow(),
         )
 
@@ -162,13 +165,33 @@ async def chat(
         raise HTTPException(503, detail={"code": "AI_UNAVAILABLE", "message": "Dịch vụ trả lời tạm thời gián đoạn. Vui lòng thử lại."})
 
 
+def _next_draft_question(draft: CartDraft) -> str:
+    """Ask only for the details still missing from the current draft."""
+    missing = []
+    if draft.name in {"", "mi cay"} or draft.name.endswith("?"):
+        missing.append("loại mì cay")
+    elif draft.name.startswith("mi cay ") and not draft.name.endswith((" nho", " lon")):
+        missing.append("tô nhỏ hay lớn")
+    if draft.quantity is None:
+        missing.append("số lượng")
+    if draft.spicy_level is None:
+        missing.append("cấp cay (0–7)")
+    if not missing:
+        return "Mình đã có đủ thông tin. Bạn kiểm tra lại thẻ xác nhận bên dưới nhé."
+    return "Bạn cho mình thêm " + ", ".join(missing) + " nhé?"
+
+
 async def _process_chat(request: ChatRequest) -> dict:
+    return await _process_chat_inner(request)
+
+
+async def _process_chat_inner(request: ChatRequest) -> dict:
     # Pass conversation history for multi-turn support
     history = [msg.model_dump(exclude_none=True) for msg in request.messages] if request.messages else []
     message = request.message
     if history and history[-1]["role"] == "user" and history[-1]["content"] == message:
         history.pop()
-    draft = active_cart_draft(history) if request.use_tools else None
+    draft = active_cart_draft(history, request.pending_draft) if request.use_tools else None
     short_cancellation = draft is not None and normalize_chat_text(message).rstrip(".!?") in {
         "thoi", "bo qua", "huy di", "khong them nua", "khong can nua",
     }
@@ -201,11 +224,26 @@ async def _process_chat(request: ChatRequest) -> dict:
 
     if request.use_tools and not intents and not booking_followup:
         decision = await get_intent_classifier().classify(message)
+        # While an order is half-filled, never refuse: ask for the missing
+        # details instead. The draft above tells us a size/quantity/spice
+        # answer is expected, so an unrecognized reply is not "unsupported".
+        if draft is not None and decision.intent == IntentType.UNSUPPORTED:
+            decision.intent = IntentType.BUSINESS_WRITE
+            decision.needs_clarification = True
+            decision.proposed_tool = "cart_add_item"
         if decision.intent == IntentType.UNSUPPORTED:
             return {"intent": IntentType.UNSUPPORTED, "reply": _UNSUPPORTED_REPLY, "model": "intent-router"}
         if decision.intent == IntentType.BUSINESS_WRITE or decision.needs_clarification or (
             decision.intent == IntentType.BUSINESS_READ and decision.confidence < 0.75
         ):
+            if draft is not None:
+                return {
+                    "intent": "unknown",
+                    "reply": _next_draft_question(draft),
+                    "model": "intent-router",
+                    "latency_ms": 0,
+                    "pending_draft": draft_to_metadata(draft),
+                }
             return {
                 "intent": "unknown",
                 "reply": "Bạn muốn thêm món nào và bao nhiêu phần?"
