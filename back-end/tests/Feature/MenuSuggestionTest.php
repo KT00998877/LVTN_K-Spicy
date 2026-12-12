@@ -90,7 +90,9 @@ class MenuSuggestionTest extends TestCase
         Schema::create('ingredients', function (Blueprint $table) {
             $table->id();
             $table->string('code');
+            $table->string('name');
             $table->string('unit');
+            $table->boolean('is_active')->default(true);
         });
         Schema::create('menu_item_ingredient', function (Blueprint $table) {
             $table->unsignedBigInteger('menu_item_id');
@@ -223,6 +225,10 @@ class MenuSuggestionTest extends TestCase
         ]);
 
         $response->assertStatus(201)->assertJsonPath('success', true);
+        $this->getJson('/api/campaigns/combos')->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.combo_price', 55000)
+            ->assertJsonPath('data.0.main_item.slug', $main->slug);
         $this->assertDatabaseHas('menu_item_suggestions', [
             'menu_item_id' => $main->id,
             'suggested_item_id' => $drink->id,
@@ -373,6 +379,24 @@ class MenuSuggestionTest extends TestCase
         $this->getJson('/api/menu?spicy_level=7')->assertOk()->assertJsonPath('data.0.spicy_level', 7);
     }
 
+    public function test_khong_tao_duoc_combo_khi_mot_mon_da_het_hang(): void
+    {
+        Sanctum::actingAs($this->manager());
+
+        $main = $this->menuItem('Mì cay Hàn Quốc', 45000);
+        $drink = $this->menuItem('Trà đào', 20000, null, ['is_available' => false]);
+
+        $this->postJson('/api/staff/manager/menu-suggestions', [
+            'menu_item_id' => $main->id, 'suggested_item_id' => $drink->id, 'combo_price' => 55000,
+        ])->assertUnprocessable()->assertJsonValidationErrors('suggested_item_id')
+            ->assertJsonFragment(['suggested_item_id' => ['Món đi kèm “Trà đào” đã hết hàng hoặc ngừng bán. Vui lòng chọn món khác.']]);
+        $this->assertDatabaseCount('menu_item_suggestions', 0);
+
+        $this->getJson('/api/staff/manager/menu-suggestions/options')->assertOk()
+            ->assertJsonFragment(['id' => $drink->id, 'is_available' => false])
+            ->assertJsonFragment(['id' => $main->id, 'is_available' => true]);
+    }
+
     public function test_quan_ly_xem_danh_sach_goi_y(): void
     {
         Sanctum::actingAs($this->manager());
@@ -445,6 +469,38 @@ class MenuSuggestionTest extends TestCase
             'suggested_item_id' => $drink->id,
             'combo_price' => 65000, // >= tổng 65.000 → không có ưu đãi
         ])->assertStatus(422);
+    }
+
+    public function test_combo_price_cannot_be_below_combined_cost_when_created_or_updated(): void
+    {
+        Sanctum::actingAs($this->manager());
+        $main = $this->menuItem('Mì cay', 109000, null, ['cost_price' => 60000]);
+        $side = $this->menuItem('Nước uống', 20000, null, ['cost_price' => 10000]);
+        $payload = ['menu_item_id' => $main->id, 'suggested_item_id' => $side->id, 'combo_price' => 69999];
+        $this->postJson('/api/staff/manager/menu-suggestions', $payload)
+            ->assertUnprocessable()->assertJsonValidationErrors('combo_price');
+        $this->assertDatabaseCount('menu_item_suggestions', 0);
+        $payload['combo_price'] = 70000;
+        $id = $this->postJson('/api/staff/manager/menu-suggestions', $payload)->assertCreated()->json('data.id');
+        $payload['combo_price'] = 0;
+        $this->patchJson('/api/staff/manager/menu-suggestions/'.$id, $payload)
+            ->assertUnprocessable()->assertJsonValidationErrors('combo_price');
+        $this->assertDatabaseHas('menu_item_suggestions', ['id' => $id, 'combo_price' => 70000]);
+        $this->getJson('/api/staff/manager/menu-suggestions/options')->assertOk()
+            ->assertJsonFragment(['id' => $main->id, 'cost_price' => 60000]);
+    }
+
+    public function test_cost_increase_suspends_existing_combo_and_its_discount(): void
+    {
+        $main = $this->menuItem('Mì cay', 109000, null, ['cost_price' => 80000]);
+        $side = $this->menuItem('Nước uống', 20000, null, ['cost_price' => 10000]);
+        MenuItemSuggestion::create([
+            'menu_item_id' => $main->id, 'suggested_item_id' => $side->id, 'combo_price' => 70000, 'is_active' => true,
+        ]);
+        $service = app(MenuSuggestionService::class);
+        $this->assertSame([], $service->featuredCombos());
+        $this->assertSame(['discount_vnd' => 0, 'lines' => []], $service->comboDiscountForCart([$main->id => 1, $side->id => 1]));
+        $this->getJson('/api/campaigns/combos')->assertOk()->assertJsonCount(0, 'data');
     }
 
     public function test_quan_ly_tat_va_xoa_goi_y(): void

@@ -25,6 +25,12 @@ class MenuSuggestionService
 {
     private ?CartStockService $availability = null;
 
+    public function minimumComboPrice(MenuItem $main, MenuItem $side): int
+    {
+        $totalMinor = Money::minor($main->cost_price ?? 0) + Money::minor($side->cost_price ?? 0);
+        return (int) ceil($totalMinor / 100);
+    }
+
     /** Các combo có giảm giá và cả hai món còn bán để quảng bá cho khách. */
     public function featuredCombos(int $limit = 3): array
     {
@@ -181,6 +187,7 @@ class MenuSuggestionService
         $sidePrice = $sales->priceFor($side, $at);
         $original = $sales->priceFor($main, $at) + $sidePrice;
         $comboPrice = $row->combo_price === null ? null : (int) round((float) $row->combo_price);
+        if ($comboPrice !== null && $comboPrice < $this->minimumComboPrice($main, $side)) return null;
         $saving = $comboPrice === null ? 0 : max(0, $original - $comboPrice);
         if ($comboPrice !== null && ($saving <= 0 || $sales->activeFor($main, $at) || $sales->activeFor($side, $at)
             || !$this->isOrderable($main) || !$sideAvailable)) return null;

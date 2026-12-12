@@ -19,6 +19,7 @@ export interface ManagerMenuSuggestion {
     suggested_item_id: number
     menu_item: { id: number; name: string; price: number } | null
     suggested_item: { id: number; name: string; price: number } | null
+    sold_out_items: string[]
     combo_price: number | null
     combo_price_formatted: string | null
     original_price: number
@@ -33,6 +34,7 @@ export interface SuggestionOption {
     id: number
     name: string
     price: number
+    cost_price: number
     price_formatted: string
     category_name: string | null
     category_slug: string | null

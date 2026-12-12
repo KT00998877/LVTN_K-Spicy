@@ -71,6 +71,7 @@
                 <span class="status" :class="{ muted: !row.is_active }">
                   {{ row.is_active ? 'Đang hiển thị' : 'Đang ẩn' }}
                 </span>
+                <span v-if="row.sold_out_items.length" class="status sold-out">Đã hết: {{ row.sold_out_items.join(', ') }}</span>
               </td>
               <td class="actions">
                 <button class="manager-button" @click="openEdit(row)">Sửa</button>
@@ -85,29 +86,30 @@
     <dialog ref="dialog" @cancel="onCancel" @click="onBackdrop">
       <form @submit.prevent="save">
         <header>
-          <h3>{{ editingId ? 'Sửa gợi ý combo' : 'Thêm gợi ý combo' }}</h3>
-          <button type="button" :disabled="saving" @click="close">Đóng</button>
+          <div><h3>{{ editingId ? 'Chỉnh sửa combo' : 'Tạo combo món ăn' }}</h3><p class="dialog-intro">Chọn hai món và đối chiếu giá trước khi lưu.</p></div>
+          <button type="button" class="dialog-close" aria-label="Đóng hộp thoại" :disabled="saving" @click="close">×</button>
         </header>
 
         <div class="form-body">
+          <div class="combo-fields">
           <p v-if="formError" class="manager-notice error" role="alert">{{ formError }}</p>
 
           <label>
             Món chính
             <select v-model.number="form.menu_item_id" required :disabled="saving">
               <option :value="0" disabled>Chọn món chính</option>
-              <option v-for="item in mainOptions" :key="item.id" :value="item.id">
-                {{ item.name }} — {{ item.price_formatted }}
+              <option v-for="item in mainOptions" :key="item.id" :value="item.id" :disabled="!item.is_available">
+                {{ item.name }} — {{ item.price_formatted }}{{ item.is_available ? '' : ' (đã hết)' }}
               </option>
             </select>
           </label>
 
           <label>
-            Món gợi ý (đồ uống)
+            Món đi kèm
             <select v-model.number="form.suggested_item_id" required :disabled="saving">
               <option :value="0" disabled>Chọn món gợi ý</option>
-              <option v-for="item in sideOptions" :key="item.id" :value="item.id">
-                {{ item.name }} — {{ item.price_formatted }}
+              <option v-for="item in sideOptions" :key="item.id" :value="item.id" :disabled="!item.is_available">
+                {{ item.name }} — {{ item.price_formatted }}{{ item.is_available ? '' : ' (đã hết)' }}
               </option>
             </select>
           </label>
@@ -115,15 +117,18 @@
             Món gợi ý phải khác món chính.
           </p>
 
+          <p v-if="soldOutError" class="manager-notice error" role="alert">{{ soldOutError }}</p>
           <div class="form-grid">
             <label>
               Giá combo (đ)
               <input
                 v-model.number="form.combo_price"
                 type="number"
-                min="0"
-                max="9999999999.99"
-                step="1000"
+                :min="minimumComboPrice"
+                :max="retailTotal > 0 ? retailTotal - 1 : 9999999999"
+                step="1"
+                :aria-invalid="!!priceError"
+                aria-describedby="combo-price-help"
                 :disabled="saving"
                 placeholder="Để trống nếu không ưu đãi"
               />
@@ -133,7 +138,8 @@
               <input v-model.number="form.sort_order" type="number" min="0" max="65535" :disabled="saving" />
             </label>
           </div>
-          <p v-if="comboHint" class="help">{{ comboHint }}</p>
+          <p v-if="comboHint" id="combo-price-help" class="help">{{ comboHint }}</p>
+          <p v-if="priceError" class="price-error" role="alert">{{ priceError }}</p>
 
           <label>
             Tiêu đề hiển thị
@@ -149,15 +155,33 @@
             <input v-model="form.is_active" type="checkbox" :disabled="saving" />
             Hiển thị gợi ý cho khách
           </label>
+          </div>
+          <aside class="price-review" aria-labelledby="combo-price-review-title" aria-live="polite">
+            <h4 id="combo-price-review-title">Đối chiếu giá combo</h4>
+            <p v-if="!selectedMain || !selectedSide" class="review-empty">Chọn đủ hai món để xem giá bán lẻ và giá vốn.</p>
+            <template v-else>
+              <div class="selected-dishes"><strong>{{ selectedMain.name }}</strong><span>+</span><strong>{{ selectedSide.name }}</strong></div>
+              <dl>
+                <div><dt>Tổng giá bán lẻ</dt><dd>{{ money(retailTotal) }}</dd></div>
+                <div><dt>Giá vốn món chính</dt><dd>{{ money(selectedMain.cost_price) }}</dd></div>
+                <div><dt>Giá vốn món đi kèm</dt><dd>{{ money(selectedSide.cost_price) }}</dd></div>
+                <div><dt>Tổng giá vốn</dt><dd>{{ money(totalCost) }}</dd></div>
+                <div><dt>Giá combo tối thiểu</dt><dd>{{ money(minimumComboPrice) }}</dd></div>
+                <div><dt>Được giảm tối đa</dt><dd>{{ money(Math.max(0, retailTotal - minimumComboPrice)) }}</dd></div>
+                <div class="review-price"><dt>Giá combo</dt><dd>{{ hasComboPrice ? money(Number(form.combo_price)) : 'Chưa nhập giá' }}</dd></div>
+                <div v-if="hasComboPrice"><dt>Khách tiết kiệm</dt><dd>{{ money(Math.max(0, retailTotal - Number(form.combo_price))) }}</dd></div>
+              </dl>
+            </template>
+          </aside>
         </div>
 
         <footer>
           <button type="button" class="manager-button" :disabled="saving" @click="close">Hủy</button>
           <button
             class="manager-button primary"
-            :disabled="saving || !form.menu_item_id || !form.suggested_item_id"
+            :disabled="saving || !!priceError || !!soldOutError || !form.menu_item_id || !form.suggested_item_id || form.menu_item_id === form.suggested_item_id"
           >
-            {{ saving ? 'Đang lưu…' : 'Lưu thay đổi' }}
+            {{ saving ? 'Đang lưu…' : editingId ? 'Lưu thay đổi' : 'Tạo combo' }}
           </button>
         </footer>
       </form>
@@ -232,6 +256,26 @@ const sideOptions = computed(() => {
   return [...drinks, ...rest]
 })
 
+const selectedMain = computed(() => options.value.find(item => item.id === form.menu_item_id))
+const selectedSide = computed(() => options.value.find(item => item.id === form.suggested_item_id))
+/** Món đã chọn nhưng hết hàng → chặn lưu và báo lý do. */
+const soldOutError = computed(() => {
+  if (selectedMain.value && !selectedMain.value.is_available) return `“${selectedMain.value.name}” đã hết hàng. Vui lòng chọn món chính khác.`
+  if (selectedSide.value && !selectedSide.value.is_available) return `“${selectedSide.value.name}” đã hết hàng. Vui lòng chọn món đi kèm khác.`
+  return ''
+})
+const retailTotal = computed(() => (selectedMain.value?.price ?? 0) + (selectedSide.value?.price ?? 0))
+const totalCost = computed(() => (Math.round((selectedMain.value?.cost_price ?? 0) * 100) + Math.round((selectedSide.value?.cost_price ?? 0) * 100)) / 100)
+const hasComboPrice = computed(() => form.combo_price !== null && String(form.combo_price) !== '')
+const minimumComboPrice = computed(() => Math.ceil(totalCost.value))
+const priceError = computed(() => {
+  if (!hasComboPrice.value || !selectedMain.value || !selectedSide.value) return ''
+  const price = Number(form.combo_price)
+  if (price < minimumComboPrice.value) return `Giá combo tối thiểu là ${money(minimumComboPrice.value)}, bằng tổng giá vốn hai món.`
+  if (price >= retailTotal.value) return `Giá combo phải thấp hơn tổng giá bán lẻ ${money(retailTotal.value)}.`
+  return ''
+})
+
 /** Nhắc giá combo so với tổng giá 2 món. */
 const comboHint = computed(() => {
   if (!form.menu_item_id || !form.suggested_item_id) return ''
@@ -239,13 +283,14 @@ const comboHint = computed(() => {
   const side = options.value.find((o) => o.id === form.suggested_item_id)
   if (!main || !side) return ''
   const total = main.price + side.price
-  if (form.combo_price === null || form.combo_price === 0) {
+  if (!hasComboPrice.value) {
     return `Giá gốc khi mua riêng: ${money(total)}. Để trống nếu chỉ gợi ý mà không ưu đãi.`
   }
-  if (form.combo_price >= total) {
+  const price = Number(form.combo_price)
+  if (price >= total) {
     return `Giá combo phải thấp hơn ${money(total)} để khách thấy ưu đãi.`
   }
-  return `Khách tiết kiệm ${money(total - form.combo_price)} khi mua theo combo.`
+  return `Khách tiết kiệm ${money(total - price)} khi mua theo combo.`
 })
 
 async function load() {
@@ -300,7 +345,7 @@ function onBackdrop(e: MouseEvent) {
 }
 
 async function save() {
-  if (saving.value) return
+  if (saving.value || priceError.value || soldOutError.value) return
   saving.value = true
   formError.value = ''
   try {
@@ -309,7 +354,7 @@ async function save() {
       suggested_item_id: form.suggested_item_id,
       title: form.title.trim() || null,
       message: form.message.trim() || null,
-      combo_price: form.combo_price,
+      combo_price: hasComboPrice.value ? Number(form.combo_price) : null,
       is_active: form.is_active,
       sort_order: form.sort_order,
     }
@@ -429,6 +474,13 @@ small {
   color: #64748b;
 }
 
+.status.sold-out {
+  display: inline-block;
+  margin-top: 6px;
+  background: #fdecea;
+  color: #b42318;
+}
+
 .actions {
   display: flex;
   gap: 8px;
@@ -454,87 +506,39 @@ textarea {
   color: #b42318;
 }
 
-dialog {
-  width: min(640px, calc(100% - 32px));
-  max-height: 90vh;
-  padding: 0;
-  border: 0;
-  border-radius: 14px;
-  color: var(--color-text);
-  font: 14px var(--font-ui);
-}
-
-dialog::backdrop {
-  background: #10261dc0;
-}
-
-dialog header,
-dialog footer {
-  padding: 18px 24px;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 14px;
-  border-bottom: 1px solid #e2e8f0;
-}
-
-dialog header h3 {
-  margin: 0;
-}
-
-dialog footer {
-  justify-content: flex-end;
-  border-top: 1px solid #e2e8f0;
-}
-
-dialog button {
-  cursor: pointer;
-}
-
-dialog header button {
-  border: 0;
-  background: none;
-  color: #64748b;
-}
-
-.form-body {
-  padding: 24px;
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-
-.form-body label {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.form-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 16px;
-}
-
-.form-body .check {
-  flex-direction: row;
-  align-items: center;
-}
-
-.check input {
-  accent-color: #245440;
-}
-
-.help {
-  color: #64748b;
-  font-size: 12px;
-  margin: 0;
-  line-height: 1.6;
-}
-
-@media (max-width: 550px) {
-  .form-grid {
-    grid-template-columns: 1fr;
-  }
-}
+dialog { position: fixed; inset: 0; margin: auto; width: min(1000px, calc(100vw - 32px)); max-width: none; max-height: calc(100dvh - 32px); box-sizing: border-box; padding: 0; border: 1px solid var(--color-border); border-radius: 20px; background: var(--color-surface); color: var(--color-text); font: 15px var(--font-ui); box-shadow: 0 24px 80px rgb(40 18 12 / 24%); }
+dialog::backdrop { background: rgb(26 14 6 / 48%); }
+dialog form { display: flex; flex-direction: column; max-height: calc(100dvh - 34px); }
+dialog header, dialog footer { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; padding: 24px 28px; border-bottom: 1px solid var(--color-border); }
+dialog header h3 { margin: 0; font-size: 22px; line-height: 1.35; }
+.dialog-intro { margin: 8px 0 0; color: var(--color-text-muted); line-height: 1.5; }
+dialog button { cursor: pointer; min-height: 44px; }
+.dialog-close { flex-shrink: 0; width: 44px; padding: 0; border: 0; border-radius: 10px; background: transparent; color: var(--color-text); font-size: 28px; }
+.dialog-close:hover { background: var(--color-background); }
+.form-body { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 28px; padding: 28px; overflow-y: auto; min-height: 0; }
+.combo-fields { display: grid; align-content: start; gap: 18px; min-width: 0; }
+.form-body label { display: flex; flex-direction: column; gap: 8px; font-weight: 600; }
+.form-body :is(input:not([type='checkbox']), select) { width: 100%; min-height: 46px; background: var(--color-surface); color: var(--color-text); font-weight: 400; border-radius: 10px; }
+.form-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; }
+.form-body .check { flex-direction: row; align-items: center; gap: 10px; }
+.check input { width: 18px; height: 18px; accent-color: var(--color-brand-action); }
+.help { margin: 0; color: var(--color-text-muted); font-size: 13px; line-height: 1.65; }
+.price-error { margin: 0; padding: 12px; border-radius: 10px; background: var(--color-brand-soft); color: var(--color-text); font-size: 14px; line-height: 1.6; }
+.price-review { min-width: 0; align-self: start; padding: 24px; border-radius: 16px; background: var(--color-background); }
+.price-review h4 { margin: 0 0 20px; font-size: 17px; }
+.selected-dishes { display: grid; gap: 8px; line-height: 1.5; padding-bottom: 20px; overflow-wrap: anywhere; }
+.selected-dishes span { color: var(--color-text-muted); }
+.price-review dl { margin: 0; }
+.price-review dl div { display: flex; justify-content: space-between; gap: 16px; padding-block: 12px; border-bottom: 1px solid var(--color-border); line-height: 1.5; }
+.price-review dt { color: var(--color-text-muted); }
+.price-review dd { margin: 0; font-weight: 700; text-align: right; }
+.price-review .review-price { padding-block: 18px; font-size: 18px; }
+.review-empty { margin: 0; color: var(--color-text-muted); line-height: 1.65; }
+dialog footer { justify-content: flex-end; align-items: center; border-bottom: 0; border-top: 1px solid var(--color-border); padding-block: 18px; }
+dialog footer button { padding: 10px 18px; border: 1px solid var(--color-border); border-radius: 10px; background: var(--color-surface); color: var(--color-text); font: inherit; font-weight: 650; }
+dialog footer .primary { background: var(--color-brand-action); color: var(--color-text-inverse); border-color: transparent; }
+dialog button:disabled { opacity: .55; cursor: default; }
+dialog :is(button, input, select):focus-visible { outline: 3px solid var(--color-text); outline-offset: 3px; }
+@media(max-width: 800px) { .form-body { grid-template-columns: 1fr; } }
+@media(max-width: 500px) { .form-grid { grid-template-columns: 1fr; } dialog header, dialog footer, .form-body { padding: 20px; } dialog footer button { flex: 1; } }
 </style>

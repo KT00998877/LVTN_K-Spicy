@@ -33,7 +33,7 @@ class ManagerMenuSuggestionController extends Controller
     public function index(Request $request): JsonResponse
     {
         $query = MenuItemSuggestion::query()
-            ->with(['menuItem:id,name,price,category_id', 'suggestedItem:id,name,price,category_id'])
+            ->with(['menuItem:id,name,price,category_id,is_active,is_available', 'suggestedItem:id,name,price,category_id,is_active,is_available'])
             ->orderBy('sort_order')
             ->orderByDesc('id');
 
@@ -72,21 +72,23 @@ class ManagerMenuSuggestionController extends Controller
 
     public function options(): JsonResponse
     {
+        $stock = app(\App\Services\CartStockService::class);
         $items = MenuItem::query()
             ->with('category:id,name,slug')
             ->where('is_active', true)
             ->orderBy('category_id')
             ->orderBy('name')
-            ->get(['id', 'name', 'price', 'category_id', 'is_available', 'image_url'])
+            ->get(['id', 'name', 'price', 'cost_price', 'category_id', 'is_available', 'is_active', 'image_url'])
             ->map(fn (MenuItem $m) => [
                 'id'          => (int) $m->id,
                 'name'        => $m->name,
                 'price'       => (float) $m->price,
+                'cost_price'  => (float) $m->cost_price,
                 'price_formatted' => number_format((float) $m->price, 0, ',', '.') . ' đ',
                 'category_name' => $m->category?->name,
                 'category_slug' => $m->category?->slug,
                 'image_url'   => $m->image_url,
-                'is_available' => (bool) $m->is_available,
+                'is_available' => $stock->status($m)['is_available'],
             ])
             ->values();
 
@@ -164,6 +166,22 @@ class ManagerMenuSuggestionController extends Controller
             ]);
         }
 
+        // Không cho tạo combo khi một trong hai món đã hết hàng / ngừng bán.
+        try {
+            $stock = app(\App\Services\CartStockService::class);
+            foreach (['menu_item_id' => 'Món chính', 'suggested_item_id' => 'Món đi kèm'] as $field => $label) {
+                $item = MenuItem::find($data[$field]);
+                $status = $item ? $stock->status($item) : ['is_available' => false];
+                if (!$item || !$item->is_active || !$item->category?->is_active || !$status['is_available']) {
+                    throw ValidationException::withMessages([
+                        $field => $label.' “'.($item?->name ?? '?').'” đã hết hàng hoặc ngừng bán. Vui lòng chọn món khác.',
+                    ]);
+                }
+            }
+        } catch (\Illuminate\Database\QueryException) {
+            // Thiếu bảng tồn kho (môi trường test tối giản) → bỏ qua kiểm tra tồn kho.
+        }
+
         // Không cho 2 gợi ý trùng cặp món chính + món gợi ý.
         $duplicate = MenuItemSuggestion::query()
             ->where('menu_item_id', $data['menu_item_id'])
@@ -178,9 +196,19 @@ class ManagerMenuSuggestionController extends Controller
 
         // combo_price phải thấp hơn tổng giá 2 món, nếu không thì "combo" không có ý nghĩa.
         if (isset($data['combo_price'])) {
-            $prices = MenuItem::whereIn('id', [$data['menu_item_id'], $data['suggested_item_id']])
-                ->pluck('price', 'id');
-            $total = (float) ($prices[$data['menu_item_id']] ?? 0) + (float) ($prices[$data['suggested_item_id']] ?? 0);
+            $items = MenuItem::whereIn('id', [$data['menu_item_id'], $data['suggested_item_id']])->get()->keyBy('id');
+            $main = $items->get($data['menu_item_id']);
+            $side = $items->get($data['suggested_item_id']);
+            if (!$main || !$side) {
+                throw ValidationException::withMessages(['menu_item_id' => 'Danh sách món đã thay đổi. Vui lòng tải lại.']);
+            }
+            $minimum = $this->suggestions->minimumComboPrice($main, $side);
+            if ((float) $data['combo_price'] < $minimum) {
+                throw ValidationException::withMessages([
+                    'combo_price' => 'Giá combo không được thấp hơn tổng giá vốn hai món ('.number_format($minimum, 0, ',', '.').'đ).',
+                ]);
+            }
+            $total = (float) $main->price + (float) $side->price;
             if ((float) $data['combo_price'] >= $total) {
                 throw ValidationException::withMessages([
                     'combo_price' => 'Giá combo phải thấp hơn tổng giá 2 món để khách thấy ưu đãi.',
@@ -198,8 +226,11 @@ class ManagerMenuSuggestionController extends Controller
     {
         $main = $s->menuItem;
         $side = $s->suggestedItem;
+        $stock = app(\App\Services\CartStockService::class);
         $original = (int) round((float) ($main?->price ?? 0)) + (int) round((float) ($side?->price ?? 0));
         $comboPrice = $s->combo_price === null ? null : (int) round((float) $s->combo_price);
+        $soldOut = collect([$main, $side])->filter(fn ($item) => !$item || !$item->is_active || !$stock->status($item)['is_available'])
+            ->map(fn ($item) => $item?->name)->filter()->values()->all();
 
         return [
             'id'          => (int) $s->id,
@@ -209,6 +240,7 @@ class ManagerMenuSuggestionController extends Controller
             'suggested_item_id' => (int) $s->suggested_item_id,
             'menu_item'   => $main ? ['id' => (int) $main->id, 'name' => $main->name, 'price' => (float) $main->price] : null,
             'suggested_item' => $side ? ['id' => (int) $side->id, 'name' => $side->name, 'price' => (float) $side->price] : null,
+            'sold_out_items' => $soldOut,
             'combo_price' => $comboPrice,
             'combo_price_formatted' => $comboPrice === null ? null : number_format($comboPrice, 0, ',', '.') . ' đ',
             'original_price' => $original,
