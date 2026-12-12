@@ -131,4 +131,11 @@ class ManagerStatisticsController extends Controller
         [$current] = StatisticsService::resolvePeriod($request->all());
         return response()->json(['success' => true, 'data' => $this->stats->profitLedger($current)]);
     }
+
+    /** GET /api/staff/manager/statistics/promotions */
+    public function promotions(Request $request): JsonResponse
+    {
+        [$current] = StatisticsService::resolvePeriod($request->all());
+        return response()->json(['success' => true, 'data' => $this->stats->promotionStats($current)]);
+    }
 }

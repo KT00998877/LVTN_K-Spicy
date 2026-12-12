@@ -26,6 +26,7 @@ import {
     type TopIngredientsData,
     type FoodCostData,
     type ProfitLedgerData,
+    type PromotionStatsData,
     type StatisticsPeriod,
     type StatisticsQuery,
 } from '@/api/statistics'
@@ -48,6 +49,7 @@ export const useManagerStatisticsStore = defineStore('managerStatistics', {
         lowProducts: null as LowProductsData | null,
         foodCost: null as FoodCostData | null,
         profitLedger: null as ProfitLedgerData | null,
+        promotions: null as PromotionStatsData | null,
         categories: null as CategoryStatsData | null,
         payments: null as PaymentStatsData | null,
         customers: null as CustomerStatsData | null,
@@ -67,6 +69,7 @@ export const useManagerStatisticsStore = defineStore('managerStatistics', {
             lowProducts: false,
             foodCost: false,
             profitLedger: false,
+            promotions: false,
             categories: false,
             payments: false,
             customers: false,
@@ -109,6 +112,7 @@ export const useManagerStatisticsStore = defineStore('managerStatistics', {
                 state.lowProducts !== null ||
                 state.foodCost !== null ||
                 state.profitLedger !== null ||
+                state.promotions !== null ||
                 state.categories !== null ||
                 state.payments !== null ||
                 state.customers !== null ||
@@ -173,6 +177,9 @@ export const useManagerStatisticsStore = defineStore('managerStatistics', {
         },
         async fetchProfitLedger(quiet = false): Promise<void> {
             await this._run('profitLedger', quiet, () => statistics.profitLedger(this.queryBase))
+        },
+        async fetchPromotions(quiet = false): Promise<void> {
+            await this._run('promotions', quiet, () => statistics.promotions(this.queryBase))
         },
         async fetchCategories(quiet = false): Promise<void> {
             await this._run('categories', quiet, () => statistics.categories(this.queryBase))
@@ -245,6 +252,7 @@ export const useManagerStatisticsStore = defineStore('managerStatistics', {
                 this.fetchLowProducts(quiet),
                 this.fetchFoodCost(quiet),
                 this.fetchProfitLedger(quiet),
+                this.fetchPromotions(quiet),
                 this.fetchCategories(quiet),
                 this.fetchPayments(quiet),
                 this.fetchOrderTypeRevenue(quiet),
@@ -267,6 +275,7 @@ export const useManagerStatisticsStore = defineStore('managerStatistics', {
                 lowProducts: () => this.fetchLowProducts(false),
                 foodCost: () => this.fetchFoodCost(false),
                 profitLedger: () => this.fetchProfitLedger(false),
+                promotions: () => this.fetchPromotions(false),
                 categories: () => this.fetchCategories(false),
                 payments: () => this.fetchPayments(false),
                 orderTypeRevenue: () => this.fetchOrderTypeRevenue(false),

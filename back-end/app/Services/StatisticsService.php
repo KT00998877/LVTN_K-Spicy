@@ -1099,6 +1099,104 @@ class StatisticsService
         ];
     }
 
+    /** Thống kê hiệu quả chương trình khuyến mãi & voucher trong kỳ. */
+    public function promotionStats(Period $current): array
+    {
+        $range = $current->utcRange();
+
+        // Chương trình khuyến mãi đang chạy trong kỳ.
+        $totalPrograms = (int) DB::table('promotions')
+            ->where('is_active', true)
+            ->where(fn ($q) => $q->whereNull('starts_at')->orWhere('starts_at', '<=', $range[1]))
+            ->where(fn ($q) => $q->whereNull('ends_at')->orWhere('ends_at', '>=', $range[0]))
+            ->count();
+
+        // Doanh thu và giảm giá của các đơn hoàn tất trong kỳ.
+        $orderAgg = DB::table('orders')
+            ->where('status', 'COMPLETED')
+            ->whereBetween('completed_at', $range)
+            ->selectRaw('COUNT(*) as order_count, COALESCE(SUM(total_amount), 0) as revenue_after, COALESCE(SUM(discount_amount), 0) as discount')
+            ->first();
+        $orderCount = (int) ($orderAgg->order_count ?? 0);
+        $revenueAfter = round((float) ($orderAgg->revenue_after ?? 0), 2);
+        $totalDiscount = round((float) ($orderAgg->discount ?? 0), 2);
+        $revenueBefore = round($revenueAfter + $totalDiscount, 2);
+
+        $promotionUsage = (int) DB::table('promotion_usages')->whereBetween('created_at', $range)->count();
+        $voucherUsage = (int) DB::table('voucher_usages')->whereBetween('created_at', $range)->count();
+        $usageCount = $promotionUsage + $voucherUsage;
+
+        // Số đơn hoàn tất có áp ít nhất 1 khuyến mãi / voucher.
+        $discountedOrders = (int) DB::table('orders')
+            ->where('status', 'COMPLETED')
+            ->whereBetween('completed_at', $range)
+            ->where('discount_amount', '>', 0)
+            ->count();
+
+        $top = DB::table('promotion_usages as pu')
+            ->join('promotions as p', 'p.id', '=', 'pu.promotion_id')
+            ->whereBetween('pu.created_at', $range)
+            ->selectRaw('p.name, COUNT(*) as usage_count, COALESCE(SUM(pu.discount_amount), 0) as discount')
+            ->groupBy('p.id', 'p.name')
+            ->orderByDesc('usage_count')
+            ->orderByDesc('discount')
+            ->first();
+
+        // Chi tiết từng chương trình: lượt dùng, tiền giảm, doanh thu sau giảm của các đơn áp dụng.
+        $programs = collect();
+        DB::table('promotion_usages as pu')
+            ->join('promotions as p', 'p.id', '=', 'pu.promotion_id')
+            ->leftJoin('orders as o', 'o.id', '=', 'pu.order_id')
+            ->whereBetween('pu.created_at', $range)
+            ->selectRaw('p.id, p.name, COUNT(*) as usage_count, COALESCE(SUM(pu.discount_amount), 0) as discount, COALESCE(SUM(o.total_amount), 0) as revenue_after')
+            ->groupBy('p.id', 'p.name')
+            ->get()
+            ->each(fn ($row) => $programs->push([
+                'type' => 'promotion', 'id' => (int) $row->id, 'name' => $row->name,
+                'usage_count' => (int) $row->usage_count,
+                'discount' => round((float) $row->discount, 2),
+                'revenue_after_discount' => round((float) $row->revenue_after, 2),
+            ]));
+        DB::table('voucher_usages as vu')
+            ->join('vouchers as v', 'v.id', '=', 'vu.voucher_id')
+            ->leftJoin('orders as o', 'o.id', '=', 'vu.order_id')
+            ->whereBetween('vu.created_at', $range)
+            ->selectRaw('v.id, v.code, v.name, COUNT(*) as usage_count, COALESCE(SUM(vu.discount_amount), 0) as discount, COALESCE(SUM(o.total_amount), 0) as revenue_after')
+            ->groupBy('v.id', 'v.code', 'v.name')
+            ->get()
+            ->each(fn ($row) => $programs->push([
+                'type' => 'voucher', 'id' => (int) $row->id, 'name' => $row->name ?: ('Voucher '.$row->code),
+                'usage_count' => (int) $row->usage_count,
+                'discount' => round((float) $row->discount, 2),
+                'revenue_after_discount' => round((float) $row->revenue_after, 2),
+            ]));
+
+        return [
+            'period' => [
+                'from' => $current->from->toDateString(),
+                'to'   => $current->to->toDateString(),
+            ],
+            'total_programs'          => $totalPrograms,
+            'usage_count'             => $usageCount,
+            'promotion_usage_count'   => $promotionUsage,
+            'voucher_usage_count'     => $voucherUsage,
+            'total_discount'          => $totalDiscount,
+            'revenue_before_discount' => $revenueBefore,
+            'revenue_after_discount'  => $revenueAfter,
+            'discounted_orders'       => $discountedOrders,
+            'completed_orders'        => $orderCount,
+            'undiscounted_orders'     => max(0, $orderCount - $discountedOrders),
+            'discount_order_rate'     => $orderCount > 0 ? round($discountedOrders / $orderCount * 100, 2) : 0.0,
+            'top_promotion'           => $top ? [
+                'name'        => $top->name,
+                'usage_count' => (int) $top->usage_count,
+                'discount'    => round((float) $top->discount, 2),
+            ] : null,
+            'programs'                => $programs->sortByDesc('usage_count')->values()->all(),
+            'avg_order_value'         => $orderCount > 0 ? round($revenueAfter / $orderCount, 2) : 0.0,
+        ];
+    }
+
     /** Doanh thu và giá vốn đã ghi nhận, gom theo ngày hoàn tất đơn. */
     public function profitLedger(Period $current): array
     {

@@ -275,6 +275,35 @@ export interface ProfitLedgerData {
     total: Omit<ProfitLedgerRow, 'date'>
 }
 
+/* ====================== Promotion statistics ====================== */
+
+export interface PromotionProgramStat {
+    type: 'promotion' | 'voucher'
+    id: number
+    name: string
+    usage_count: number
+    discount: number
+    revenue_after_discount: number
+}
+
+export interface PromotionStatsData {
+    period: StatisticsPeriodRange
+    total_programs: number
+    usage_count: number
+    promotion_usage_count: number
+    voucher_usage_count: number
+    total_discount: number
+    revenue_before_discount: number
+    revenue_after_discount: number
+    discounted_orders: number
+    completed_orders: number
+    undiscounted_orders: number
+    discount_order_rate: number
+    top_promotion: { name: string; usage_count: number; discount: number } | null
+    programs: PromotionProgramStat[]
+    avg_order_value: number
+}
+
 /* ====================== Query builder ====================== */
 
 export interface StatisticsQuery {
@@ -372,5 +401,9 @@ export const statistics = {
     },
     profitLedger(q?: StatisticsQuery): Promise<ProfitLedgerData> {
         return get<ProfitLedgerData>('/staff/manager/statistics/profit-ledger', q)
+    },
+    /** GET /api/staff/manager/statistics/promotions */
+    promotions(q?: StatisticsQuery): Promise<PromotionStatsData> {
+        return get<PromotionStatsData>('/staff/manager/statistics/promotions', q)
     },
 }

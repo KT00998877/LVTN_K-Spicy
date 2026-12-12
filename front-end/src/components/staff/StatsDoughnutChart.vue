@@ -1,6 +1,10 @@
 <template>
     <div class="stats-chart-wrapper" :aria-label="ariaLabel">
         <canvas ref="canvasEl" />
+        <div v-if="centerLabel" class="stats-chart-center" aria-hidden="true">
+            <strong>{{ centerLabel }}</strong>
+            <span v-if="centerSubLabel">{{ centerSubLabel }}</span>
+        </div>
     </div>
 </template>
 
@@ -119,5 +123,32 @@ onBeforeUnmount(() => {
     width: 100%;
     height: v-bind('props.height + "px"');
     min-height: 220px;
+}
+.stats-chart-center {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    pointer-events: none;
+    /* Doughnut chiếm phần trái khi legend nằm bên phải → canh giữa vòng tròn. */
+    padding-right: 30%;
+    box-sizing: border-box;
+    text-align: center;
+}
+.stats-chart-center strong {
+    font-size: clamp(22px, 3vw, 30px);
+    font-weight: 800;
+    color: #111111;
+    line-height: 1.1;
+}
+.stats-chart-center span {
+    font-size: 12px;
+    color: #6b7280;
+}
+@media (max-width: 720px) {
+    .stats-chart-center { padding-right: 0; padding-bottom: 0; }
 }
 </style>

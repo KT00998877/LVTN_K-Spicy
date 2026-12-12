@@ -45,13 +45,6 @@
             @update:to="onTo"
             @apply="onApply"
         />
-        <section id="report-export" aria-label="Xuất báo cáo">
-            <ExportPanel
-                :initial-from="overview?.period.from ?? statsStore.fromDate"
-                :initial-to="overview?.period.to ?? statsStore.toDate"
-                :show-order-filters="true"
-            />
-        </section>
 
         <!-- ============================================================
              1. KPI CARDS
@@ -432,6 +425,20 @@
                         {{ statsStore.inventoryAlerts.length }} nguyên liệu cần xử lý
                     </span>
                 </div>
+                <div class="stats-inv-filters" role="group" aria-label="Lọc cảnh báo kho">
+                    <button
+                        v-for="opt in ALERT_FILTERS"
+                        :key="opt.key"
+                        type="button"
+                        class="stats-inv-filter"
+                        :class="opt.key !== 'ALL' ? `stats-inv-filter--${opt.key.toLowerCase()}` : ''"
+                        :aria-pressed="alertFilter === opt.key"
+                        @click="alertFilter = opt.key"
+                    >
+                        {{ opt.label }}
+                        <span>{{ alertCounts[opt.key] }}</span>
+                    </button>
+                </div>
                 <div class="stats-section__body">
                     <WidgetState
                         :loading="statsStore.loading.inventoryAlerts"
@@ -442,7 +449,7 @@
                     >
                         <ul class="stats-inv-list" aria-label="Danh sách cảnh báo nguyên liệu">
                             <li
-                                v-for="alert in statsStore.inventoryAlerts.slice(0, 8)"
+                                v-for="alert in visibleAlerts"
                                 :key="`inv-${alert.id}`"
                                 class="stats-inv-item"
                                 :class="`stats-inv-item--${alert.severity.toLowerCase()}`"
@@ -461,15 +468,15 @@
                                 <span class="stats-inv-item__msg">{{ alert.message }}</span>
                             </li>
                         </ul>
+                        <p v-if="visibleAlerts.length === 0" class="stats-inv-empty">
+                            Không có nguyên liệu ở mức này.
+                        </p>
                     </WidgetState>
                 </div>
-                <div v-if="inventoryStats" class="stats-inv-stats" aria-label="Thống kê tổng quan kho">
-                    <div class="stats-inv-stat"><span>{{ inventoryStats.total_ingredients }}</span><small>Tổng NL</small></div>
-                    <div class="stats-inv-stat stats-inv-stat--low"><span>{{ inventoryStats.low_stock }}</span><small>Sắp hết</small></div>
-                    <div class="stats-inv-stat stats-inv-stat--out"><span>{{ inventoryStats.out_of_stock }}</span><small>Hết hàng</small></div>
-                    <div class="stats-inv-stat stats-inv-stat--ne"><span>{{ inventoryStats.near_expiry }}</span><small>Sắp hết hạn</small></div>
-                    <div class="stats-inv-stat stats-inv-stat--exp"><span>{{ inventoryStats.expired }}</span><small>Đã hết hạn</small></div>
-                    <div class="stats-inv-stat stats-inv-stat--val"><span>{{ formatVND(inventoryStats.inventory_value) }}</span><small>Giá trị tồn ghi nhận</small></div>
+                <div v-if="inventoryStats" class="stats-inv-summary" aria-label="Thống kê tổng quan kho">
+                    <span><strong>{{ inventoryStats.total_ingredients }}</strong> nguyên liệu</span>
+                    <span class="stats-inv-summary__sep" aria-hidden="true">·</span>
+                    <span>Giá trị tồn <strong>{{ formatVND(inventoryStats.inventory_value) }}</strong></span>
                 </div>
                 <p class="stats-section__meta">Số tồn và cảnh báo dựa trên lần bếp chốt gần nhất cùng chứng từ kho; chưa trừ phần đã nấu trong ngày.</p>
             </article>
@@ -500,6 +507,14 @@
                     </WidgetState>
                 </div>
             </article>
+        </section>
+
+        <section id="report-export" aria-label="Xuất báo cáo">
+            <ExportPanel
+                :initial-from="overview?.period.from ?? statsStore.fromDate"
+                :initial-to="overview?.period.to ?? statsStore.toDate"
+                :show-order-filters="true"
+            />
         </section>
 
         <p class="stats-footnote">
@@ -595,6 +610,33 @@ const SEVERITY_BADGE: Record<string, string> = {
 }
 function severityLabel(s: string): string { return SEVERITY_LABELS[s] ?? s }
 function severityBadge(s: string): string { return SEVERITY_BADGE[s] ?? s }
+
+/* ============================================================
+ *  Cảnh báo kho: thanh lọc theo mức cảnh báo
+ * ========================================================== */
+type AlertFilter = 'ALL' | 'OUT' | 'LOW' | 'EXPIRED' | 'NEAR_EXPIRY'
+const ALERT_FILTERS: Array<{ key: AlertFilter; label: string }> = [
+    { key: 'OUT', label: 'Hết hàng' },
+    { key: 'LOW', label: 'Sắp hết' },
+    { key: 'EXPIRED', label: 'Hết hạn' },
+    { key: 'NEAR_EXPIRY', label: 'Sắp hết hạn' },
+    { key: 'ALL', label: 'Tất cả' },
+]
+const alertFilter = ref<AlertFilter>('OUT')
+const alertCounts = computed<Record<AlertFilter, number>>(() => {
+    const counts: Record<AlertFilter, number> = { ALL: 0, OUT: 0, LOW: 0, EXPIRED: 0, NEAR_EXPIRY: 0 }
+    for (const alert of statsStore.inventoryAlerts) {
+        counts.ALL += 1
+        if (alert.severity in counts) counts[alert.severity as AlertFilter] += 1
+    }
+    return counts
+})
+const visibleAlerts = computed(() => {
+    const list = alertFilter.value === 'ALL'
+        ? statsStore.inventoryAlerts
+        : statsStore.inventoryAlerts.filter((a) => a.severity === alertFilter.value)
+    return list.slice(0, 8)
+})
 
 /* ============================================================
  *  Format helpers (dùng nội bộ view)
@@ -1047,40 +1089,75 @@ useRealtimeRefresh(
     color: var(--mgr-gray-600, #4b5563);
     margin-top: 2px;
 }
-.stats-inv-stats {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
-    gap: 10px;
-    padding-top: 8px;
-    border-top: 1px dashed var(--mgr-gray-200, #e5e7eb);
+/* ============== INVENTORY ALERTS : FILTER BAR ============== */
+.stats-inv-filters {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding-bottom: 10px;
 }
-.stats-inv-stat {
-    background: var(--mgr-gray-50, #f9fafb);
-    border-radius: 10px;
-    padding: 12px 10px;
+.stats-inv-filter {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 12px;
+    border-radius: 999px;
+    border: 1px solid var(--mgr-gray-200, #e5e7eb);
+    background: #fff;
+    color: var(--mgr-gray-700, #374151);
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+.stats-inv-filter span {
+    min-width: 20px;
+    padding: 1px 6px;
+    border-radius: 999px;
+    background: var(--mgr-gray-100, #f3f4f6);
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
     text-align: center;
 }
-.stats-inv-stat span {
-    display: block;
-    font-size: 22px;
+.stats-inv-filter:hover { border-color: var(--mgr-gray-400, #9ca3af); }
+.stats-inv-filter:focus-visible { outline: 2px solid var(--mgr-chili-red, #d71920); outline-offset: 2px; }
+.stats-inv-filter[aria-pressed="true"] {
+    background: var(--mgr-charcoal-black, #111111);
+    border-color: var(--mgr-charcoal-black, #111111);
+    color: #fff;
+}
+.stats-inv-filter[aria-pressed="true"] span { background: rgba(255, 255, 255, 0.2); color: #fff; }
+.stats-inv-filter--out[aria-pressed="true"] { background: #d71920; border-color: #d71920; }
+.stats-inv-filter--low[aria-pressed="true"] { background: #ffb000; border-color: #ffb000; color: #111; }
+.stats-inv-filter--low[aria-pressed="true"] span { background: rgba(0, 0, 0, 0.12); color: #111; }
+.stats-inv-filter--expired[aria-pressed="true"] { background: #4b5563; border-color: #4b5563; }
+.stats-inv-filter--near_expiry[aria-pressed="true"] { background: #8b5cf6; border-color: #8b5cf6; }
+
+.stats-inv-empty {
+    margin: 0;
+    padding: 16px 0;
+    text-align: center;
+    font-size: 13px;
+    color: var(--mgr-gray-500, #6b7280);
+}
+
+/* ============== INVENTORY ALERTS : SUMMARY LINE ============== */
+.stats-inv-summary {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 6px;
+    padding-top: 8px;
+    border-top: 1px dashed var(--mgr-gray-200, #e5e7eb);
+    font-size: 12px;
+    color: var(--mgr-gray-600, #4b5563);
+}
+.stats-inv-summary strong {
     font-weight: 800;
     color: var(--mgr-charcoal-black, #111111);
     font-variant-numeric: tabular-nums;
 }
-.stats-inv-stat small {
-    font-size: 11px;
-    text-transform: uppercase;
-    letter-spacing: 0.5px;
-    font-weight: 700;
-    color: var(--mgr-gray-500, #6b7280);
-    display: block;
-    margin-top: 2px;
-}
-.stats-inv-stat--low span { color: #b45309; }
-.stats-inv-stat--out span { color: #991b1b; }
-.stats-inv-stat--ne span { color: #6d28d9; }
-.stats-inv-stat--exp span { color: #4b5563; }
-.stats-inv-stat--val span { color: var(--mgr-chili-red, #d71920); }
+.stats-inv-summary__sep { color: var(--mgr-gray-400, #9ca3af); }
 
 /* ============== FOOTNOTE ============== */
 .stats-footnote {

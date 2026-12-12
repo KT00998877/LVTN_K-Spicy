@@ -471,6 +471,7 @@ Route::prefix('staff')->group(function () {
             Route::get('/top-ingredients',[$ctrl, 'topIngredients']);
             Route::get('/food-cost',      [$ctrl, 'foodCost']);
             Route::get('/profit-ledger',  [$ctrl, 'profitLedger']);
+            Route::get('/promotions',     [$ctrl, 'promotions']);
         });
 
         // ----- Manager: Voucher CRUD nâng cấp (Phase 3) -----

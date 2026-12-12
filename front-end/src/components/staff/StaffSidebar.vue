@@ -155,6 +155,7 @@ const managerGroups = [
     ] },
     { id: 'reports', label: 'Báo cáo thống kê', items: [
         { path: '/staff/manager/statistics', label: 'Phân tích kinh doanh' },
+        { path: '/staff/manager/promotion-statistics', label: 'Thống kê khuyến mãi' },
     ] },
 ]
 const openGroups = reactive<Record<string, boolean>>(

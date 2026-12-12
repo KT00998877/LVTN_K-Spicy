@@ -43,6 +43,7 @@ const ManagerInventoryView = () => import('../views/staff/manager/ManagerStockVi
 const ManagerWarehouseSection = () => import('../views/staff/manager/ManagerWarehouseSection.vue')
 // Phase 7 — Statistics dashboard (end-to-end với Phase 6 API).
 const ManagerStatisticsView = () => import('../views/staff/manager/ManagerStatisticsView.vue')
+const ManagerPromotionStatisticsView = () => import('../views/staff/manager/ManagerPromotionStatisticsView.vue')
 // Phase 3 — Promotions & Vouchers management
 const ManagerPromotionsView = () => import('../views/staff/manager/ManagerPromotionsView.vue')
 // Phase 6.1 — AI Marketing Studio
@@ -284,6 +285,7 @@ const router = createRouter({
                 { path: 'food-reviews', name: 'manager-food-reviews', component: ManagerFoodReviewsView, meta: { title: 'Đánh giá món', subtitle: 'Phản hồi và quản lý đánh giá của khách' } },
                 { path: 'staff', name: 'manager-staff', redirect: (to) => ({ name: 'manager-accounts', query: { ...to.query, staff: '1' }, hash: to.hash }) },
                 { path: 'statistics', name: 'manager-statistics', component: ManagerStatisticsView, meta: { title: 'Thống kê tổng quan', subtitle: 'Thống kê và phân tích dữ liệu hoạt động' } },
+                { path: 'promotion-statistics', name: 'manager-promotion-statistics', component: ManagerPromotionStatisticsView, meta: { title: 'Thống kê khuyến mãi', subtitle: 'Hiệu quả chương trình khuyến mãi và voucher' } },
                 { path: 'promotions', name: 'manager-promotions', component: ManagerPromotionsView, meta: { title: 'Khuyến mãi', subtitle: 'Tạo, gửi mã và đăng chương trình ưu đãi' } },
                 { path: 'flash-sales', name: 'manager-flash-sales', component: ManagerFlashSaleView, meta: { title: 'Flash Sale', subtitle: 'Đặt lịch giảm giá theo món' } },
                 { path: 'marketing-campaigns', name: 'manager-marketing-campaigns', redirect: (to) => ({ name: 'manager-promotions', query: { ...to.query, tab: undefined }, hash: to.hash }) },
