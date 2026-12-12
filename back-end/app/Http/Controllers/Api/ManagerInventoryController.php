@@ -31,18 +31,32 @@ class ManagerInventoryController extends Controller
     public function index(): JsonResponse
     {
         $today = InventoryLot::today();
+        $warning = Carbon::now(InventoryLot::TIMEZONE)->addDays(InventoryLot::WARNING_DAYS)->toDateString();
         $balances = InventoryLot::query()
-            ->selectRaw('ingredient_id, SUM(quantity_remaining) AS assigned, SUM(CASE WHEN locked_at IS NULL AND DATE(expiry_date) > ? THEN quantity_remaining ELSE 0 END) AS usable', [$today])
+            ->selectRaw(
+                'ingredient_id,
+                SUM(quantity_remaining) AS assigned,
+                SUM(CASE WHEN locked_at IS NULL AND DATE(expiry_date) > ? THEN quantity_remaining ELSE 0 END) AS usable,
+                SUM(CASE WHEN quantity_remaining > 0 AND DATE(expiry_date) <= ? THEN quantity_remaining ELSE 0 END) AS expired,
+                SUM(CASE WHEN quantity_remaining > 0 AND locked_at IS NULL AND DATE(expiry_date) > ? AND DATE(expiry_date) <= ? THEN quantity_remaining ELSE 0 END) AS expiring,
+                MIN(CASE WHEN quantity_remaining > 0 THEN DATE(expiry_date) END) AS nearest_expiry',
+                [$today, $today, $today, $warning],
+            )
             ->groupBy('ingredient_id')->get()->keyBy('ingredient_id');
 
         return response()->json([
             'data' => DB::table('ingredients as i')
                 ->leftJoin('suppliers as s', 's.id', '=', 'i.supplier_id')
                 ->select('i.*', 's.name as supplier_name')
-                ->orderBy('i.name')->get()->map(function ($row) use ($balances) {
+                ->orderBy('i.name')->get()->map(function ($row) use ($balances, $today, $warning) {
                     $balance = $balances->get($row->id);
                     $row->usable_quantity = (int) ($balance->usable ?? 0);
                     $row->unassigned_quantity = max(0, (int) $row->quantity_in_stock - (int) ($balance->assigned ?? 0));
+                    $row->expired_quantity = (int) ($balance->expired ?? 0);
+                    $row->expiring_quantity = (int) ($balance->expiring ?? 0);
+                    $row->nearest_expiry = $balance->nearest_expiry ?? null;
+                    $row->expiry_status = $row->nearest_expiry === null ? null
+                        : ($row->nearest_expiry <= $today ? 'expired' : ($row->nearest_expiry <= $warning ? 'expiring' : 'usable'));
                     $row->quantity_in_stock = (int) $row->quantity_in_stock;
                     $row->min_stock_level = (int) $row->min_stock_level;
                     $row->import_price = (float) $row->import_price;

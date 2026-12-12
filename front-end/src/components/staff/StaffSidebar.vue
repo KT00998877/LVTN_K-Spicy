@@ -93,11 +93,12 @@ const { roleInfo } = storeToRefs(staffStore)
 
 const collapsed = ref(false)
 const isManager = computed(() => staffStore.currentRole === 'MANAGER')
-type ManagerBadgeKey = 'online_orders' | 'purchase_orders' | 'stock_imports' | 'stocktakes' | 'stock_requests' | 'out_of_stock' | 'live_chat'
+type ManagerBadgeKey = 'online_orders' | 'purchase_orders' | 'stock_imports' | 'stocktakes' | 'stock_requests' | 'out_of_stock' | 'expiring_stock' | 'expired_stock' | 'live_chat'
 const badgeKeyByPath: Record<string, ManagerBadgeKey> = {
     '/staff/manager/online-orders': 'online_orders',
     '/staff/manager/purchase-orders': 'purchase_orders',
     '/staff/manager/inventory': 'out_of_stock',
+    '/staff/manager/inventory/lots': 'expiring_stock',
     '/staff/manager/live-chat': 'live_chat',
 }
 const managerCounts = ref<Partial<Record<ManagerBadgeKey, number>>>({})

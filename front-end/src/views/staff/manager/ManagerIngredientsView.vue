@@ -191,17 +191,19 @@
 
                     <div class="mgr-grid">
                         <label class="mgr-field">
-                            <span>Mã nguyên liệu <em class="mgr-req">*</em></span>
+                            <span>Mã nguyên liệu <em v-if="editingId" class="mgr-req">*</em></span>
                             <input
                                 v-model.trim="form.code"
                                 type="text"
-                                required
+                                :required="!!editingId"
                                 maxlength="30"
                                 :disabled="store.saving"
-                                placeholder="VD: NL001"
+                                :placeholder="editingId ? 'VD: NL001' : 'Để trống để tự sinh'"
                                 autocomplete="off"
                             />
-                            <small class="mgr-field__hint">Viết hoa, không dấu. Bắt đầu bằng chữ cái.</small>
+                            <small class="mgr-field__hint">
+                                {{ editingId ? 'Viết hoa, không dấu. Bắt đầu bằng chữ cái.' : 'Tự sinh mã NL001, NL002… nếu để trống.' }}
+                            </small>
                         </label>
                         <label class="mgr-field">
                             <span>Tên nguyên liệu <em class="mgr-req">*</em></span>
@@ -379,7 +381,8 @@ const unitLocked = computed(() => {
 })
 
 const canSubmit = computed(() => {
-    if (!form.code || !form.name || !form.unit) return false
+    if (!form.name || !form.unit) return false
+    if (editingId.value && !form.code) return false
     if (form.min_stock_level < 0) return false
     return true
 })

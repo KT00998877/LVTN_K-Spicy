@@ -35,8 +35,9 @@ class UpsertIngredientRequest extends FormRequest
     {
         $id = $this->route('id');
         return [
+            // Khi tạo mới, mã có thể bỏ trống → IngredientService tự sinh (NL001, NL002...).
             'code' => [
-                'bail', 'required', 'string', 'max:30',
+                'bail', $id ? 'required' : 'nullable', 'string', 'max:30',
                 'regex:/^[A-Za-z][A-Za-z0-9_-]*$/',
                 Rule::unique('ingredients', 'code')->ignore($id),
             ],

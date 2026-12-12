@@ -3,7 +3,8 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
-use App\Models\PurchaseOrder;
+use App\Models\{InventoryLot, PurchaseOrder};
+use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\DB;
 
@@ -20,6 +21,15 @@ class ManagerSidebarCountsController extends Controller
             'stocktakes' => DB::table('stocktakes')->where('status', 'OPEN')->count(),
             'stock_requests' => DB::table('stock_requests')->where('status', 'OPEN')->count(),
             'out_of_stock' => DB::table('ingredients')->where('is_active', true)->where('quantity_in_stock', '<=', 0)->count(),
+            'expiring_stock' => DB::table('inventory_lots')
+                ->where('quantity_remaining', '>', 0)->whereNull('locked_at')
+                ->whereDate('expiry_date', '>', InventoryLot::today())
+                ->whereDate('expiry_date', '<=', Carbon::now(InventoryLot::TIMEZONE)->addDays(InventoryLot::WARNING_DAYS)->toDateString())
+                ->count(),
+            'expired_stock' => DB::table('inventory_lots')
+                ->where('quantity_remaining', '>', 0)
+                ->whereDate('expiry_date', '<=', InventoryLot::today())
+                ->count(),
             'live_chat' => DB::table('live_chat_sessions')->where('status', 'waiting')->whereNotNull('last_message_at')->count(),
         ]]);
     }

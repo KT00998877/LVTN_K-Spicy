@@ -87,9 +87,11 @@ class IngredientService
      */
     public function create(array $data): array
     {
-        $i = DB::transaction(function () use ($data) {
+        $code = strtoupper(trim((string) ($data['code'] ?? '')));
+
+        $i = DB::transaction(function () use ($data, $code) {
             return Ingredient::create([
-                'code' => strtoupper(trim($data['code'])),
+                'code' => $code !== '' ? $code : $this->nextCode(),
                 'name' => trim($data['name']),
                 'unit' => $data['unit'],
                 'min_stock_level' => (int) $data['min_stock_level'],
@@ -103,6 +105,22 @@ class IngredientService
         });
 
         return $this->present($i->fresh()->load(['supplier', 'category', 'packagings.supplier']));
+    }
+
+    /**
+     * Sinh mã nguyên liệu kế tiếp: NL001, NL002, ...
+     * Chỉ lấy các mã đúng dạng NL + số, bỏ qua mã khác do người dùng tự đặt.
+     */
+    private function nextCode(): string
+    {
+        $max = Ingredient::query()
+            ->where('code', 'like', 'NL%')
+            ->pluck('code')
+            ->reduce(function (int $carry, string $code): int {
+                return preg_match('/^NL(\d+)$/', $code, $m) ? max($carry, (int) $m[1]) : $carry;
+            }, 0);
+
+        return 'NL'.str_pad((string) ($max + 1), 3, '0', STR_PAD_LEFT);
     }
 
     /**
