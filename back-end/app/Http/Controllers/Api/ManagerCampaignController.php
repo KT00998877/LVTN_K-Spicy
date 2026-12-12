@@ -30,6 +30,15 @@ class ManagerCampaignController extends Controller
 {
     public function __construct(private readonly AuditLogService $audit) {}
 
+    public function uploadImage(Request $request): JsonResponse
+    {
+        $request->validate(['file' => ['required', 'image', 'mimes:jpg,jpeg,png,webp', 'max:2048']]);
+        $path = $request->file('file')->store('campaigns', 'public');
+        abort_unless($path, 503, 'Chưa lưu được ảnh. Vui lòng thử lại.');
+
+        return response()->json(['success' => true, 'data' => ['url' => '/storage/'.$path]], 201);
+    }
+
     /* ============================================================ */
     /* LIST                                                         */
     /* ============================================================ */

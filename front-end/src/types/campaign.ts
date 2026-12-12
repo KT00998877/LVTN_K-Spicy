@@ -41,6 +41,7 @@ export interface CampaignPromotionRef {
 
 /** Campaign public (customer view). */
 export interface PublicCampaign {
+    application_hours?: string[]
     id: number
     slug: string
     name: string
@@ -52,6 +53,7 @@ export interface PublicCampaign {
 
 /** Public campaign detail (kèm promotion + voucher). */
 export interface PublicCampaignDetail {
+    application_hours?: string[]
     id: number
     slug: string
     name: string
@@ -77,6 +79,10 @@ export interface PublicCampaignPromotion {
 }
 
 export interface PublicCampaignVoucher {
+    description?: string | null
+    starts_at?: string | null
+    usage_limit_per_user?: number | null
+    max_discount?: number | null
     id: number
     code: string
     name: string
@@ -85,6 +91,25 @@ export interface PublicCampaignVoucher {
     min_order_subtotal: number
     ends_at: string | null
     badge: string
+}
+
+export interface PublicVoucherOffer extends PublicCampaignVoucher {
+    campaign_name: string
+    cover_image_url: string | null
+    application_hours: string[]
+    campaign_slug: string
+}
+
+export interface PublicComboOffer {
+    id: number
+    title: string
+    message: string | null
+    combo_price: number
+    combo_price_formatted: string
+    original_price: number
+    saving: number
+    main_item: { id: number; name: string; slug: string; image_url: string | null }
+    suggested_item: { id: number; name: string; image_url: string | null }
 }
 
 /** Stats cho campaign (manager). */

@@ -110,13 +110,15 @@ const primaryDestinations = [
     { name: 'menu',             label: 'Thực đơn',     path: '/thuc-don' },
     { name: 'best-sellers',     label: 'Món bán chạy', path: '/ban-chay' },
     { name: 'featured-menu',    label: 'Món đặc sắc',  path: '/mon-dac-sac' },
-    { name: 'campaign-list',    label: 'Khuyến mãi',  path: '/tin-vui/tin-khuyen-mai' },
+    { name: 'campaign-list',    label: 'Khuyến mãi',  path: '/khuyen-mai' },
+    { name: 'customer-news',    label: 'Tin mới',     path: '/tin-moi' },
     { name: 'about',            label: 'Về chúng tôi', path: '/about' },
     { name: 'reservation',      label: 'Đặt bàn',      path: '/dat-ban' },
 ]
 
 const isPrimaryActive = (name: string) => route.name === name
     || (name === 'campaign-list' && route.name === 'campaign-detail')
+    || (name === 'customer-news' && route.name === 'customer-article')
 
 // --- Commerce navigation ---
 function goToOrder() {

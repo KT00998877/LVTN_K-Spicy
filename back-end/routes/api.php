@@ -44,6 +44,8 @@ Route::middleware('auth:sanctum')->get('/loyalty/me', [LoyaltyTierController::cl
 
 // Phase 5 — Campaigns public (khách xem chiến dịch đang chạy).
 Route::get('/campaigns', [\App\Http\Controllers\Api\PublicCampaignController::class, 'index']);
+Route::get('/campaigns/vouchers', [\App\Http\Controllers\Api\PublicCampaignController::class, 'vouchers']);
+Route::get('/campaigns/combos', [\App\Http\Controllers\Api\PublicCampaignController::class, 'combos']);
 Route::get('/campaigns/{slug}', [\App\Http\Controllers\Api\PublicCampaignController::class, 'show'])
     ->where('slug', '[a-z0-9-]+');
 Route::post('/campaigns/{slug}/save-voucher', [\App\Http\Controllers\Api\PublicCampaignController::class, 'saveVoucher'])
@@ -508,6 +510,7 @@ Route::prefix('staff')->group(function () {
         // Phase 5 — Campaign CRUD (chiến dịch gom nhóm nhiều voucher/promotion).
         Route::middleware('staff:MANAGER')->prefix('manager/campaigns')->group(function () {
             $ctrl = \App\Http\Controllers\Api\ManagerCampaignController::class;
+            Route::post('/upload-image', [$ctrl, 'uploadImage']);
             Route::get('/',               [$ctrl, 'index']);
             Route::post('/',              [$ctrl, 'store']);
             Route::get('/{id}',           [$ctrl, 'show'])->whereNumber('id');

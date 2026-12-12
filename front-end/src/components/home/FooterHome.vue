@@ -128,7 +128,9 @@ const hasEmail = computed(() => Boolean(email.value))
                     <li><router-link to="/khong-gian">Không gian</router-link></li>
                     <li><router-link to="/dat-ban">Đặt bàn</router-link></li>
                     <li><router-link to="/about">Về chúng tôi</router-link></li>
-                    <li><router-link to="/lien-he">Liên hệ</router-link></li>
+                    <li><router-link :to="{ name: 'customer-news' }">Tin mới</router-link></li>
+                    <li><router-link :to="{ name: 'campaign-list' }">Khuyến mãi</router-link></li>
+                    <li><router-link :to="{ name: 'contact' }">Liên hệ</router-link></li>
                 </ul>
             </nav>
 

@@ -1,260 +1,86 @@
+<script setup lang="ts">
+import { onMounted, ref } from 'vue'
+import NavbarHome from '@/components/home/NavbarHome.vue'
+import FooterHome from '@/components/home/FooterHome.vue'
+import CampaignVoucherShelf from '@/components/customer/CampaignVoucherShelf.vue'
+import { usePublicCampaignsStore } from '@/stores/publicCampaigns'
+import OfferListRow from '@/components/customer/OfferListRow.vue'
+import { listPublicComboOffers } from '@/api/campaign'
+import type { PublicComboOffer } from '@/types/campaign'
+
+const store = usePublicCampaignsStore()
+const combos = ref<PublicComboOffer[]>([])
+const combosLoading = ref(false)
+const combosError = ref('')
+function reload() { void store.loadList({ without_voucher: true }) }
+async function loadCombos() {
+    combosLoading.value = true
+    combosError.value = ''
+    try { combos.value = await listPublicComboOffers() }
+    catch { combosError.value = 'Chưa tải được ưu đãi combo.' }
+    finally { combosLoading.value = false }
+}
+onMounted(() => { reload(); void loadCombos() })
+</script>
+
 <template>
     <NavbarHome />
-    <main class="campaign-list">
-        <header class="page-hero">
-            <h1>Tin khuyến mãi</h1>
-            <p>Khám phá các chương trình đang diễn ra và lưu mã giảm giá vào tài khoản.</p>
-        </header>
-        <nav class="news-tabs" aria-label="Loại tin">
-            <RouterLink :to="{ name: 'customer-news' }">Tin mới</RouterLink>
-            <RouterLink :to="{ name: 'campaign-list' }">Tin khuyến mãi</RouterLink>
-        </nav>
-
-        <p v-if="store.loading" class="state" role="status">Đang tải chiến dịch…</p>
-        <p v-else-if="store.error" class="state error" role="alert">
-            {{ store.error }}
-            <button class="page-button ghost" @click="reload">Thử lại</button>
-        </p>
-
-        <template v-else>
-            <p v-if="!store.rows.length" class="state empty">
-                <strong>Hiện chưa có chương trình ưu đãi.</strong>
-            </p>
-
-            <section v-else class="campaign-grid">
-                <RouterLink
-                    v-for="c in store.rows"
-                    :key="c.id"
-                    :to="`/tin-vui/tin-khuyen-mai/${c.slug}`"
-                    class="card"
-                >
-                    <div class="cover">
-                        <img v-if="c.cover_image_url" :src="imageUrl(c.cover_image_url)" :alt="c.name" loading="lazy" />
-                        <div v-else class="cover-fallback" :style="{ background: gradientFor(c.slug) }">
-                            <span>{{ initials(c.name) }}</span>
-                        </div>
-                    </div>
-                    <div class="card-body">
-                        <h2>{{ c.name }}</h2>
-                        <p v-if="c.description" class="muted">{{ c.description }}</p>
-                        <small v-if="c.starts_at || c.ends_at" class="muted small">
-                            {{ c.starts_at ? formatDate(c.starts_at) : '—' }} →
-                            {{ c.ends_at ? formatDate(c.ends_at) : '—' }}
-                        </small>
-                    </div>
-                </RouterLink>
+    <main id="main-content" class="campaign-list">
+        <div class="campaign-container">
+            <header class="page-heading">
+                <h1>Ưu đãi</h1>
+                <div class="heading-aside">
+                    <p>Những cuộc hẹn ngon hơn cùng Kspicy.</p>
+                </div>
+            </header>
+            <CampaignVoucherShelf />
+            <section v-if="store.loading || store.error || store.rows.length" class="campaign-stories" aria-labelledby="campaign-stories-title">
+                <div class="stories-heading"><h2 id="campaign-stories-title">Chương trình ưu đãi</h2><p>Các chương trình đang diễn ra</p></div>
+                <p v-if="store.loading" class="state" role="status">Đang cập nhật chương trình ưu đãi…</p>
+                <div v-else-if="store.error" class="state" role="alert"><p>{{ store.error }}</p><button type="button" class="page-button" @click="reload">Thử lại</button></div>
+                <div v-else-if="!store.rows.length" class="state"><p>Kspicy đang chuẩn bị những ưu đãi mới. Hẹn bạn quay lại nhé!</p><RouterLink class="page-button" to="/thuc-don">Khám phá thực đơn</RouterLink></div>
+                <template v-else>
+                    <OfferListRow v-for="campaign in store.rows" :key="campaign.id" :title="campaign.name" :image="campaign.cover_image_url" logo-fallback :description="campaign.description" :hours="campaign.application_hours" :starts-at="campaign.starts_at" :ends-at="campaign.ends_at" :to="{ name: 'campaign-detail', params: { slug: campaign.slug } }" />
+                </template>
+                <nav v-if="store.meta.last_page > 1" class="pagination" aria-label="Trang chương trình ưu đãi">
+                    <button class="page-button" :disabled="store.loading || store.meta.current_page <= 1" @click="store.loadList({ page: store.meta.current_page - 1, without_voucher: true })">Trước</button>
+                    <span>Trang {{ store.meta.current_page }} / {{ store.meta.last_page }}</span>
+                    <button class="page-button" :disabled="store.loading || store.meta.current_page >= store.meta.last_page" @click="store.loadList({ page: store.meta.current_page + 1, without_voucher: true })">Sau</button>
+                </nav>
             </section>
-
-            <div v-if="store.meta.last_page > 1" class="pagination">
-                <button
-                    class="page-button ghost"
-                    :disabled="store.meta.current_page <= 1"
-                    @click="store.loadList({ page: store.meta.current_page - 1 })"
-                >
-                    Trước
-                </button>
-                <span>Trang {{ store.meta.current_page }} / {{ store.meta.last_page }}</span>
-                <button
-                    class="page-button ghost"
-                    :disabled="store.meta.current_page >= store.meta.last_page"
-                    @click="store.loadList({ page: store.meta.current_page + 1 })"
-                >
-                    Sau
-                </button>
-            </div>
-        </template>
+            <section class="combo-offers" aria-labelledby="combo-offers-title">
+                <div class="stories-heading"><h2 id="combo-offers-title">Ưu đãi combo</h2></div>
+                <p v-if="combosLoading" role="status">Đang tải combo…</p>
+                <p v-else-if="combosError" role="alert">{{ combosError }} <button type="button" class="page-button" @click="loadCombos">Thử lại</button></p>
+                <p v-else-if="!combos.length">Chưa có combo ưu đãi đang áp dụng.</p>
+                <OfferListRow v-for="combo in combos" v-else :key="combo.id" :title="`${combo.title} · ${combo.combo_price_formatted}`" :image="combo.main_item.image_url || combo.suggested_item.image_url" :description="combo.message" :to="{ name: 'menu-item-detail', params: { slug: combo.main_item.slug }, query: { combo: combo.id } }" />
+            </section>
+        </div>
     </main>
     <FooterHome />
 </template>
 
-<script setup lang="ts">
-import { onMounted } from 'vue'
-import { RouterLink } from 'vue-router'
-import NavbarHome from '@/components/home/NavbarHome.vue'
-import FooterHome from '@/components/home/FooterHome.vue'
-import { usePublicCampaignsStore } from '@/stores/publicCampaigns'
-import { imageUrl } from '@/utils/image'
-
-const store = usePublicCampaignsStore()
-
-function reload(): void {
-    void store.loadList()
-}
-
-function formatDate(iso: string): string {
-    return new Date(iso).toLocaleDateString('vi-VN')
-}
-
-function initials(name: string): string {
-    return name
-        .split(/\s+/)
-        .slice(0, 2)
-        .map((w) => w[0]?.toUpperCase() ?? '')
-        .join('')
-}
-
-const PALETTE = ['#d71920', '#0f766e', '#6d28d9', '#1d4ed8', '#b45309', '#0e7490']
-function gradientFor(seed: string): string {
-    let h = 0
-    for (let i = 0; i < seed.length; i++) h = (h * 31 + seed.charCodeAt(i)) >>> 0
-    const c1 = PALETTE[h % PALETTE.length]
-    const c2 = PALETTE[(h >> 4) % PALETTE.length]
-    return `linear-gradient(135deg, ${c1}, ${c2})`
-}
-
-onMounted(() => {
-    void store.loadList()
-})
-</script>
-
 <style scoped>
-.news-tabs { display: flex; justify-content: center; gap: 12px; margin: 16px auto 24px; }
-.news-tabs a { padding: 8px 16px; border-radius: var(--radius-pill); color: var(--color-text); text-decoration: none; font-weight: 600; }
-.news-tabs a.router-link-active { color: var(--color-text-inverse); background: var(--color-brand-primary); }
-.campaign-list {
-    min-height: 65vh;
-    background: var(--color-cream);
-    color: var(--color-charcoal-black);
-    padding-top: var(--navbar-height, 72px);
-}
-.page-hero {
-    padding: 36px 20px 20px;
-    max-width: 1200px;
-    margin: 0 auto;
-    text-align: left;
-}
-.page-hero span {
-    display: inline-block;
-    font-size: 12px;
-    font-weight: 700;
-    letter-spacing: 1.6px;
-    color: var(--chili, #d71920);
-    margin-bottom: 8px;
-}
-.page-hero h1 {
-    margin: 0 0 8px;
-    font-size: 32px;
-    font-weight: 800;
-}
-.page-hero p {
-    margin: 0;
-    color: #4b3f36;
-    max-width: 640px;
-    font-size: 15px;
-}
-.state {
-    text-align: center;
-    padding: 60px 20px;
-    color: #6b5f54;
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
-    align-items: center;
-}
-.state.empty strong {
-    font-size: 16px;
-    color: var(--color-charcoal-black);
-}
-.state.empty small {
-    font-size: 13px;
-}
-.state.error {
-    color: var(--chili, #d71920);
-}
-.campaign-grid {
-    max-width: 1200px;
-    margin: 0 auto;
-    padding: 12px 20px 40px;
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
-    gap: 18px;
-}
-.card {
-    background: var(--color-surface);
-    border: 1px solid rgba(26, 14, 6, 0.08);
-    border-radius: 14px;
-    overflow: hidden;
-    text-decoration: none;
-    color: inherit;
-    display: flex;
-    flex-direction: column;
-    transition: transform 0.16s ease, box-shadow 0.16s ease;
-}
-.card:hover {
-    transform: translateY(-3px);
-    box-shadow: 0 10px 26px rgba(26, 14, 6, 0.1);
-}
-.cover {
-    aspect-ratio: 16 / 9;
-    overflow: hidden;
-    background: rgba(26, 14, 6, 0.05);
-}
-.cover img {
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-}
-.cover-fallback {
-    width: 100%;
-    height: 100%;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    color: #fff;
-    font-size: 44px;
-    font-weight: 800;
-    letter-spacing: -1px;
-}
-.card-body {
-    padding: 16px 18px;
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-}
-.card-body h2 {
-    margin: 0;
-    font-size: 17px;
-    font-weight: 800;
-}
-.muted {
-    margin: 0;
-    color: #6b5f54;
-    font-size: 13px;
-    line-height: 1.5;
-}
-.muted.small {
-    font-size: 11px;
-}
-.pagination {
-    max-width: 1200px;
-    margin: 0 auto;
-    padding: 0 20px 60px;
-    display: flex;
-    gap: 10px;
-    align-items: center;
-    justify-content: center;
-}
-.page-button {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    background: var(--chili, #d71920);
-    color: #fff;
-    border: 0;
-    border-radius: 10px;
-    padding: 9px 16px;
-    font: inherit;
-    font-weight: 700;
-    cursor: pointer;
-    text-decoration: none;
-}
-.page-button.ghost {
-    background: transparent;
-    border: 1px solid rgba(26, 14, 6, 0.12);
-    color: var(--color-charcoal-black);
-}
-.page-button:disabled {
-    opacity: 0.5;
-    cursor: not-allowed;
-}
+
+.campaign-list { --promo-accent: #ae1824; --promo-link: #ae1824; --promo-accent-hover: #88131c; --promo-on-accent: #fff8ee; --promo-feature-bg: #f3e8db; --promo-feature-text: #35211c; --promo-feature-muted: #69534b; min-height: 65vh; padding-block: var(--navbar-height, 72px) 64px; background: var(--color-cream); color: var(--color-text); font-family: var(--font-display); }
+:global(:root[data-theme='dark']) .campaign-list { --promo-link: #ff9a8a; --promo-feature-bg: #35272a; --promo-feature-text: #f5edeb; --promo-feature-muted: #cab8b5; }
+.campaign-container { max-width: 1200px; padding-inline: 24px; margin-inline: auto; }
+.page-heading { display: flex; align-items: flex-end; justify-content: space-between; gap: 28px; padding-block: 44px 30px; border-bottom: 1px solid var(--color-border); }
+h1 { margin: 0; font-size: clamp(36px, 5.5vw, 66px); line-height: 1.12; font-weight: 850; letter-spacing: -.055em; color: var(--promo-link); }
+.heading-aside { padding-bottom: 4px; }
+.heading-aside p { margin: 0 0 18px; color: var(--color-text-muted); font-size: 16px; }
+.stories-heading { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; margin-bottom: 22px; }
+.stories-heading h2 { margin: 0; font-size: clamp(24px, 3vw, 32px); line-height: 1.25; letter-spacing: -.04em; font-weight: 800; }
+.stories-heading p { margin: 0; font-size: 16px; color: var(--color-text-muted); }
+.combo-offers { margin-top: 48px; }
+.state { min-height: 180px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; text-align: center; }
+.state p { margin: 0; }
+.page-button { display: inline-flex; justify-content: center; padding: 12px 20px; background: var(--color-surface); border: 1px solid var(--color-border); border-radius: 10px; font: 650 16px/1.4 var(--font-display); color: var(--color-text); cursor: pointer; text-decoration: none; }
+.page-button:hover:not(:disabled) { color: var(--promo-link); }
+.page-button:disabled { opacity: .5; cursor: default; }
+.pagination { display: flex; align-items: center; justify-content: center; gap: 16px; margin-top: 36px; }
+:is(a, button):focus-visible { outline: 3px solid var(--promo-link); outline-offset: 4px; }
+@media(max-width: 800px) { .page-heading { display: block; } .heading-aside { margin-top: 24px; } .heading-aside p { display: none; }  }
+@media(max-width: 560px) { .campaign-container { padding-inline: 16px; } .page-heading { padding-top: 28px; } .stories-heading { display: block; } .stories-heading p { margin-top: 8px; }  .pagination { gap: 8px; font-size: 14px; } }
+
 </style>

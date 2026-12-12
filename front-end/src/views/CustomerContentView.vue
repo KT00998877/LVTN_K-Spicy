@@ -32,9 +32,6 @@
 
         <!-- ============ BLOG LIST ============ -->
         <template v-else-if="news && route.name === 'customer-news'">
-            <nav class="news-tabs" aria-label="Loại tin">
-                <RouterLink v-for="n in sections" :key="n.code" :to="'/tin-vui/' + n.path">{{ n.title }}</RouterLink>
-            </nav>
 
             <div v-if="loading" class="news-grid" aria-busy="true">
                 <article v-for="i in 6" :key="'sk-' + i" class="news-card skeleton" aria-hidden="true">
@@ -121,7 +118,7 @@
                     <div class="article-main">
                         <!-- Breadcrumb -->
                         <nav class="breadcrumb" aria-label="Đường dẫn">
-                            <RouterLink to="/tin-vui/tin-moi">Tin vui</RouterLink>
+                            <RouterLink :to="{ name: 'customer-news' }">Tin mới</RouterLink>
                             <span class="sep">/</span>
                             <span>{{ currentSectionTitle(post.news_section) }}</span>
                         </nav>
@@ -145,7 +142,7 @@
 
                         <!-- Share + back -->
                         <div class="article-foot">
-                            <RouterLink to="/tin-vui/tin-moi" class="back-link">← Về danh sách tin</RouterLink>
+                            <RouterLink :to="{ name: 'customer-news' }" class="back-link">← Về danh sách tin</RouterLink>
                             <div class="share-row">
                                 <span>Chia sẻ:</span>
                                 <button class="share-btn facebook" :aria-label="'Chia sẻ lên Facebook'" @click="shareFacebook">
@@ -267,7 +264,7 @@ const title = computed(() =>
     contact.value
         ? 'Liên hệ với chúng tôi'
         : news.value
-            ? (route.name === 'customer-article' ? 'Tin vui' : current.value!.title)
+            ? (route.name === 'customer-article' ? 'Tin mới' : current.value!.title)
             : route.name === 'best-sellers'
                 ? 'Món bán chạy'
                 : route.name === 'customer-tables'
@@ -556,26 +553,6 @@ input:focus, select:focus, textarea:focus {
 /* ====================================================================
    BLOG LIST — TABS + CARDS
    ==================================================================== */
-.news-tabs {
-    display: flex;
-    justify-content: center;
-    gap: 12px;
-    flex-wrap: wrap;
-    padding: 32px 24px;
-}
-.news-tabs a {
-    padding: 10px 18px;
-    border: 1px solid var(--color-gray-300);
-    border-radius: var(--radius-full);
-    color: var(--color-charcoal-black);
-    text-decoration: none;
-    font-size: 14px;
-    font-weight: 600;
-    transition: all var(--dur-fast) var(--ease-out);
-}
-.news-tabs a:hover { border-color: var(--color-chili-red); color: var(--color-chili-red); }
-.news-tabs .router-link-active { background: var(--color-chili-red); color: var(--color-white); border-color: var(--color-chili-red); }
-
 .news-grid {
     display: grid;
     grid-template-columns: repeat(3, 1fr);

@@ -6,6 +6,8 @@ use App\Events\CustomerPromoNotificationCreated;
 use App\Models\{Role, User, Voucher};
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Http\UploadedFile;
 use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
 
@@ -28,6 +30,30 @@ class VoucherDistributionTest extends TestCase
             ->assertJsonCount(2, 'data')
             ->assertJsonFragment(['voucher_code' => 'FREESHIP'])
             ->assertJsonFragment(['voucher_code' => 'WELCOME10']);
+    }
+
+    public function test_only_manager_can_upload_a_valid_campaign_image(): void
+    {
+        Storage::fake('public');
+        $endpoint = '/api/staff/manager/campaigns/upload-image';
+        $this->postJson($endpoint)->assertUnauthorized();
+        Sanctum::actingAs($this->userWithRole('CUSTOMER'));
+        $this->postJson($endpoint)->assertForbidden();
+        $manager = $this->userWithRole('MANAGER');
+        Sanctum::actingAs($manager);
+        $url = $this->post($endpoint, ['file' => UploadedFile::fake()->image('campaign.png', 400, 240)], ['Accept' => 'application/json'])
+            ->assertCreated()->json('data.url');
+        $this->assertStringStartsWith('/storage/campaigns/', $url);
+        Storage::disk('public')->assertExists(substr($url, strlen('/storage/')));
+        $voucherId = $this->createVoucher($manager);
+        $slug = $this->postJson('/api/staff/manager/campaigns', [
+            'name' => 'Ưu đãi có ảnh', 'voucher_id' => $voucherId, 'cover_image_url' => $url, 'is_active' => true,
+        ])->assertCreated()->assertJsonPath('data.cover_image_url', $url)->json('data.slug');
+        $this->getJson('/api/campaigns/'.$slug)->assertOk()->assertJsonPath('data.cover_image_url', $url);
+        $this->postJson($endpoint, ['file' => UploadedFile::fake()->create('file.svg', 10, 'image/svg+xml')])
+            ->assertUnprocessable()->assertJsonValidationErrors('file');
+        $this->postJson($endpoint, ['file' => UploadedFile::fake()->image('large.png')->size(2049)])
+            ->assertUnprocessable()->assertJsonValidationErrors('file');
     }
 
     public function test_manager_sends_to_one_or_all_active_customers_without_duplicate_notifications(): void
@@ -80,8 +106,25 @@ class VoucherDistributionTest extends TestCase
         ])->assertCreated()->assertJsonPath('data.voucher_code', 'DISTRIBUTION10')->json('data');
 
         $this->getJson('/api/campaigns')->assertOk()->assertJsonFragment(['slug' => $program['slug']]);
+        $this->getJson('/api/campaigns/vouchers')->assertOk()->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.campaign_slug', $program['slug'])
+            ->assertJsonPath('data.0.campaign_name', 'Voucher cuối tuần')
+            ->assertJsonPath('data.0.cover_image_url', null)
+            ->assertJsonPath('data.0.code', 'DISTRIBUTION10')
+            ->assertJsonMissing(['code' => 'UNRELATED']);
+        $this->getJson('/api/campaigns?without_voucher=1')->assertOk()->assertJsonCount(0, 'data');
         $detail = '/api/campaigns/'.$program['slug'];
         $this->getJson($detail)->assertOk()->assertJsonCount(1, 'data.vouchers')->assertJsonPath('data.vouchers.0.id', $voucher);
+        $startsAt = now()->subDay()->startOfMinute();
+        $endsAt = now()->addDays(7)->startOfMinute();
+        Voucher::findOrFail($voucher)->update(['starts_at' => $startsAt, 'ends_at' => $endsAt]);
+        $this->getJson('/api/campaigns')->assertOk()
+            ->assertJsonPath('data.0.starts_at', $startsAt->toIso8601String())
+            ->assertJsonPath('data.0.ends_at', $endsAt->toIso8601String());
+        $this->getJson($detail)->assertOk()->assertJsonPath('data.starts_at', $startsAt->toIso8601String());
+        $this->getJson('/api/campaigns/vouchers')->assertOk()
+            ->assertJsonPath('data.0.starts_at', $startsAt->toIso8601String())
+            ->assertJsonPath('data.0.ends_at', $endsAt->toIso8601String());
 
         Sanctum::actingAs($customer);
         $this->postJson($detail.'/save-voucher', ['voucher_id' => $unrelated->id])->assertUnprocessable();
@@ -95,6 +138,7 @@ class VoucherDistributionTest extends TestCase
         Sanctum::actingAs($manager);
         $this->postJson('/api/staff/manager/campaigns/'.$program['id'].'/toggle')->assertOk();
         $this->getJson($detail)->assertNotFound();
+        $this->getJson('/api/campaigns/vouchers')->assertOk()->assertJsonCount(0, 'data');
         Sanctum::actingAs($customer);
         $this->postJson($detail.'/save-voucher', ['voucher_id' => $voucher])->assertNotFound();
         $this->getJson('/api/vouchers/me')->assertOk()->assertJsonPath('data.0.is_usable', true);

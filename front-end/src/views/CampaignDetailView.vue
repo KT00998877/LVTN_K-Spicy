@@ -2,33 +2,28 @@
     <NavbarHome />
     <main class="campaign-detail">
         <header class="page-hero">
-            <RouterLink to="/tin-vui/tin-khuyen-mai" class="back">← Quay lại danh sách</RouterLink>
+            <RouterLink :to="{ name: 'campaign-list' }" class="back">← Quay lại danh sách</RouterLink>
         </header>
 
         <p v-if="store.detailLoading" class="state" role="status">Đang tải chiến dịch…</p>
         <p v-else-if="store.detailError" class="state error" role="alert">
             {{ store.detailError }}
-            <RouterLink to="/tin-vui/tin-khuyen-mai" class="page-button ghost">
+            <RouterLink :to="{ name: 'campaign-list' }" class="page-button ghost">
                 Về danh sách chiến dịch
             </RouterLink>
         </p>
 
         <template v-else-if="store.detail">
             <section class="hero">
-                <div v-if="store.detail.cover_image_url" class="cover">
-                    <img :src="imageUrl(store.detail.cover_image_url)" :alt="store.detail.name" />
-                </div>
-                <div v-else class="cover fallback" :style="{ background: gradientFor(store.detail.slug) }">
-                    <span>{{ initials(store.detail.name) }}</span>
+                <div class="cover" :class="{ 'cover--logo': !store.detail.cover_image_url || coverFailed }">
+                    <img :src="store.detail.cover_image_url && !coverFailed ? imageUrl(store.detail.cover_image_url) : '/logo/logo.png'" :alt="store.detail.cover_image_url && !coverFailed ? store.detail.name : 'Logo nhà hàng Kspicy'" @error="coverFailed = true" />
                 </div>
 
                 <div class="hero-body">
                     <h1>{{ store.detail.name }}</h1>
                     <p v-if="store.detail.description" class="lead">{{ store.detail.description }}</p>
-                    <p v-if="store.detail.starts_at || store.detail.ends_at" class="muted small">
-                        {{ store.detail.starts_at ? formatDate(store.detail.starts_at) : '—' }} →
-                        {{ store.detail.ends_at ? formatDate(store.detail.ends_at) : '—' }}
-                    </p>
+                    <div class="lead"><strong>Khung giờ áp dụng</strong><p v-for="hours in store.detail.application_hours" :key="hours">{{ hours }}</p><p v-if="!store.detail.application_hours?.length">Không giới hạn khung giờ</p></div>
+                    <p class="lead">Thời gian áp dụng: {{ store.detail.starts_at ? formatDate(store.detail.starts_at) : 'Không giới hạn ngày bắt đầu' }} – {{ store.detail.ends_at ? formatDate(store.detail.ends_at) : 'Đến khi có thông báo mới' }}</p>
                 </div>
             </section>
 
@@ -56,9 +51,12 @@
                         <span class="voucher-code">{{ v.code }}</span>
                         <div>
                             <strong>{{ v.name }}</strong>
+                            <small v-if="v.description">{{ v.description }}</small>
                             <small class="muted">
                                 {{ v.min_order_subtotal > 0 ? `Đơn ≥ ${formatMoney(v.min_order_subtotal)}` : 'Không yêu cầu tối thiểu' }}
                             </small>
+                            <small v-if="v.max_discount">Giảm tối đa {{ formatMoney(v.max_discount) }}</small>
+                            <small v-if="v.usage_limit_per_user">Mỗi khách dùng tối đa {{ v.usage_limit_per_user }} lượt</small>
                             <small v-if="v.ends_at" class="muted small">
                                 Đến {{ formatDate(v.ends_at) }}
                             </small>
@@ -102,6 +100,7 @@ import { imageUrl } from '@/utils/image'
 const route = useRoute()
 const store = usePublicCampaignsStore()
 const auth = useAuthStore()
+const coverFailed = ref(false)
 const saving = ref(false)
 const saveError = ref('')
 const savedNotice = ref('')
@@ -110,6 +109,7 @@ const savedCodes = ref(new Set<string>())
 const slug = (): string => String(route.params.slug ?? '')
 
 watch(slug, (value) => {
+    coverFailed.value = false
     saveError.value = ''
     savedNotice.value = ''
     if (value) void store.loadDetail(value)
@@ -154,25 +154,10 @@ async function save(voucher: PublicCampaignVoucher): Promise<void> {
 }
 
 function formatDate(iso: string): string {
-    return new Date(iso).toLocaleDateString('vi-VN')
+    return new Date(iso).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', dateStyle: 'short', timeStyle: 'short' })
 }
 function formatMoney(n: number): string {
     return (n || 0).toLocaleString('vi-VN') + 'đ'
-}
-function initials(name: string): string {
-    return name
-        .split(/\s+/)
-        .slice(0, 2)
-        .map((w) => w[0]?.toUpperCase() ?? '')
-        .join('')
-}
-const PALETTE = ['var(--color-brand-primary)', 'var(--color-brand-dark)', 'var(--color-brand-ink)', 'var(--color-brand-action-hover)']
-function gradientFor(seed: string): string {
-    let h = 0
-    for (let i = 0; i < seed.length; i++) h = (h * 31 + seed.charCodeAt(i)) >>> 0
-    const c1 = PALETTE[h % PALETTE.length]
-    const c2 = PALETTE[(h >> 4) % PALETTE.length]
-    return `linear-gradient(135deg, ${c1}, ${c2})`
 }
 </script>
 
@@ -231,15 +216,8 @@ function gradientFor(seed: string): string {
     object-fit: cover;
     display: block;
 }
-.cover.fallback {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    color: #fff;
-    font-size: 64px;
-    font-weight: 800;
-    letter-spacing: -1px;
-}
+.cover--logo { background: var(--color-surface); }
+.cover--logo img { box-sizing: border-box; object-fit: contain; padding: 24px; }
 .hero-body {
     display: flex;
     flex-direction: column;

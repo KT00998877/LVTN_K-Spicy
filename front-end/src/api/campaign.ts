@@ -23,6 +23,8 @@ import type {
     ManagerCampaignDetail,
     PublicCampaign,
     PublicCampaignDetail,
+    PublicVoucherOffer,
+    PublicComboOffer,
 } from '@/types/campaign'
 import type { Paginated } from '@/types/voucher'
 
@@ -54,6 +56,15 @@ export function createManagerCampaign(payload: CampaignPayload): Promise<Manager
             payload,
         )
         .then((r) => r.data.data)
+}
+
+export async function uploadCampaignImage(file: File): Promise<string> {
+    const body = new FormData()
+    body.append('file', file)
+    const { data } = await apiClient.post<{ data: { url: string } }>('/staff/manager/campaigns/upload-image', body, {
+        headers: { 'Content-Type': 'multipart/form-data' },
+    })
+    return data.data.url
 }
 
 export function updateManagerCampaign(
@@ -93,6 +104,7 @@ export function getManagerCampaignStats(id: number): Promise<CampaignStats> {
  * ============================================================ */
 
 export interface ListPublicCampaignsParams {
+    without_voucher?: boolean
     active?: boolean
     page?: number
     per_page?: number
@@ -117,4 +129,14 @@ export function getPublicCampaign(slug: string): Promise<PublicCampaignDetail> {
 
 export async function savePublicCampaignVoucher(slug: string, voucherId: number): Promise<void> {
     await apiClient.post(`/campaigns/${encodeURIComponent(slug)}/save-voucher`, { voucher_id: voucherId })
+}
+
+export async function listPublicVoucherOffers(): Promise<PublicVoucherOffer[]> {
+    const { data } = await apiClient.get<{ data: PublicVoucherOffer[] }>('/campaigns/vouchers')
+    return data.data
+}
+
+export async function listPublicComboOffers(): Promise<PublicComboOffer[]> {
+    const { data } = await apiClient.get<{ data: PublicComboOffer[] }>('/campaigns/combos')
+    return data.data
 }
