@@ -83,7 +83,7 @@ return new class extends Migration
                     'point_multiplier' => 1.2,
                     'free_ship_threshold' => 100_000, // free ship đơn từ 100k
                     'extra_discount_pct' => 3,
-                    'description' => 'Tích điểm x1.2, miễn phí ship đơn từ 100.000đ, giảm thêm 3% vào dịp lễ.',
+                    'description' => 'Tích điểm x1.2, miễn phí ship đơn từ 100.000đ',
                 ], JSON_UNESCAPED_UNICODE),
                 'sort_order' => 2,
                 'is_active' => true,
@@ -100,7 +100,7 @@ return new class extends Migration
                     'point_multiplier' => 1.5,
                     'free_ship_threshold' => 50_000, // free ship đơn từ 50k
                     'extra_discount_pct' => 5,
-                    'description' => 'Tích điểm x1.5, miễn phí ship đơn từ 50.000đ, giảm thêm 5% cuối tuần.',
+                    'description' => 'Tích điểm x1.5, miễn phí ship đơn từ 50.000đ',
                 ], JSON_UNESCAPED_UNICODE),
                 'sort_order' => 3,
                 'is_active' => true,
@@ -117,7 +117,7 @@ return new class extends Migration
                     'point_multiplier' => 2.0,
                     'free_ship_threshold' => 0, // free ship mọi đơn
                     'extra_discount_pct' => 10,
-                    'description' => 'Tích điểm x2, miễn phí ship mọi đơn, giảm thêm 10% trọn đời.',
+                    'description' => 'Tích điểm x2, miễn phí ship mọi đơn.',
                 ], JSON_UNESCAPED_UNICODE),
                 'sort_order' => 4,
                 'is_active' => true,

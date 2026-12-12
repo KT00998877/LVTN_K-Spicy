@@ -146,16 +146,12 @@ const isMaxTier = computed(() => !tierNext.value)
                         </li>
                         <li v-if="t.free_ship_threshold !== null">
                             <span class="perk-bullet" aria-hidden="true">🚚</span>
-                            <template v-if="t.free_ship_threshold === 0">
+                            <span v-if="t.free_ship_threshold === 0">
                                 <strong>Miễn phí ship</strong> mọi đơn
-                            </template>
-                            <template v-else>
+                            </span>
+                            <span v-else>
                                 Miễn phí ship đơn từ <strong>{{ formatVnd(t.free_ship_threshold) }}</strong>
-                            </template>
-                        </li>
-                        <li v-if="t.extra_discount_pct && t.extra_discount_pct > 0">
-                            <span class="perk-bullet" aria-hidden="true">%</span>
-                            Giảm thêm <strong>{{ t.extra_discount_pct }}%</strong> trọn đời
+                            </span>
                         </li>
                     </ul>
                 </li>
