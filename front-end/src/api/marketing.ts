@@ -29,12 +29,6 @@ export interface MarketingDraftContext {
     combos: Array<{ id: number; title: string; combo_price: number }>
     flash_sales: Array<{ id: number; name: string; price: number }>
     promotions: Array<{ id: number; name: string; kind: string; value: number | null }>
-    /** Gợi ý chủ đề gắn với món / combo / ưu đãi thật. */
-    topic_suggestions: Array<{
-        subject: string
-        reason: string
-        selection: { type: MarketingSelection['type']; id: number } | null
-    }>
     tones: MarketingTone[]
     channels: MarketingChannel[]
     content_types: MarketingContentType[]
@@ -120,13 +114,13 @@ export function getAsset(id: number): Promise<MarketingAsset> {
 
 export function createAsset(payload: CreateAssetPayload, requestId: string): Promise<MarketingAsset> {
     return apiClient
-        .post<{ success: boolean; data: MarketingAsset }>(`${BASE}/assets`, { ...payload, request_id: requestId }, { timeout: 30000 })
+        .post<{ success: boolean; data: MarketingAsset }>(`${BASE}/assets`, { ...payload, request_id: requestId }, { timeout: 55000 })
         .then((r) => r.data.data)
 }
 
 export function generateNewVersion(assetId: number, requestId: string): Promise<MarketingVersion> {
     return apiClient
-        .post<{ success: boolean; data: MarketingVersion }>(`${BASE}/assets/${assetId}/generate`, { request_id: requestId }, { timeout: 30000 })
+        .post<{ success: boolean; data: MarketingVersion }>(`${BASE}/assets/${assetId}/generate`, { request_id: requestId }, { timeout: 55000 })
         .then((r) => r.data.data)
 }
 

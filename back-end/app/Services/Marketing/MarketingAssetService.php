@@ -6,6 +6,7 @@ use App\Models\{Blog, MarketingAsset, MarketingAssetVersion, MenuItem, MenuItemS
 use App\Services\AI\AiManager;
 use App\Services\AI\Contracts\CopyGenerator;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -77,32 +78,55 @@ class MarketingAssetService
         $context['content_type'] = $contentType;
         $copy = $this->ai->copy()->generate($context);
         if ($contentType === 'BLOG_ARTICLE') {
-            $minimum = CopyGenerator::MIN_BLOG_WORDS;
-            $maximum = CopyGenerator::MAX_BLOG_WORDS;
-            $wordCount = $this->countBodyWords((string) ($copy['body'] ?? ''));
-            // Model có thể viết ngắn hơn mục tiêu → thử lại 1 lần trước khi báo lỗi.
-            if (!$wordCount || $wordCount < $minimum || $wordCount > $maximum) {
-                $retryContext = $context;
-                $retryContext['length_feedback'] = "Bản trước chỉ có {$wordCount} từ. Hãy viết lại thân bài đủ {$minimum}–{$maximum} từ (hướng tới 650–750 từ).";
-                $copy = $this->ai->copy()->generate($retryContext);
-                $wordCount = $this->countBodyWords((string) ($copy['body'] ?? ''));
+            $feedback = $this->articleFeedback($copy, $context);
+            if ($feedback) {
+                $copy = $this->ai->copy()->generate([...$context, 'revision_feedback' => implode(' ', $feedback)]);
+                $feedback = $this->articleFeedback($copy, $context);
             }
-            if (!$wordCount || $wordCount < $minimum || $wordCount > $maximum) {
-                throw ValidationException::withMessages(['body' => "AI chưa tạo được thân bài từ {$minimum} đến {$maximum} từ. Vui lòng thử viết lại."]);
+            if ($feedback) {
+                throw ValidationException::withMessages(['body' => 'Bản nháp chưa đạt yêu cầu. '.implode(' ', $feedback)]);
             }
+
+            $headline = trim(preg_replace('/\s+/u', ' ', strip_tags((string) ($copy['headline'] ?? ''))) ?? '');
+            $headline = $headline !== '' ? $headline : ($context['subject'] ?? 'Bài viết nhà hàng');
+            $primaryDish = $context['primary_dish'] ?? null;
+            if ($primaryDish && mb_stripos($headline, $primaryDish) === false) {
+                $headline = $primaryDish.' — '.$headline;
+            }
+            $copy['headline'] = Str::limit($headline, 120, '…', preserveWords: true);
         }
 
         return $copy;
     }
 
-    private function countBodyWords(string $markdown): int
+    private function articleFeedback(array $copy, array $context): array
     {
-        $html = \Illuminate\Support\Str::markdown($markdown, [
+        $text = $this->bodyText((string) ($copy['body'] ?? ''));
+        $wordCount = (int) preg_match_all('/[\p{L}\p{N}][\p{L}\p{M}\p{N}]*/u', $text);
+        $minimum = CopyGenerator::MIN_BLOG_WORDS;
+        $maximum = CopyGenerator::MAX_BLOG_WORDS;
+        $feedback = [];
+        if ($wordCount < $minimum || $wordCount > $maximum) {
+            $feedback[] = "Thân bài có {$wordCount} từ. Hãy viết đủ {$minimum}–{$maximum} từ.";
+        }
+
+        $missing = collect($context['featured_items'] ?? [])
+            ->flatMap(fn ($item) => [$item['name'] ?? null, ...($item['components'] ?? [])])
+            ->filter()->unique()->filter(fn (string $name) => mb_stripos($text, $name) === false);
+        if ($missing->isNotEmpty()) {
+            $feedback[] = 'Cần giới thiệu các món hoặc ưu đãi đã chọn bằng đúng tên: '.$missing->implode(', ').'.';
+        }
+
+        return $feedback;
+    }
+
+    private function bodyText(string $markdown): string
+    {
+        $html = Str::markdown($markdown, [
             'html_input' => 'strip', 'allow_unsafe_links' => false,
         ]);
-        $text = html_entity_decode(strip_tags($html), ENT_QUOTES | ENT_HTML5, 'UTF-8');
 
-        return (int) preg_match_all('/[\p{L}\p{N}][\p{L}\p{M}\p{N}]*/u', $text);
+        return html_entity_decode(strip_tags($html), ENT_QUOTES | ENT_HTML5, 'UTF-8');
     }
 
     private function storeVersion(MarketingAsset $asset, array $copy, int $next): MarketingAssetVersion
@@ -279,7 +303,7 @@ class MarketingAssetService
      * Đẩy 1 version của asset lên bảng blogs (DRAFT) — manager có thể chỉnh sửa + publish sau.
      *
      * Logic:
-     *  - title: lấy từ asset.subject (hoặc param override).
+     *  - title: ưu tiên tiêu đề của bản viết (hoặc param override).
      *  - excerpt: lấy từ caption (cắt 240 ký tự).
      *  - content: body (nếu có), fallback caption.
      *  - category: param → context_payload.promotion_id (PROMOTION) → NEWS.
@@ -326,14 +350,15 @@ class MarketingAssetService
         }
         $newsSection = strtoupper((string) $newsSection);
 
+        $context = (array) $asset->context_payload;
         $menuItemId = array_key_exists('menu_item_id', $options)
             ? $options['menu_item_id']
-            : (((array) $asset->context_payload)['menu_item_id'] ?? null);
+            : ($context['cover_menu_item_id'] ?? $context['menu_item_id'] ?? null);
         $coverImage = $menuItemId
             ? MenuItem::query()->whereKey($menuItemId)->where('is_active', true)->value('image_url')
             : null;
-        $content = $this->addMenuIllustrations($content, (array) $asset->context_payload, $coverImage);
-        $content = $this->emphasizeMenuDetails($content, (array) $asset->context_payload);
+        $content = $this->addMenuIllustrations($content, $context);
+        $content = $this->emphasizeMenuDetails($content, $context);
         $content = app(\App\Services\BlogService::class)->sanitizeHtml($content);
 
         return DB::transaction(function () use ($asset, $version, $title, $excerpt, $content, $category, $newsSection, $authorId, $coverImage) {
@@ -366,12 +391,16 @@ class MarketingAssetService
         });
     }
 
-    private function addMenuIllustrations(string $content, array $context, ?string $coverImage): string
+    private function addMenuIllustrations(string $content, array $context): string
     {
         $selections = collect($context['selections'] ?? []);
+        if ($selections->isEmpty() && !empty($context['menu_item_id'])) {
+            $selections->push(['type' => 'menu', 'id' => $context['menu_item_id']]);
+        }
         if ($selections->isEmpty()) return $content;
 
-        $combos = MenuItemSuggestion::whereIn('id', $selections->where('type', 'combo')->pluck('id'))
+        $comboIds = $selections->where('type', 'combo')->pluck('id');
+        $combos = $comboIds->isEmpty() ? collect() : MenuItemSuggestion::whereIn('id', $comboIds)
             ->get(['id', 'menu_item_id', 'suggested_item_id'])->keyBy('id');
         $ids = $selections->flatMap(function (array $selection) use ($combos): array {
             if (in_array($selection['type'], ['menu', 'flash_sale'], true)) return [(int) $selection['id']];
@@ -385,7 +414,7 @@ class MarketingAssetService
         $images = [];
         foreach ($ids as $id) {
             $item = $items->get($id);
-            if (!$item || !$item->image_url || ($ids->count() === 1 && $item->image_url === $coverImage)) continue;
+            if (!$item || !$item->image_url) continue;
             $images[$id] = [
                 'name' => $item->name,
                 'html' => '<figure><img src="'.e($item->image_url).'" alt="'.e($item->name).'"><figcaption>'.e($item->name).'</figcaption></figure>',

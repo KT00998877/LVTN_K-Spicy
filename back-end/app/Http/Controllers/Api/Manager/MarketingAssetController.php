@@ -215,12 +215,7 @@ class MarketingAssetController extends Controller
         $blog = $this->assets->pushToBlog(
             $asset,
             $version,
-            [
-                'category'     => $data['category'] ?? null,
-                'news_section' => $data['news_section'] ?? null,
-                'title'        => $data['title'] ?? null,
-                'menu_item_id' => $data['menu_item_id'] ?? null,
-            ],
+            $data,
             (int) $request->user()->id,
         );
 

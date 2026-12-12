@@ -99,6 +99,14 @@
             <p v-else-if="error" class="state error" role="alert">{{ error }}</p>
 
             <article v-else-if="post" class="article">
+                <header class="article-heading">
+                    <nav class="breadcrumb" aria-label="Đường dẫn">
+                        <RouterLink :to="{ name: 'customer-news' }">Tin mới</RouterLink>
+                        <span class="sep">/</span>
+                        <span>{{ currentSectionTitle(post.news_section) }}</span>
+                    </nav>
+                    <h1 class="article-title">{{ post.title }}</h1>
+                </header>
                 <!-- Cover hero -->
                 <div class="article-hero" :class="{ 'is-placeholder': !post.cover_image }">
                     <img
@@ -116,15 +124,6 @@
 
                 <div class="article-layout">
                     <div class="article-main">
-                        <!-- Breadcrumb -->
-                        <nav class="breadcrumb" aria-label="Đường dẫn">
-                            <RouterLink :to="{ name: 'customer-news' }">Tin mới</RouterLink>
-                            <span class="sep">/</span>
-                            <span>{{ currentSectionTitle(post.news_section) }}</span>
-                        </nav>
-
-                        <h1 class="article-title">{{ post.title }}</h1>
-
                         <div class="article-meta">
                             <span v-if="post.author_name" class="author">
                                 <span class="author-avatar">{{ initials(post.author_name) }}</span>
@@ -286,7 +285,10 @@ const showBackTop = ref(false)
 const copyToast = ref('')
 
 /** Render HTML an toàn từ content — đã được server sanitize. */
-const safeContent = computed(() => post.value?.content ?? '')
+const safeContent = computed(() => (post.value?.content ?? '').replace(
+    /(<img\b[^>]*?\s+src=")(\/storage\/[^"<>]+)(")/gi,
+    (_, start: string, source: string, end: string) => start + imageUrl(source) + end,
+))
 
 function sectionBadge(s: string | undefined): string {
     switch (s) {
@@ -747,13 +749,14 @@ input:focus, select:focus, textarea:focus {
     to { opacity: 1; transform: translateY(0); }
 }
 
+.article-heading { margin-top: 32px; }
 .article-hero {
     width: 100%;
     aspect-ratio: 16 / 8;
     max-height: 480px;
     border-radius: var(--radius-xl);
     overflow: hidden;
-    margin-top: 32px;
+    margin-top: 16px;
     position: relative;
     background: rgba(26, 14, 6, 0.04);
     box-shadow: var(--shadow-md);

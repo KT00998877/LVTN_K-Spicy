@@ -18,89 +18,30 @@ use Illuminate\Validation\ValidationException;
  *
  * Phase 6.1 dùng cho 3 mục đích:
  *  - Feed cho AI prompt.
- *  - Prefill form "Tạo asset" (gợi ý subject từ data có sẵn).
+ *  - Danh sách nội dung có thể chọn trong form "Tạo asset".
  *  - Validate: báo lỗi nếu menu_item_id không tồn tại / promotion đã hết hạn.
  */
 class MarketingService
 {
     /**
-     * Lấy context gợi ý cho form "Tạo asset".
+     * Lấy context cho form "Tạo asset".
      *
      * @return array<string, mixed>
      */
     public function buildDraftContext(): array
     {
-        $menuItems = $this->listPopularMenuItems();
-        $combos = app(MenuSuggestionService::class)->featuredCombos(PHP_INT_MAX);
-        $promotions = $this->listActivePromotions();
-
         return [
             'brand'      => config('app.restaurant_name'),
             'store_info' => $this->getStoreInfo(),
             'campaigns'  => $this->listActiveCampaigns(),
-            'menu_items' => $menuItems,
-            'combos'     => $combos,
+            'menu_items' => $this->listPopularMenuItems(),
+            'combos'     => app(MenuSuggestionService::class)->featuredCombos(PHP_INT_MAX),
             'flash_sales' => $this->flashSales(),
-            'promotions' => $promotions,
-            'topic_suggestions' => $this->topicSuggestions($menuItems, $combos, $promotions),
+            'promotions' => $this->listActivePromotions(),
             'tones'      => ['FUN', 'WARM', 'PREMIUM', 'CASUAL', 'PUNCHY'],
             'channels'   => ['FACEBOOK', 'INSTAGRAM', 'TIKTOK', 'ZALO', 'BLOG', 'EMAIL'],
             'content_types' => ['POST', 'STORY', 'REEL_SCRIPT', 'BLOG_ARTICLE', 'EMAIL_BLAST'],
         ];
-    }
-
-    /**
-     * Gợi ý chủ đề gắn với món / combo / ưu đãi thật để quản lý chọn nhanh.
-     * Mỗi gợi ý có thể kèm lựa chọn nội dung để điền luôn vào form.
-     *
-     * @return list<array{subject:string,reason:string,selection:array{type:string,id:int}|null}>
-     */
-    private function topicSuggestions(Collection $menuItems, array $combos, Collection $promotions): array
-    {
-        $suggestions = [];
-
-        $push = function (string $subject, string $reason, ?string $type = null, ?int $id = null, int $max = 8) use (&$suggestions) {
-            if (count($suggestions) >= $max) return;
-            if (collect($suggestions)->contains(fn ($row) => $row['subject'] === $subject)) return;
-            $suggestions[] = [
-                'subject'   => $subject,
-                'reason'    => $reason,
-                'selection' => $type !== null && $id !== null ? ['type' => $type, 'id' => $id] : null,
-            ];
-        };
-
-        foreach ($promotions->take(2) as $promotion) {
-            $push(
-                "Ưu đãi “{$promotion['name']}” — ăn ngon hôm nay",
-                'Chương trình khuyến mãi đang chạy',
-                'promotion',
-                (int) $promotion['id'],
-            );
-        }
-
-        foreach (array_slice($combos, 0, 2) as $combo) {
-            $push(
-                "{$combo['title']} — bữa ăn trọn vị, giá dễ chịu",
-                'Combo món chính kèm đồ uống',
-                'combo',
-                (int) $combo['id'],
-            );
-        }
-
-        foreach ($menuItems->take(4) as $item) {
-            $push(
-                "{$item['name']} chuẩn vị Hàn — thử ngay hôm nay",
-                'Món nổi bật trong thực đơn',
-                'menu',
-                (int) $item['id'],
-            );
-        }
-
-        if (!$suggestions) {
-            $push('Một bữa mì cay ấm lòng ngày mưa', 'Chủ đề chung cho mọi món');
-        }
-
-        return $suggestions;
     }
 
     /**
@@ -157,11 +98,12 @@ class MarketingService
 
         if (!empty($input['selections'])) {
             $context['selections'] = $input['selections'];
-            $context = $this->refreshSelections($context);
+        }
+        $context = $this->refreshSelections($context);
+        if (!empty($context['featured_items'])) {
             $context['subject'] = trim($context['subject']) ?: mb_strimwidth(
                 implode(' · ', array_column($context['featured_items'], 'name')), 0, 200, '…'
             );
-            $context['menu_item_id'] ??= collect($context['featured_items'])->pluck('cover_menu_item_id')->filter()->first();
         }
 
         return $context;
@@ -171,11 +113,20 @@ class MarketingService
     {
         $context['brand'] = config('app.restaurant_name');
         $context['store_info'] = $this->getStoreInfo();
-        if (empty($context['selections'])) return $context;
+        if (empty($context['selections'])) {
+            $menu = isset($context['menu_item_id'])
+                ? MenuItem::with('category')->where('is_active', true)->find($context['menu_item_id']) : null;
+            if ($menu) {
+                $context['featured_items'] = [['type' => 'menu', ...$this->menuDetails($menu)]];
+                $context['primary_dish'] = $menu->name;
+                $context['cover_menu_item_id'] = $menu->image_url ? $menu->id : null;
+            }
+            return $context;
+        }
 
         $selections = collect($context['selections'])->unique(fn ($row) => $row['type'].':'.$row['id'])->values();
         $ids = fn (string $type) => $selections->where('type', $type)->pluck('id')->all();
-        $menus = MenuItem::where('is_active', true)->whereIn('id', $ids('menu'))->get()->keyBy('id');
+        $menus = MenuItem::with('category')->where('is_active', true)->whereIn('id', $ids('menu'))->get()->keyBy('id');
         $combos = MenuItemSuggestion::with(['menuItem.category', 'suggestedItem.category'])
             ->whereIn('id', $ids('combo'))->get()->keyBy('id');
         $sales = $ids('flash_sale') ? $this->flashSales($ids('flash_sale'))->keyBy('id') : collect();
@@ -188,12 +139,15 @@ class MarketingService
         $context['featured_items'] = $selections->map(function ($row) use ($menus, $combos, $sales, $promotions, $suggestions, $menuNames, $categoryNames) {
             $id = $row['id'];
             $item = match ($row['type']) {
-                'menu' => $menus->get($id)?->only(['name', 'price', 'description']),
+                'menu' => ($menu = $menus->get($id)) ? $this->menuDetails($menu) : null,
                 'combo' => ($combo = $combos->get($id)) && ($offer = $suggestions->promotionFor($combo)) ? [
                     'name' => $offer['title'],
+                    'description' => $offer['message'],
                     'price' => $offer['combo_price'],
+                    'original_price' => $offer['original_price'],
                     'saving' => $offer['saving'],
                     'components' => [$offer['main_item']['name'], $offer['suggested_item']['name']],
+                    'component_details' => [$this->menuDetails($combo->menuItem), $this->menuDetails($combo->suggestedItem)],
                     'cover_menu_item_id' => $offer['main_item']['id'],
                 ] : null,
                 'flash_sale' => $sales->get($id),
@@ -222,7 +176,29 @@ class MarketingService
             return ['type' => $row['type'], ...$item];
         })->all();
 
+        $dishes = collect($context['featured_items'])->filter(fn ($item) => $item['type'] !== 'promotion')
+            ->flatMap(fn ($item) => $item['component_details'] ?? [$item]);
+        $context['primary_dish'] = $dishes->first()['name'] ?? null;
+        $context['menu_item_id'] ??= $dishes->first()['cover_menu_item_id'] ?? null;
+        $context['cover_menu_item_id'] = $dishes->first(fn ($item) => !empty($item['image_url']))['cover_menu_item_id'] ?? null;
+
         return $context;
+    }
+
+    private function menuDetails(MenuItem $item): array
+    {
+        return [
+            'name' => $item->name,
+            'description' => $item->description,
+            'category' => $item->category?->name,
+            'size' => $item->size,
+            'spicy_level' => $item->category?->slug === 'mi-cay-han-quoc' || $item->spicy_level > 0
+                ? $item->spicy_level : null,
+            'price' => (float) $item->price,
+            'flash_sale' => app(FlashSaleService::class)->activeFor($item),
+            'image_url' => $item->image_url,
+            'cover_menu_item_id' => (int) $item->id,
+        ];
     }
 
     private function flashSales(?array $ids = null): Collection
@@ -236,10 +212,10 @@ class MarketingService
             ->where('flash_sale_discount', '>', 0)->whereColumn('flash_sale_discount', '<', 'price')
             ->where('flash_sale_starts_at', '<=', $now)->where('flash_sale_ends_at', '>', $now)
             ->when($ids !== null, fn ($query) => $query->whereIn('id', $ids))
-            ->orderBy('flash_sale_ends_at')->orderBy('id')->get()
+            ->with('category')->orderBy('flash_sale_ends_at')->orderBy('id')->get()
             ->filter(fn (MenuItem $item) => $availability->status($item)['is_available'])
             ->map(fn (MenuItem $item) => [
-                'id' => $item->id, 'name' => $item->name, 'description' => $item->description,
+                'id' => $item->id, ...$this->menuDetails($item),
                 ...$sales->activeFor($item, $now),
             ])->values();
     }
@@ -249,7 +225,10 @@ class MarketingService
         $appName = (string) config('app.restaurant_name');
         $opensAt = (string) config('reservations.opens_at', '10:00');
         $closesAt = (string) config('reservations.closes_at', '22:00');
-        return "{$appName} — Quán mì cay Hàn Quốc chuẩn vị. Mở cửa {$opensAt} – {$closesAt} mỗi ngày.";
+        $address = trim((string) config('checkout.restaurant_address'));
+        $hours = "{$appName} — Quán mì cay Hàn Quốc chuẩn vị. Mở cửa {$opensAt} – {$closesAt} mỗi ngày.";
+
+        return $address === '' ? $hours : $hours.' Địa chỉ: '.$address.'.';
     }
 
     /** @return Collection<int, array<string,mixed>> */

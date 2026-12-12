@@ -18,6 +18,7 @@ class MarketingRealMenuCoverTest extends TestCase
 
         Schema::create('menu_items', function (Blueprint $table): void {
             $table->id();
+            $table->string('name');
             $table->string('image_url')->nullable();
             $table->boolean('is_active')->default(true);
         });
@@ -67,10 +68,11 @@ class MarketingRealMenuCoverTest extends TestCase
     public function test_blog_draft_uses_the_selected_real_menu_image(): void
     {
         $menuId = DB::table('menu_items')->insertGetId([
+            'name' => 'Gà rán Hàn Quốc',
             'image_url' => '/storage/menu/ga-ran-han-quoc.png',
             'is_active' => true,
         ]);
-        $asset = MarketingAsset::create(['subject' => 'Gà rán Hàn Quốc']);
+        $asset = MarketingAsset::create(['subject' => 'Gà rán Hàn Quốc', 'context_payload' => ['menu_item_id' => $menuId]]);
         $version = MarketingAssetVersion::create([
             'asset_id' => $asset->id,
             'version_number' => 1,
@@ -79,11 +81,12 @@ class MarketingRealMenuCoverTest extends TestCase
             'body' => "## Hương vị\n\nGà rán giòn thơm.",
         ]);
 
-        $blog = app(MarketingAssetService::class)->pushToBlog($asset, $version, ['menu_item_id' => $menuId], 1);
+        $blog = app(MarketingAssetService::class)->pushToBlog($asset, $version, [], 1);
 
         $this->assertSame('/storage/menu/ga-ran-han-quoc.png', $blog->cover_image);
         $this->assertSame('Khám phá gà rán Hàn Quốc', $blog->title);
         $this->assertStringContainsString('<h2>Hương vị</h2>', $blog->content);
+        $this->assertStringContainsString('<img src="/storage/menu/ga-ran-han-quoc.png"', $blog->content);
     }
 
     public function test_blog_draft_uses_the_news_section_selected_for_the_asset(): void

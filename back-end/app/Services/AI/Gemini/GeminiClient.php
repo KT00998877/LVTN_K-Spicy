@@ -15,9 +15,10 @@ class GeminiClient
     ) {}
 
     /** @return array{text:string, usage:array<string, mixed>, raw:array<string, mixed>} */
-    public function generateText(string $prompt, array $options = [], ?int $deadline = null): array
+    public function generateText(string $prompt, array $options = [], ?int $deadline = null, ?string $model = null): array
     {
         $this->throwIfNotConfigured();
+        $model ??= $this->model;
         $payload = [
             'contents' => [['parts' => [['text' => $prompt]]]],
             'generationConfig' => array_merge([
@@ -28,7 +29,7 @@ class GeminiClient
         $url = sprintf(
             '%s/models/%s:generateContent',
             rtrim($this->baseUrl, '/'),
-            rawurlencode($this->model),
+            rawurlencode($model),
         );
         $startedAt = microtime(true);
         $timeout = $deadline === null ? $this->timeout : min($this->timeout, $deadline);
@@ -42,12 +43,15 @@ class GeminiClient
         }
         $response = $request->post($url, $payload);
         if ($response->failed()) {
-            throw new RuntimeException("Gemini API call failed: HTTP {$response->status()}");
+            throw new RuntimeException("Gemini API call failed: HTTP {$response->status()}", $response->status());
         }
 
         $body = $response->json();
-        $text = $body['candidates'][0]['content']['parts'][0]['text'] ?? null;
-        if (!is_string($text) || trim($text) === '') {
+        $text = '';
+        foreach ($body['candidates'][0]['content']['parts'] ?? [] as $part) {
+            if (empty($part['thought']) && is_string($part['text'] ?? null)) $text .= $part['text'];
+        }
+        if (trim($text) === '') {
             throw new RuntimeException('Gemini trả về response không có text.');
         }
 
@@ -57,7 +61,7 @@ class GeminiClient
             'raw' => [
                 'status' => $response->status(),
                 'latency_ms' => (int) ((microtime(true) - $startedAt) * 1000),
-                'model' => $body['modelVersion'] ?? $this->model,
+                'model' => $body['modelVersion'] ?? $model,
             ],
         ];
     }

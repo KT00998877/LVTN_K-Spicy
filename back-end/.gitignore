@@ -37,6 +37,7 @@ Thumbs.db
 !/tests/Feature/PurchaseOrderFlowTest.php
 !/tests/Feature/FlashSaleListingTest.php
 !/tests/Feature/MarketingRealMenuCoverTest.php
+!/tests/Feature/MarketingBlogProviderFallbackTest.php
 !/tests/Feature/TablePaymentTest.php
 !/tests/Feature/PayPalSandboxTest.php
 !/tests/Feature/GoogleLoginTest.php
