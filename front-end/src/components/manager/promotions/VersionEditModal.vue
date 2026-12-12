@@ -50,7 +50,10 @@
                         :disabled="saving"
                         placeholder="Nội dung dài cho blog article hoặc email blast"
                     />
-                    <small>{{ (form.body || '').length }} / 50000 ký tự</small>
+                    <small>{{ (form.body || '').length }} / 50000 ký tự · {{ wordCount }} từ</small>
+                    <small v-if="isBlogArticle && wordCount > 0 && wordCount < 500" class="warn">
+                        Bài blog cần tối thiểu 500 từ để thành một bài viết hoàn chỉnh (còn thiếu {{ 500 - wordCount }} từ).
+                    </small>
                 </label>
 
                 <label>
@@ -82,6 +85,8 @@ import type { MarketingVersion } from '@/api/marketing'
 
 interface Props {
     version: MarketingVersion | null
+    /** Loại nội dung của asset để cảnh báo độ dài bài blog. */
+    contentType?: string | null
 }
 const props = defineProps<Props>()
 const emit = defineEmits<{
@@ -103,6 +108,13 @@ function blankForm() {
 }
 
 const form = reactive(blankForm())
+
+/** Đếm từ giống backend để cảnh báo trước khi lưu bài blog. */
+const wordCount = computed(() => {
+    const text = (form.body || '').replace(/<[^>]*>/g, ' ')
+    return (text.match(/[\p{L}\p{N}][\p{L}\p{M}\p{N}]*/gu) ?? []).length
+})
+const isBlogArticle = computed(() => props.contentType === 'BLOG_ARTICLE')
 
 // Hashtags hiển thị dạng text mỗi dòng 1 tag cho dễ sửa; convert khi lưu.
 const hashtagsText = computed({
@@ -263,6 +275,7 @@ defineExpose({ open, close })
     font-size: 11px;
     font-weight: 500;
 }
+.modal-body small.warn { color: #b45309; }
 .alert.error {
     background: rgba(217, 25, 32, 0.08);
     color: var(--color-chili-red, #d71920);

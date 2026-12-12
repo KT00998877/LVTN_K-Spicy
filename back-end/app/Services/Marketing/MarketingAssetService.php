@@ -77,18 +77,32 @@ class MarketingAssetService
         $context['content_type'] = $contentType;
         $copy = $this->ai->copy()->generate($context);
         if ($contentType === 'BLOG_ARTICLE') {
-            $html = \Illuminate\Support\Str::markdown((string) ($copy['body'] ?? ''), [
-                'html_input' => 'strip', 'allow_unsafe_links' => false,
-            ]);
-            $text = html_entity_decode(strip_tags($html), ENT_QUOTES | ENT_HTML5, 'UTF-8');
-            $wordCount = preg_match_all('/[\p{L}\p{N}][\p{L}\p{M}\p{N}]*/u', $text);
+            $minimum = CopyGenerator::MIN_BLOG_WORDS;
             $maximum = CopyGenerator::MAX_BLOG_WORDS;
-            if (!$wordCount || $wordCount > $maximum) {
-                throw ValidationException::withMessages(['body' => "AI chưa tạo được thân bài từ 1 đến {$maximum} từ. Vui lòng thử viết lại."]);
+            $wordCount = $this->countBodyWords((string) ($copy['body'] ?? ''));
+            // Model có thể viết ngắn hơn mục tiêu → thử lại 1 lần trước khi báo lỗi.
+            if (!$wordCount || $wordCount < $minimum || $wordCount > $maximum) {
+                $retryContext = $context;
+                $retryContext['length_feedback'] = "Bản trước chỉ có {$wordCount} từ. Hãy viết lại thân bài đủ {$minimum}–{$maximum} từ (hướng tới 650–750 từ).";
+                $copy = $this->ai->copy()->generate($retryContext);
+                $wordCount = $this->countBodyWords((string) ($copy['body'] ?? ''));
+            }
+            if (!$wordCount || $wordCount < $minimum || $wordCount > $maximum) {
+                throw ValidationException::withMessages(['body' => "AI chưa tạo được thân bài từ {$minimum} đến {$maximum} từ. Vui lòng thử viết lại."]);
             }
         }
 
         return $copy;
+    }
+
+    private function countBodyWords(string $markdown): int
+    {
+        $html = \Illuminate\Support\Str::markdown($markdown, [
+            'html_input' => 'strip', 'allow_unsafe_links' => false,
+        ]);
+        $text = html_entity_decode(strip_tags($html), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+
+        return (int) preg_match_all('/[\p{L}\p{N}][\p{L}\p{M}\p{N}]*/u', $text);
     }
 
     private function storeVersion(MarketingAsset $asset, array $copy, int $next): MarketingAssetVersion
@@ -164,6 +178,17 @@ class MarketingAssetService
             ]);
         }
 
+        // Bài blog phải đủ dài (tối thiểu 500 từ) mới đọc như một bài viết hoàn chỉnh.
+        if ($asset->content_type === 'BLOG_ARTICLE' && isset($data['body']) && trim((string) $data['body']) !== '') {
+            $text = html_entity_decode(strip_tags(\Illuminate\Support\Str::markdown((string) $data['body'])), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+            $wordCount = preg_match_all('/[\p{L}\p{N}][\p{L}\p{M}\p{N}]*/u', $text);
+            if ($wordCount < CopyGenerator::MIN_BLOG_WORDS) {
+                throw ValidationException::withMessages([
+                    'body' => 'Thân bài cần tối thiểu '.CopyGenerator::MIN_BLOG_WORDS.' từ (hiện có '.$wordCount.' từ).',
+                ]);
+            }
+        }
+
         DB::transaction(function () use ($asset, $version, $data) {
             $patch = array_filter($data, fn ($v) => $v !== null);
             // Đánh dấu version này là do người sửa (audit trail).
@@ -182,6 +207,33 @@ class MarketingAssetService
                 ]);
             }
         });
+
+        return $asset->fresh(['versions']);
+    }
+
+    /**
+     * Manager xoá 1 bản viết không ổn để viết lại bản khác.
+     * Không cho xoá bản đang được chọn duyệt hoặc bản cuối cùng còn lại.
+     */
+    public function deleteVersion(MarketingAsset $asset, MarketingAssetVersion $version): MarketingAsset
+    {
+        if ($asset->status === 'ARCHIVED') {
+            throw ValidationException::withMessages([
+                'asset' => 'Asset đã archive, không thể xoá bản viết.',
+            ]);
+        }
+        if ($version->is_selected) {
+            throw ValidationException::withMessages([
+                'version' => 'Bản viết đang được chọn duyệt, không thể xoá. Hãy chọn bản khác trước.',
+            ]);
+        }
+        if ($asset->versions()->count() <= 1) {
+            throw ValidationException::withMessages([
+                'version' => 'Đây là bản viết cuối cùng. Hãy viết thêm bản khác trước khi xoá.',
+            ]);
+        }
+
+        $version->delete();
 
         return $asset->fresh(['versions']);
     }

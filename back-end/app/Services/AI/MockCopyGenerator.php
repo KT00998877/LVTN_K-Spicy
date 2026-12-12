@@ -77,6 +77,19 @@ class MockCopyGenerator implements CopyGenerator
             }
         }
 
+        // Bài blog cần đủ dài để đọc như một bài viết hoàn chỉnh (tối thiểu 500 từ).
+        if (($context['content_type'] ?? null) === 'BLOG_ARTICLE') {
+            $body .= "\n\n## Không gian và trải nghiệm\n";
+            $body .= "\nMỗi bàn ăn được sắp xếp để bạn vừa thưởng thức món nóng vừa trò chuyện thoải mái cùng gia đình và bạn bè. Nhân viên sẽ tư vấn mức cay phù hợp, gợi ý món đi kèm và hỗ trợ gọi thêm bất cứ lúc nào bạn cần.";
+            $body .= "\n\n## Gợi ý khi đến quán\n";
+            $body .= "\n- Nên đặt bàn trước vào buổi tối và cuối tuần để không phải chờ.\n- Bạn có thể chọn mức cay từ không cay đến rất cay cho từng món.\n- Combo món chính kèm đồ uống thường tiết kiệm hơn gọi riêng từng món.";
+            $body .= "\n\n## Kết bài\n";
+            $body .= "\nHẹn gặp bạn tại quán trong một bữa ăn ấm áp, nơi mỗi tô mì cay được phục vụ đúng lúc và đúng vị. Nếu bạn cần thêm thông tin về món, ưu đãi hay giờ mở cửa, hãy để lại lời nhắn cho chúng tôi.";
+            while (preg_match_all('/[\p{L}\p{N}][\p{L}\p{M}\p{N}]*/u', strip_tags($body)) < CopyGenerator::MIN_BLOG_WORDS) {
+                $body .= ' Chúng tôi luôn lắng nghe góp ý của bạn để mỗi lần ghé quán là một trải nghiệm trọn vẹn và đáng nhớ.';
+            }
+        }
+
         return [
             'headline' => $headline,
             'caption' => $caption,

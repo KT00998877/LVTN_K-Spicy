@@ -642,6 +642,9 @@ Route::middleware(['auth:sanctum', 'staff:MANAGER'])->prefix('staff/manager/mark
     Route::patch('/assets/{asset}/versions/{version}',
         [$versions, 'update'])
         ->whereNumber(['asset', 'version']);
+    Route::delete('/assets/{asset}/versions/{version}',
+        [$versions, 'destroy'])
+        ->whereNumber(['asset', 'version']);
     Route::patch('/assets/{asset}/versions/{version}/select',
         [$versions, 'select'])
         ->whereNumber(['asset', 'version']);

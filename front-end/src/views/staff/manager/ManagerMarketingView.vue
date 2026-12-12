@@ -175,7 +175,19 @@
                     <span class="eyebrow">BƯỚC 1 / 3</span>
                     <h3>Hôm nay bạn muốn kể chuyện gì?</h3>
                     <p>Chọn món hoặc combo muốn giới thiệu. Bạn cũng có thể viết bài từ một chủ đề riêng.</p>
-                    <p>Thân bài do AI viết dài tối đa 500 từ.</p>
+                    <p>Bài viết do AI viết dài tối thiểu 500 từ, tối đa 900 từ để thành một bài đọc hoàn chỉnh.</p>
+                </div>
+
+                <div v-if="store.context?.topic_suggestions?.length" class="topic-suggestions">
+                    <span class="topic-suggestions__label">Gợi ý chủ đề theo món</span>
+                    <ul>
+                        <li v-for="s in store.context.topic_suggestions" :key="s.subject">
+                            <button type="button" class="topic-chip" @click="applySuggestion(s)">
+                                <strong>{{ s.subject }}</strong>
+                                <small>{{ s.reason }}</small>
+                            </button>
+                        </li>
+                    </ul>
                 </div>
                 <div class="grid">
                     <label class="field span-2">
@@ -293,6 +305,15 @@
                                 @click="onPushVersionToBlog(v)"
                             >
                                 Lưu thành nháp website
+                            </button>
+                            <button
+                                v-if="store.current.status !== 'ARCHIVED'"
+                                class="btn danger sm"
+                                :disabled="store.mutating || v.is_selected || (store.current.versions?.length ?? 0) <= 1"
+                                :title="v.is_selected ? 'Bản đang duyệt, không thể xoá' : (store.current.versions?.length ?? 0) <= 1 ? 'Bản viết cuối cùng, không thể xoá' : 'Xoá bản viết này để viết lại bản khác'"
+                                @click="onDeleteVersion(v)"
+                            >
+                                Xoá bản này
                             </button>
                             <button
                                 v-if="store.current.status !== 'ARCHIVED'"
@@ -414,6 +435,7 @@
         <VersionEditModal
             ref="editModalRef"
             :version="editingVersion"
+            :content-type="store.current?.content_type"
             @save="onSaveVersion"
             @cancel="editingVersion = null"
         />
@@ -693,6 +715,30 @@ async function onGenerate() {
 async function onSelectVersion(vid: number) {
     if (!store.current) return
     await store.selectAssetVersion(store.current.id, vid)
+}
+
+async function onDeleteVersion(v: MarketingVersion) {
+    if (!store.current) return
+    if (!await appDialog.confirm({ title: 'Xoá bản viết này?', message: `Bản viết ${v.version_number} sẽ bị xoá. Bạn có thể “Viết lại bản khác” sau đó.`, confirmLabel: 'Xoá bản viết', tone: 'danger' })) return
+    try {
+        await store.deleteAssetVersion(store.current.id, v.id)
+        toast.success('Đã xoá bản viết. Bạn có thể viết lại bản khác.')
+    } catch (e: any) {
+        const validation = e?.response?.data?.errors
+        toast.error(validation?.version?.[0] || validation?.asset?.[0] || e?.response?.data?.message || 'Không xoá được bản viết.')
+    }
+}
+
+function applySuggestion(s: NonNullable<typeof store.context>['topic_suggestions'][number]) {
+    form.subject = s.subject
+    if (s.selection && !selectedContent.value.some(selected => selected.type === s.selection!.type && selected.id === s.selection!.id)) {
+        const group = contentGroups.value.find(group => group.type === s.selection!.type)
+        const item = group?.items.find(item => item.id === s.selection!.id)
+        if (group && item) {
+            selectedContent.value.push({ type: group.type, id: item.id, name: item.name, groupLabel: group.label })
+        }
+    }
+    subjectInputRef.value?.focus()
 }
 
 async function onArchive(row: MarketingAsset) {
@@ -1077,6 +1123,37 @@ function formatVnd(n: number) { return n.toLocaleString('vi-VN') }
 .form-intro { margin-bottom: 24px; }
 .form-intro h3 { font-size: clamp(20px, 2vw, 26px); margin: 6px 0 8px; }
 .form-intro p { margin: 0; color: var(--color-gray-600); line-height: 1.6; }
+
+.topic-suggestions { margin-top: 16px; }
+.topic-suggestions__label {
+    display: block;
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: .4px;
+    text-transform: uppercase;
+    color: rgba(0, 0, 0, .55);
+    margin-bottom: 8px;
+}
+.topic-suggestions ul { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
+.topic-chip {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    text-align: left;
+    max-width: 100%;
+    padding: 8px 12px;
+    border: 1px solid rgba(215, 25, 32, .25);
+    border-radius: 10px;
+    background: #fff8f4;
+    color: #652527;
+    font: inherit;
+    cursor: pointer;
+    transition: background .12s, border-color .12s, transform .12s;
+}
+.topic-chip:hover { background: #fff1f2; border-color: #d71920; transform: translateY(-1px); }
+.topic-chip:focus-visible { outline: 3px solid #d71920; outline-offset: 2px; }
+.topic-chip strong { font-size: 13px; font-weight: 600; }
+.topic-chip small { font-size: 11px; color: rgba(101, 37, 39, .7); }
 .grid {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));

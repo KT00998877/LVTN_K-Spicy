@@ -72,8 +72,12 @@ class GeminiCopyGenerator implements CopyGenerator
     private function prompt(array $context): string
     {
         $json = json_encode($context, JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT);
+        $minWords = self::MIN_BLOG_WORDS;
         $maxWords = self::MAX_BLOG_WORDS;
         $brand = $context['brand'] ?? config('app.restaurant_name');
+        $lengthFeedback = isset($context['length_feedback'])
+            ? "\nLƯU Ý ĐỘ DÀI: {$context['length_feedback']}"
+            : '';
 
         return <<<PROMPT
 Bạn là biên tập viên nội dung cho trang khách hàng của nhà hàng {$brand}. Viết bài bằng tiếng Việt tự nhiên, giàu hình ảnh vị giác nhưng rõ ràng và đáng tin. Đây là bài đọc trên website, không phải caption mạng xã hội.
@@ -81,12 +85,12 @@ Bạn là biên tập viên nội dung cho trang khách hàng của nhà hàng {
 Yêu cầu đầu ra:
 - headline: tiêu đề hấp dẫn, cụ thể, tối đa 80 ký tự; tránh giật tít và sáo ngữ.
 - caption: tóm tắt 1–2 câu, 35–55 từ, đủ ý để hiển thị ở danh sách bài viết.
-- body: bài viết Markdown có tối đa {$maxWords} từ tiếng Việt trong thân bài, chưa tính headline và caption. Hướng tới 300–400 từ. Có mở bài, các mục với tiêu đề ## và đoạn kết. Với bài có nhiều món hoặc combo, dùng đúng tên món trong tiêu đề mục giới thiệu để hệ thống chèn ảnh. Chỉ đề cập món ăn, nguyên liệu, giá, ưu đãi, thời gian, địa chỉ khi context cung cấp thông tin đó.
+- body: bài viết Markdown dài từ {$minWords} đến {$maxWords} từ tiếng Việt trong thân bài, chưa tính headline và caption. Hướng tới 600–700 từ. ĐẾM từ trước khi trả về: nếu thân bài dưới {$minWords} từ, viết thêm mục hoặc đoạn chi tiết hơn cho tới khi đạt. Có mở bài, các mục với tiêu đề ## và đoạn kết. Với bài có nhiều món hoặc combo, dùng đúng tên món trong tiêu đề mục giới thiệu để hệ thống chèn ảnh. Chỉ đề cập món ăn, nguyên liệu, giá, ưu đãi, thời gian, địa chỉ khi context cung cấp thông tin đó.
 - hashtags: mảng rỗng vì bài chỉ đăng trên website.
 - Giữ giọng điệu theo tone trong context. Không tự bịa trải nghiệm khách hàng, đánh giá, xuất xứ nguyên liệu, khuyến mãi hoặc lời hứa sức khỏe.
 - Nếu có featured_items, giới thiệu đầy đủ các mục đã chọn. Giữ riêng giá và điều kiện từng ưu đãi, nêu hạn áp dụng khi có, không tự cộng dồn ưu đãi hoặc mở rộng sang món ngoài phạm vi áp dụng.
 - Trong thân bài, dùng Markdown **Tên món** và **49.000 VNĐ** cho tên món và giá thực tế từ context. Bọc riêng tên món và từng giá, không in đậm cả câu.
-- Không thêm lời giải thích bên ngoài JSON và không dùng HTML trong body.
+- Không thêm lời giải thích bên ngoài JSON và không dùng HTML trong body.{$lengthFeedback}
 
 Chỉ trả về JSON hợp lệ theo schema:
 {"headline":"string","caption":"string|null","body":"string|null","hashtags":["#tag"],"meta":{}}

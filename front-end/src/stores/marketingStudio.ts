@@ -14,6 +14,7 @@ import { beginRead } from '@/utils/realtime'
 import {
     archiveAsset,
     createAsset,
+    deleteVersion,
     fetchDraftContext,
     forceDeleteAsset,
     generateNewVersion,
@@ -218,6 +219,20 @@ export const useMarketingStudioStore = defineStore('marketingStudio', {
             try {
                 await forceDeleteAsset(assetId)
                 await this.loadAssets(this.meta.current_page)
+            } finally {
+                this.mutating = false
+            }
+        },
+
+        async deleteAssetVersion(assetId: number, versionId: number) {
+            this.mutating = true
+            try {
+                const updated = await deleteVersion(assetId, versionId)
+                if (this.current?.id === assetId) {
+                    this.current = updated
+                }
+                await this.loadAssets(this.meta.current_page)
+                return updated
             } finally {
                 this.mutating = false
             }

@@ -29,6 +29,12 @@ export interface MarketingDraftContext {
     combos: Array<{ id: number; title: string; combo_price: number }>
     flash_sales: Array<{ id: number; name: string; price: number }>
     promotions: Array<{ id: number; name: string; kind: string; value: number | null }>
+    /** Gợi ý chủ đề gắn với món / combo / ưu đãi thật. */
+    topic_suggestions: Array<{
+        subject: string
+        reason: string
+        selection: { type: MarketingSelection['type']; id: number } | null
+    }>
     tones: MarketingTone[]
     channels: MarketingChannel[]
     content_types: MarketingContentType[]
@@ -161,6 +167,14 @@ export function updateVersion(
         .patch<{ success: boolean; data: MarketingAsset }>(
             `${BASE}/assets/${assetId}/versions/${versionId}`,
             payload,
+        )
+        .then((r) => r.data.data)
+}
+
+export function deleteVersion(assetId: number, versionId: number): Promise<MarketingAsset> {
+    return apiClient
+        .delete<{ success: boolean; data: MarketingAsset }>(
+            `${BASE}/assets/${assetId}/versions/${versionId}`,
         )
         .then((r) => r.data.data)
 }

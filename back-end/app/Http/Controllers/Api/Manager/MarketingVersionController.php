@@ -33,6 +33,24 @@ class MarketingVersionController extends Controller
     }
 
     /**
+     * DELETE /api/manager/marketing/assets/{asset}/versions/{version}
+     *
+     * Xoá 1 bản viết không ổn để viết lại bản khác.
+     */
+    public function destroy(MarketingAsset $asset, MarketingAssetVersion $version): JsonResponse
+    {
+        abort_unless((int) $version->asset_id === (int) $asset->id, 404, 'Version không thuộc asset.');
+
+        $updated = $this->assets->deleteVersion($asset, $version);
+
+        return response()->json([
+            'success' => true,
+            'data'    => $updated->load('versions'),
+            'message' => 'Đã xoá bản viết.',
+        ]);
+    }
+
+    /**
      * PATCH /api/manager/marketing/assets/{asset}/versions/{version}
      *
      * Manager tự sửa caption/body/headline/hashtags trên version.

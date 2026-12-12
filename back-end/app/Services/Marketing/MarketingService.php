@@ -30,18 +30,77 @@ class MarketingService
      */
     public function buildDraftContext(): array
     {
+        $menuItems = $this->listPopularMenuItems();
+        $combos = app(MenuSuggestionService::class)->featuredCombos(PHP_INT_MAX);
+        $promotions = $this->listActivePromotions();
+
         return [
             'brand'      => config('app.restaurant_name'),
             'store_info' => $this->getStoreInfo(),
             'campaigns'  => $this->listActiveCampaigns(),
-            'menu_items' => $this->listPopularMenuItems(),
-            'combos'     => app(MenuSuggestionService::class)->featuredCombos(PHP_INT_MAX),
+            'menu_items' => $menuItems,
+            'combos'     => $combos,
             'flash_sales' => $this->flashSales(),
-            'promotions' => $this->listActivePromotions(),
+            'promotions' => $promotions,
+            'topic_suggestions' => $this->topicSuggestions($menuItems, $combos, $promotions),
             'tones'      => ['FUN', 'WARM', 'PREMIUM', 'CASUAL', 'PUNCHY'],
             'channels'   => ['FACEBOOK', 'INSTAGRAM', 'TIKTOK', 'ZALO', 'BLOG', 'EMAIL'],
             'content_types' => ['POST', 'STORY', 'REEL_SCRIPT', 'BLOG_ARTICLE', 'EMAIL_BLAST'],
         ];
+    }
+
+    /**
+     * Gợi ý chủ đề gắn với món / combo / ưu đãi thật để quản lý chọn nhanh.
+     * Mỗi gợi ý có thể kèm lựa chọn nội dung để điền luôn vào form.
+     *
+     * @return list<array{subject:string,reason:string,selection:array{type:string,id:int}|null}>
+     */
+    private function topicSuggestions(Collection $menuItems, array $combos, Collection $promotions): array
+    {
+        $suggestions = [];
+
+        $push = function (string $subject, string $reason, ?string $type = null, ?int $id = null, int $max = 8) use (&$suggestions) {
+            if (count($suggestions) >= $max) return;
+            if (collect($suggestions)->contains(fn ($row) => $row['subject'] === $subject)) return;
+            $suggestions[] = [
+                'subject'   => $subject,
+                'reason'    => $reason,
+                'selection' => $type !== null && $id !== null ? ['type' => $type, 'id' => $id] : null,
+            ];
+        };
+
+        foreach ($promotions->take(2) as $promotion) {
+            $push(
+                "Ưu đãi “{$promotion['name']}” — ăn ngon hôm nay",
+                'Chương trình khuyến mãi đang chạy',
+                'promotion',
+                (int) $promotion['id'],
+            );
+        }
+
+        foreach (array_slice($combos, 0, 2) as $combo) {
+            $push(
+                "{$combo['title']} — bữa ăn trọn vị, giá dễ chịu",
+                'Combo món chính kèm đồ uống',
+                'combo',
+                (int) $combo['id'],
+            );
+        }
+
+        foreach ($menuItems->take(4) as $item) {
+            $push(
+                "{$item['name']} chuẩn vị Hàn — thử ngay hôm nay",
+                'Món nổi bật trong thực đơn',
+                'menu',
+                (int) $item['id'],
+            );
+        }
+
+        if (!$suggestions) {
+            $push('Một bữa mì cay ấm lòng ngày mưa', 'Chủ đề chung cho mọi món');
+        }
+
+        return $suggestions;
     }
 
     /**
