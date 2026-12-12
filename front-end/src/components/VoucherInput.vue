@@ -16,19 +16,23 @@
  * (component không gọi quote trực tiếp để tránh duplicate).
  */
 import { ref, onMounted } from 'vue'
-import { previewVoucher, fetchActiveVouchers } from '@/api/voucher'
-import type { Voucher, VoucherPreview } from '@/types/voucher'
+import { previewVoucher } from '@/api/voucher'
+import { fetchMyVouchers, type MyVoucher } from '@/api/promotions'
+import type { VoucherPreview } from '@/types/voucher'
 
 const props = defineProps<{
     modelValue: string | null
     subtotal: number
     disabled?: boolean
+    /** Hiển thị trong modal (do parent điều khiển) thay vì block inline. */
+    modal?: boolean
 }>()
 
 const emit = defineEmits<{
     (e: 'update:modelValue', value: string | null): void
     (e: 'applied', preview: VoucherPreview): void
     (e: 'cleared'): void
+    (e: 'close'): void
 }>()
 
 const codeInput = ref('')
@@ -36,7 +40,7 @@ const appliedCode = ref<string | null>(props.modelValue ?? null)
 const preview = ref<VoucherPreview | null>(null)
 const loading = ref(false)
 const error = ref<string | null>(null)
-const list = ref<Voucher[]>([])
+const list = ref<MyVoucher[]>([])
 const listLoading = ref(false)
 
 onMounted(loadList)
@@ -44,7 +48,9 @@ onMounted(loadList)
 async function loadList() {
     listLoading.value = true
     try {
-        list.value = await fetchActiveVouchers()
+        // Chỉ hiện mã khách thật sự sở hữu (khớp trang "Voucher của tôi"):
+        // mã tặng sẵn khi tạo tài khoản, lưu từ chương trình khuyến mãi, hoặc quản lí gửi.
+        list.value = (await fetchMyVouchers()).filter(v => v.is_usable)
     } catch {
         // im lặng — không quan trọng
     } finally {
@@ -64,6 +70,7 @@ async function applyCode(targetCode?: string) {
         codeInput.value = data.code
         emit('update:modelValue', data.code)
         emit('applied', data)
+        if (props.modal) emit('close')
     } catch (e: { response?: { status?: number; data?: { message?: string } } } | any) {
         const status = e?.response?.status
         if (status === 422) {
@@ -85,9 +92,9 @@ function clearApplied() {
     emit('cleared')
 }
 
-function pickFromList(v: Voucher) {
-    codeInput.value = v.code
-    applyCode(v.code)
+function pickFromList(v: MyVoucher) {
+    codeInput.value = v.voucher_code
+    applyCode(v.voucher_code)
 }
 
 function fmtMoney(n: number): string {
@@ -96,15 +103,23 @@ function fmtMoney(n: number): string {
 </script>
 
 <template>
-    <div class="voucher-block">
-        <label class="voucher-label" for="voucher-input">
+    <div class="voucher-block" :class="{ 'voucher-block--modal': modal }">
+        <div v-if="modal" class="voucher-modal-head">
+            <h2 id="voucher-modal-title">Chọn mã giảm giá</h2>
+            <button type="button" class="voucher-modal-close" aria-label="Đóng" @click="emit('close')">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true">
+                    <line x1="18" y1="6" x2="6" y2="18"></line>
+                    <line x1="6" y1="6" x2="18" y2="18"></line>
+                </svg>
+            </button>
+        </div>
+        <label v-else class="voucher-label" for="voucher-input">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"></path>
                 <line x1="7" y1="7" x2="7.01" y2="7"></line>
             </svg>
             Mã giảm giá
         </label>
-
         <!-- Đã áp dụng -->
         <div v-if="appliedCode" class="voucher-applied">
             <div class="applied-info">
@@ -153,30 +168,30 @@ function fmtMoney(n: number): string {
 
         <p v-if="error" class="voucher-msg error" role="alert">{{ error }}</p>
 
-        <!-- Danh sách voucher đang hiệu lực -->
+        <!-- Danh sách voucher khách đang sở hữu -->
         <div v-if="list.length" class="voucher-list">
-            <p class="voucher-list-title">Mã khuyến mãi có sẵn</p>
+            <p class="voucher-list-title">Mã khuyến mãi của bạn</p>
             <div class="voucher-list-grid">
                 <button
                     v-for="v in list"
                     :key="v.id"
                     type="button"
                     class="voucher-chip"
-                    :disabled="disabled || loading || v.code === appliedCode || props.subtotal < v.min_order_subtotal"
-                    :title="props.subtotal < v.min_order_subtotal ? `Đơn tối thiểu ${fmtMoney(v.min_order_subtotal)}` : ''"
+                    :disabled="disabled || loading || v.voucher_code === appliedCode || props.subtotal < (v.min_order_subtotal ?? 0)"
+                    :title="props.subtotal < (v.min_order_subtotal ?? 0) ? `Đơn tối thiểu ${fmtMoney(v.min_order_subtotal ?? 0)}` : ''"
                     @click="pickFromList(v)"
                 >
-                    <span class="chip-badge">{{ v.badge }}</span>
+                    <span class="chip-badge">{{ v.discount_label }}</span>
                     <span class="chip-name">{{ v.name }}</span>
                     <span class="chip-meta">
-                        Đơn từ {{ fmtMoney(v.min_order_subtotal) }}
+                        Đơn từ {{ fmtMoney(v.min_order_subtotal ?? 0) }}
                         <template v-if="v.usage_limit_per_user"> · {{ v.usage_limit_per_user }}/khách</template>
                     </span>
                 </button>
             </div>
         </div>
         <p v-if="!listLoading && !list.length" class="voucher-msg muted">
-            Hiện chưa có mã khuyến mãi nào.
+            Bạn chưa có mã khuyến mãi nào. Lưu mã từ chương trình ưu đãi để dùng tại đây.
         </p>
     </div>
 </template>
@@ -185,6 +200,31 @@ function fmtMoney(n: number): string {
 .voucher-block {
     margin-bottom: 24px;
 }
+.voucher-block--modal { margin-bottom: 0; }
+
+/* Modal: parent lo overlay, component chỉ dựng nội dung. */
+.voucher-modal-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 16px;
+}
+.voucher-modal-head h2 { margin: 0; font-size: 18px; }
+.voucher-modal-close {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 36px;
+    height: 36px;
+    border: 0;
+    border-radius: var(--radius-full);
+    background: var(--color-gray-100);
+    color: var(--color-gray-600);
+    cursor: pointer;
+    transition: background-color 0.2s, color 0.2s;
+}
+.voucher-modal-close:hover { background: var(--color-gray-200); color: var(--color-charcoal-black); }
 
 .voucher-label {
     display: flex;

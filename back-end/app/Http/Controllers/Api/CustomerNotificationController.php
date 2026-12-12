@@ -216,6 +216,10 @@ class CustomerNotificationController extends Controller
                     'message' => $entry['message'] ?: $voucher->description,
                     'discount_label' => $voucher->type === Voucher::TYPE_PERCENT
                         ? 'Giảm '.(int) round((float) $voucher->value).'%' : 'Giảm '.number_format((float) $voucher->value, 0, ',', '.').'đ',
+                    'type' => $voucher->type,
+                    'value' => (float) $voucher->value,
+                    'min_order_subtotal' => (float) $voucher->min_order_subtotal,
+                    'usage_limit_per_user' => $voucher->usage_limit_per_user,
                     'ends_at' => $voucher->ends_at?->toIso8601String(),
                     'is_usable' => $voucher->is_active && $voucher->isWithinWindow() && $voucher->hasGlobalQuota()
                         && ($voucher->usage_limit_per_user === null || ($usedCounts[$voucher->id] ?? 0) < $voucher->usage_limit_per_user),

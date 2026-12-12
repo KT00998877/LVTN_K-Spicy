@@ -57,8 +57,8 @@ const quoteLoading = ref(false)
 const quoteError = ref('')
 const route = useRoute()
 const isCartStep = computed(() => route.name === 'cart')
-const isVoucherStep = computed(() => route.name === 'checkout-vouchers')
-const isCheckoutStep = computed(() => !isCartStep.value && !isVoucherStep.value)
+const isCheckoutStep = computed(() => !isCartStep.value)
+const voucherModalOpen = ref(false)
 const voucherCode = computed(() => {
     const raw = route.query.voucher
     return typeof raw === 'string' ? raw.trim().toUpperCase() || null : null
@@ -98,7 +98,20 @@ watch([isCheckoutStep, paymentMethod, location, points, () => authStore.user?.co
         } finally { if (revision === quoteRevision) quoteLoading.value = false }
     }, 300)
 }, { immediate: true })
-onBeforeUnmount(() => { quoteRevision++; clearTimeout(quoteTimer) })
+function onGlobalKeydown(e: KeyboardEvent) {
+    if (e.key === 'Escape' && voucherModalOpen.value) voucherModalOpen.value = false
+}
+onMounted(() => window.addEventListener('keydown', onGlobalKeydown))
+onBeforeUnmount(() => {
+    quoteRevision++
+    clearTimeout(quoteTimer)
+    window.removeEventListener('keydown', onGlobalKeydown)
+})
+// Nếu mở thẳng link cũ /thanh-toan/ma-giam-gia thì hiện modal và về route checkout.
+if (route.name === 'checkout-vouchers') {
+    voucherModalOpen.value = true
+    void router.replace({ name: 'checkout', query: route.query })
+}
 
 const PAYMENT_METHOD_OPTIONS: { value: PaymentChoice; label: string; desc: string }[] = [
     { value: 'COD',     label: 'Thanh toán khi nhận hàng (COD)',  desc: 'Nếu từ chối nhận, COD bị khóa đến khi quản lý mở lại; điểm tương ứng đơn sẽ bị trừ.' },
@@ -230,14 +243,14 @@ function onAddressInput() {
 }
 
 function onVoucherApplied(preview: VoucherPreview) {
-    if (!isVoucherStep.value) return
+    if (!isCheckoutStep.value) return
     void router.replace({ name: 'checkout', query: { ...route.query, voucher: preview.code } })
 }
 function onVoucherCleared() {
-    if (!isVoucherStep.value || !voucherCode.value) return
+    if (!voucherCode.value) return
     const query = { ...route.query }
     delete query.voucher
-    void router.replace({ name: 'checkout-vouchers', query })
+    void router.replace({ name: 'checkout', query })
 }
 
 function spicyLabel(level: number): string {
@@ -355,10 +368,9 @@ function continueShopping() {
     <main class="checkout-page">
         <div class="checkout-container" :class="{ 'checkout-container--form': !isCartStep }">
             <header class="page-header">
-                <h1 class="page-title">{{ isCartStep ? 'Giỏ hàng' : isVoucherStep ? 'Chọn mã giảm giá' : 'Thông tin đơn hàng' }}</h1>
-                <p v-if="!isVoucherStep" class="page-subtitle">{{ isCartStep ? 'Kiểm tra các món trước khi đặt.' : 'Chọn hình thức nhận hàng và thanh toán.' }}</p>
+                <h1 class="page-title">{{ isCartStep ? 'Giỏ hàng' : 'Thông tin đơn hàng' }}</h1>
+                <p class="page-subtitle">{{ isCartStep ? 'Kiểm tra các món trước khi đặt.' : 'Chọn hình thức nhận hàng và thanh toán.' }}</p>
                 <RouterLink v-if="isCheckoutStep" class="back-to-cart" :to="{ name: 'cart', query: route.query }">← Quay lại giỏ hàng</RouterLink>
-                <RouterLink v-else-if="isVoucherStep" class="back-to-cart" replace :to="{ name: 'checkout', query: route.query }">← Quay lại thanh toán</RouterLink>
             </header>
 
             <div v-if="error" class="alert alert-error" role="alert">{{ error }}</div>
@@ -492,15 +504,6 @@ function continueShopping() {
                     </footer>
                 </section>
 
-                <section v-else-if="isVoucherStep" class="cart-summary" aria-label="Mã giảm giá">
-                    <VoucherInput
-                        :model-value="voucherCode"
-                        :subtotal="selectedSubtotal"
-                        :disabled="submitting || !!cartStore.pendingCheckout"
-                        @applied="onVoucherApplied"
-                        @cleared="onVoucherCleared"
-                    />
-                </section>
                 <section v-else class="cart-summary">
                         <h2 class="summary-title">Nhận hàng và thanh toán</h2>
 
@@ -581,10 +584,9 @@ function continueShopping() {
                             <p v-else-if="voucherCode" class="recipient-help">
                                 {{ quote?.voucher ? 'Đang áp dụng' : 'Đã chọn' }} <strong>{{ voucherCode }}</strong>
                             </p>
-                            <RouterLink v-if="!submitting && !cartStore.pendingCheckout" class="btn btn-vouchers"
-                                :to="{ name: 'checkout-vouchers', query: route.query }">
+                            <button v-if="!submitting && !cartStore.pendingCheckout" type="button" class="btn btn-vouchers" @click="voucherModalOpen = true">
                                 {{ voucherCode ? 'Đổi hoặc bỏ mã giảm giá' : 'Chọn mã giảm giá' }}
-                            </RouterLink>
+                            </button>
                         </div>
                         <div class="form-group">
                             <label class="form-label" for="redeem-points">Dùng điểm giảm giá</label>
@@ -696,6 +698,25 @@ function continueShopping() {
 
     <FooterHome />
 
+    <Teleport to="body">
+        <Transition name="voucher-fade">
+            <div v-if="voucherModalOpen" class="voucher-modal-overlay" @click.self="voucherModalOpen = false"
+                role="dialog" aria-modal="true" aria-labelledby="voucher-modal-title">
+                <div class="voucher-modal-panel">
+                    <VoucherInput
+                        modal
+                        :model-value="voucherCode"
+                        :subtotal="selectedSubtotal"
+                        :disabled="submitting || !!cartStore.pendingCheckout"
+                        @applied="onVoucherApplied"
+                        @cleared="onVoucherCleared"
+                        @close="voucherModalOpen = false"
+                    />
+                </div>
+            </div>
+        </Transition>
+    </Teleport>
+
     <FoodDetailModal
         v-if="isCartStep"
         v-model:visible="modalVisible"
@@ -715,7 +736,38 @@ function continueShopping() {
 .cart-group .cart-item { margin-bottom: 8px; }
 .back-to-cart { display: inline-block; margin-top: 8px; color: var(--color-chili-red); font-weight: 700; }
 .checkout-page a.btn { text-decoration: none; }
-.btn-vouchers { border: 1px solid var(--color-chili-red); color: var(--color-chili-red); min-height: 44px; }
+.btn-vouchers { border: 1px solid var(--color-chili-red); color: var(--color-chili-red); min-height: 44px; background: transparent; cursor: pointer; border-radius: var(--radius-lg); font-weight: 700; padding: 0 16px; }
+
+/* ===== Modal chọn mã giảm giá ===== */
+.voucher-modal-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 9999;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+    background: rgba(17, 17, 17, 0.55);
+    backdrop-filter: blur(4px);
+}
+.voucher-modal-panel {
+    width: 100%;
+    max-width: 560px;
+    max-height: 90vh;
+    overflow-y: auto;
+    padding: 24px;
+    background: var(--color-surface);
+    border-radius: var(--radius-xl);
+    box-shadow: var(--shadow-xl);
+}
+.voucher-fade-enter-active,
+.voucher-fade-leave-active { transition: opacity 0.2s ease; }
+.voucher-fade-enter-from,
+.voucher-fade-leave-to { opacity: 0; }
+@media (prefers-reduced-motion: reduce) {
+    .voucher-fade-enter-active,
+    .voucher-fade-leave-active { transition: none; }
+}
 .order-review { margin-bottom: 24px; }
 .order-review h2 { margin: 0 0 12px; font-size: 18px; }
 .order-review ul { margin: 0; padding: 0; list-style: none; }

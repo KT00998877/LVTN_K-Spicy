@@ -40,6 +40,10 @@ export interface MyVoucher {
     received_at: string | null
     ends_at: string | null
     is_usable: boolean
+    type?: 'PERCENT' | 'FIXED'
+    value?: number
+    min_order_subtotal?: number
+    usage_limit_per_user?: number | null
 }
 
 interface FeaturedPromotionsResponse {
