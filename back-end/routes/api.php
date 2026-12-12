@@ -339,6 +339,7 @@ Route::prefix('staff')->group(function () {
             Route::patch('/accounts/{id}', [\App\Http\Controllers\Api\ManagerAccountController::class, 'save'])->whereNumber('id');
             Route::get('/roles', [\App\Http\Controllers\Api\ManagerAccountController::class, 'roles']);
             Route::get('/orders', [\App\Http\Controllers\Api\ManagerSalesController::class, 'index']);
+            Route::get('/sales', [\App\Http\Controllers\Api\ManagerSalesController::class, 'sales']);
             Route::get('/orders/{id}', [\App\Http\Controllers\Api\ManagerSalesController::class, 'order'])->whereNumber('id');
             Route::get('/invoices', [\App\Http\Controllers\Api\ManagerSalesController::class, 'invoices']);
             Route::get('/ingredients', [\App\Http\Controllers\Api\ManagerInventoryController::class, 'index']);

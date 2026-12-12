@@ -2,30 +2,33 @@
     <div class="sales-page">
         <header class="manager-heading">
             <div>
-                <span class="eyebrow">ĐƠN HÀNG & HÓA ĐƠN</span>
-                <h2>{{ invoiceMode ? 'Quản lý hóa đơn' : 'Quản lý đơn hàng' }}</h2>
-                <p>Tra cứu hóa đơn tại bàn và đơn đặt trực tuyến. Thời gian hiển thị theo giờ Việt Nam.</p>
+                <h2>Đơn hàng & hóa đơn</h2>
             </div>
-            <RouterLink :to="invoiceMode ? '/staff/manager/orders' : '/staff/manager/invoices'" class="manager-button">
-                {{ invoiceMode ? 'Xem đơn hàng' : 'Xem hóa đơn' }}
-            </RouterLink>
         </header>
 
         <form class="filters" @submit.prevent="load(1)">
             <label>Tìm kiếm
                 <input v-model="filter.search" placeholder="Mã đơn, hóa đơn, bàn, khách, phục vụ…" maxlength="150" />
             </label>
-            <label>Trạng thái
+            <label>Trạng thái đơn
                 <select v-model="filter.status">
                     <option value="">Tất cả trạng thái</option>
-                    <option v-for="s in statuses" :key="s" :value="s">{{ label(s) }}</option>
+                    <option v-for="s in orderStatuses" :key="s" :value="s">{{ label(s) }}</option>
+                </select>
+            </label>
+            <label>Thanh toán
+                <select v-model="filter.payment_status">
+                    <option value="">Tất cả trạng thái thanh toán</option>
+                    <option v-for="s in paymentStatuses" :key="s" :value="s">{{ paymentLabel(s) }}</option>
                 </select>
             </label>
             <label>Hình thức
                 <select v-model="filter.order_type">
                     <option value="">Tất cả hình thức</option>
                     <option value="DINE_IN">Tại bàn</option>
-                    <option value="ONLINE">Trực tuyến</option>
+                    <option value="ONLINE">Giao hàng</option>
+                    <option value="TAKEAWAY">Mang đi</option>
+                    <option value="COUNTER">Tại quầy</option>
                 </select>
             </label>
             <label>Từ ngày<input v-model="filter.from" type="date" /></label>
@@ -38,8 +41,8 @@
         <template v-else-if="!error">
             <div class="summary">
                 <div><span>Kết quả theo bộ lọc</span><strong>{{ summary.count }}</strong></div>
-                <div><span>{{ invoiceMode ? 'Tổng giá trị hóa đơn' : 'Tổng giá trị đơn' }}</span><strong>{{ money(summary.total) }}</strong></div>
-                <div v-if="invoiceMode"><span>Đã thu trên các hóa đơn</span><strong>{{ money(summary.paid || 0) }}</strong></div>
+                <div><span>Tổng giá trị đơn</span><strong>{{ money(summary.total) }}</strong></div>
+                <div><span>Đã thu trên các hóa đơn</span><strong>{{ money(summary.paid) }}</strong></div>
             </div>
             <p class="help">Số liệu tổng hợp theo ngày tạo và bộ lọc đã áp dụng; bao gồm các trạng thái đang chọn.</p>
 
@@ -47,12 +50,13 @@
                 <table>
                     <thead>
                         <tr>
-                            <th>Mã / thời gian</th>
+                            <th>Đơn / hóa đơn</th>
                             <th>Bàn / hình thức</th>
                             <th>Khách / phục vụ</th>
                             <th>Tổng tiền</th>
-                            <th v-if="invoiceMode">Đã thu</th>
-                            <th>Trạng thái</th>
+                            <th>Đã thu</th>
+                            <th>Trạng thái đơn</th>
+                            <th>Thanh toán</th>
                             <th>Thao tác</th>
                         </tr>
                     </thead>
@@ -61,18 +65,27 @@
                             <td>
                                 <strong>{{ r.code }}</strong>
                                 <small>{{ date(r.occurred_at) }}</small>
-                                <small v-if="invoiceMode">{{ r.order_code }}</small>
+                                <small v-if="r.invoice_code">
+                                    {{ r.invoice_code }}<template v-if="r.invoice_count > 1"> · {{ r.invoice_count }} hóa đơn</template>
+                                </small>
                             </td>
                             <td>{{ r.table_code ? 'Bàn ' + r.table_code : kinds[r.order_type] }}</td>
                             <td>{{ r.customer_name || 'Khách lẻ' }}<small>{{ r.waiter_name || '—' }}</small></td>
                             <td>{{ money(r.total_amount) }}</td>
-                            <td v-if="invoiceMode">{{ money(r.paid_amount || 0) }}</td>
+                            <td>{{ money(r.paid_amount) }}</td>
                             <td>
-                                <span class="tag">{{ label(r.status) }}</span>
-                                <small v-if="invoiceMode">{{ r.invoice_exported_at ? 'Đã xuất' : 'Chưa xuất' }}</small>
+                                <span :class="['status-chip', 'status-' + r.status.toLowerCase()]">{{ r.customer_refused_delivery ? 'Bom hàng' : label(r.status) }}</span>
                             </td>
                             <td>
-                                <button class="manager-button" :disabled="busy" @click="view(r.id, invoiceMode)">Xem chi tiết</button>
+                                <span :class="['status-chip', 'status-' + r.payment_status.toLowerCase()]">{{ paymentLabel(r.payment_status) }}</span>
+                                <small v-if="r.invoice_count > 1 && r.payment_status !== 'REFUND_PENDING'">Theo hóa đơn mới nhất</small>
+                            </td>
+                            <td>
+                                <div class="row-actions">
+                                    <button class="manager-button" :disabled="busy" @click="view(r.id, false)">Xem chi tiết</button>
+                                    <RouterLink v-if="canManage && r.payment_status === 'REFUND_PENDING'" class="manager-button"
+                                        :to="{ name: 'manager-online-orders', query: { order_id: r.id } }">Xử lý hoàn tiền</RouterLink>
+                                </div>
                             </td>
                         </tr>
                     </tbody>
@@ -86,21 +99,23 @@
                 <button :disabled="page >= lastPage" @click="load(page + 1)">Sau</button>
             </div>
 
-            <section v-if="!invoiceMode" class="export-section" style="margin-top: 20px;">
+            <section class="export-section" style="margin-top: 20px;">
                 <ExportPanel :default-type="'orders'" :show-order-filters="true" />
             </section>
         </template>
 
         <!-- Dialog chi tiết -->
-        <dialog ref="dialog" @cancel="cancel">
+        <dialog ref="dialog" aria-label="Chi tiết đơn hàng và hóa đơn" @cancel="cancel">
             <header class="detail-controls">
                 <strong>{{ detailInvoice ? 'Chi tiết hóa đơn' : 'Chi tiết đơn hàng' }}</strong>
                 <span v-if="selected" class="detail-status">
                     Trạng thái hiện tại:
-                    <b :class="['status-chip', 'status-' + (selected.status || '').toLowerCase()]">{{ label(selected.status) }}</b>
+                    <b :class="['status-chip', 'status-' + (selected.status || '').toLowerCase()]">
+                        {{ detailInvoice ? paymentLabel(selected.status) : selected.customer_refused_delivery ? 'Bom hàng' : label(selected.status) }}
+                    </b>
                 </span>
                 <button :disabled="busy" @click="dialog?.close()">Đóng</button>
-                <template v-if="detailInvoice && selected?.status === 'PAID'">
+                <template v-if="canExportInvoice">
                     <button class="manager-button" :disabled="busy" @click="exportInvoice()">In</button>
                     <button class="manager-button primary" :disabled="busy" @click="exportInvoice('pdf')">Tải PDF</button>
                     <button class="manager-button" :disabled="busy" @click="exportInvoice('xlsx')">Tải Excel</button>
@@ -114,15 +129,30 @@
                     <template v-if="!detailInvoice">
                         <span>Hóa đơn liên quan:</span>
                         <button v-for="i in selected.invoices" :key="i.id" class="manager-button" :disabled="busy" @click="view(i.id, true)">
-                            {{ i.code }} · {{ label(i.status) }}
+                            {{ i.code }} · {{ paymentLabel(i.status) }}
                         </button>
                         <span v-if="!selected.invoices?.length">Chưa lập hóa đơn</span>
                     </template>
-                    <button v-else-if="selected.order_id" class="manager-button" :disabled="busy" @click="view(selected.order_id, false)">Xem đơn hàng gốc</button>
+                    <template v-else-if="selected.order_id">
+                        <button class="manager-button" :disabled="busy" @click="view(selected.order_id, false)">Xem đơn hàng gốc</button>
+                        <RouterLink v-if="invoiceRefundPending" class="manager-button"
+                            :to="{ name: 'manager-online-orders', query: { order_id: selected.order_id } }">Xử lý hoàn tiền</RouterLink>
+                    </template>
                 </div>
 
                 <!-- =============== CONTROL BAR — Cập nhật trạng thái + Giảm giá =============== -->
                 <div class="action-bar">
+                    <div v-if="canCollectInvoice" class="action-group">
+                        <label class="action-label">
+                            <span>Phương thức thanh toán</span>
+                            <select v-model="paymentMethod" :disabled="busy">
+                                <option value="CASH">Tiền mặt</option>
+                                <option value="TRANSFER">Chuyển khoản</option>
+                            </select>
+                        </label>
+                        <label><input v-model="paymentReceived" type="checkbox" :disabled="busy" /> Đã nhận đủ tiền</label>
+                        <button class="manager-button primary" :disabled="busy || !paymentReceived" @click="collectPayment">Thu tiền {{ money(selected.due ?? 0) }}</button>
+                    </div>
                     <!-- Cập nhật trạng thái đơn hàng -->
                     <div v-if="!detailInvoice && orderNextStates.length" class="action-group">
                         <label class="action-label">
@@ -214,8 +244,8 @@
 import { beginRead } from '@/utils/realtime'
 const liveReads = {} as Record<string, unknown>
 import { useRealtimeRefresh } from '@/composables/useRealtimeRefresh'
-import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
-import { RouterLink, useRoute } from 'vue-router'
+import { computed, nextTick, onMounted, onUnmounted, reactive, ref } from 'vue'
+import { RouterLink } from 'vue-router'
 import api from '@/api/client'
 import { downloadInvoice } from '@/api/report'
 import ManagerSalesSheet, { type SalesDetail } from '@/components/staff/ManagerSalesSheet.vue'
@@ -228,16 +258,18 @@ import type { ReportFormat } from '@/types/report'
 interface Row {
     id: number
     code: string
-    occurred_at: string
-    order_code: string
+    occurred_at: string | null
     order_type: string
     table_code: string | null
     customer_name: string | null
     waiter_name: string | null
     status: string
     total_amount: number
-    paid_amount?: number
-    invoice_exported_at?: string
+    paid_amount: number
+    invoice_code: string | null
+    invoice_count: number
+    payment_status: string
+    customer_refused_delivery: boolean
 }
 
 interface InvoiceAdjustment {
@@ -250,37 +282,38 @@ interface InvoiceAdjustment {
     adjusted_at: string | null
 }
 
-const route = useRoute()
 const staff = useStaffStore()
 const toast = useToast()
 
-const invoiceMode = computed(() => route.path.endsWith('/invoices'))
-const kinds: Record<string, string> = { DINE_IN: 'Tại bàn', TAKEAWAY: 'Mang đi', ONLINE: 'Trực tuyến' }
+const kinds: Record<string, string> = { DINE_IN: 'Tại bàn', TAKEAWAY: 'Mang đi', ONLINE: 'Giao hàng', COUNTER: 'Tại quầy' }
 
 const STATUS_LABEL: Record<string, string> = {
     PENDING: 'Chờ xử lý',
     CONFIRMED: 'Đã xác nhận',
     PREPARING: 'Đang nấu',
     READY: 'Chờ bưng',
+    READY_NOTIFY_SHIPPER: 'Sẵn sàng giao',
     SERVED: 'Đã phục vụ',
+    DELIVERING: 'Đang giao',
+    DELIVERED: 'Đã giao',
     COMPLETED: 'Hoàn tất',
     CANCELLED: 'Đã hủy',
     PAID: 'Đã thanh toán',
     UNPAID: 'Chưa thanh toán',
     PARTIAL: 'Thanh toán một phần',
     REFUNDED: 'Đã hoàn tiền',
+    REFUND_PENDING: 'Chờ xử lý hoàn tiền',
+    NO_INVOICE: 'Chưa lập hóa đơn',
     FAILED: 'Thất bại',
     SUCCESS: 'Thành công',
 }
 const label = (s: string) => STATUS_LABEL[s] || s
+const paymentLabel = (s: string) => s === 'PENDING' ? 'Chờ thanh toán' : label(s)
 
-const statuses = computed(() =>
-    invoiceMode.value
-        ? ['UNPAID', 'PENDING', 'PARTIAL', 'PAID', 'FAILED', 'REFUNDED']
-        : ['PENDING', 'CONFIRMED', 'PREPARING', 'READY', 'SERVED', 'COMPLETED', 'CANCELLED']
-)
+const orderStatuses = ['PENDING', 'CONFIRMED', 'PREPARING', 'READY', 'READY_NOTIFY_SHIPPER', 'SERVED', 'DELIVERING', 'DELIVERED', 'COMPLETED', 'CANCELLED']
+const paymentStatuses = ['NO_INVOICE', 'UNPAID', 'PENDING', 'PARTIAL', 'PAID', 'FAILED', 'REFUND_PENDING', 'REFUNDED']
 
-const filter = reactive({ search: '', status: '', order_type: '', from: '', to: '' })
+const filter = reactive({ search: '', status: '', payment_status: '', order_type: '', from: '', to: '' })
 let applied = { ...filter }
 
 const rows = ref<Row[]>([])
@@ -295,6 +328,8 @@ const selected = ref<SalesDetail | null>(null)
 const detailInvoice = ref(false)
 const dialog = ref<HTMLDialogElement>()
 const invoiceSheet = ref<InstanceType<typeof SalesInvoiceSheet>>()
+const paymentMethod = ref('CASH')
+const paymentReceived = ref(false)
 
 // Forms cho action bar
 const statusForm = reactive({ next: '', reason: '' })
@@ -306,6 +341,10 @@ const date = (s: string | null | undefined) =>
 
 const userRoles = computed(() => staff.session?.roles ?? [])
 const canManage = computed(() => userRoles.value.includes('MANAGER'))
+const canCollectInvoice = computed(() => canManage.value && detailInvoice.value && selected.value?.payment_block_reason === null)
+const canExportInvoice = computed(() => detailInvoice.value && selected.value?.status === 'PAID'
+    && ['DELIVERED', 'COMPLETED'].includes(selected.value.order_status ?? ''))
+const invoiceRefundPending = computed(() => detailInvoice.value && selected.value?.refund_pending === true)
 
 // ===== State machine cho phép chuyển =====
 const ORDER_TRANSITIONS: Record<string, string[]> = {
@@ -339,7 +378,7 @@ const orderNextStates = computed<string[]>(() => {
 })
 
 const invoiceNextStates = computed<string[]>(() => {
-    if (!selected.value || !detailInvoice.value) return []
+    if (!selected.value || !detailInvoice.value || invoiceRefundPending.value) return []
     return INVOICE_TRANSITIONS[selected.value.status] ?? []
 })
 
@@ -385,7 +424,7 @@ async function load(p = 1, quiet = false) {
     if (!quiet) error.value = ''
     const fresh = beginRead(liveReads, 'list', quiet)
     try {
-        const r = await api.get('/staff/dashboard/' + (invoiceMode.value ? 'invoices' : 'orders'), {
+        const r = await api.get('/staff/dashboard/sales', {
             params: { ...applied, page: p },
         })
         if (!fresh() || id !== requestId) return
@@ -409,6 +448,8 @@ async function view(id: number, invoice: boolean) {
     busy.value = true
     detailError.value = ''
     selected.value = null
+    paymentReceived.value = false
+    paymentMethod.value = 'CASH'
     // reset forms
     statusForm.next = ''
     statusForm.reason = ''
@@ -430,6 +471,29 @@ async function view(id: number, invoice: boolean) {
     }
 }
 
+async function collectPayment() {
+    const invoice = selected.value
+    if (!invoice?.due || !canCollectInvoice.value || !paymentReceived.value || busy.value) return
+    busy.value = true
+    detailError.value = ''
+    paymentReceived.value = false
+    try {
+        const { data } = await api.patch<{ data: SalesDetail }>(`/staff/invoices/${invoice.id}/pay`, {
+            method: paymentMethod.value,
+            amount: invoice.due,
+        })
+        selected.value = data.data
+        toast.success(`Đã ghi nhận thanh toán cho hóa đơn ${invoice.code}.`)
+    } catch (e: unknown) {
+        const err = e as { response?: { data?: { message?: string; errors?: Record<string, string[]> } } }
+        detailError.value = err.response?.data?.errors?.amount?.[0] || err.response?.data?.message || 'Không ghi nhận được thanh toán.'
+        await refreshSelected()
+    } finally {
+        busy.value = false
+        void load(page.value)
+    }
+}
+
 async function refreshSelected() {
     if (!selected.value) return
     const id = selected.value.id
@@ -440,6 +504,7 @@ async function refreshSelected() {
             (invoice ? '/staff/invoices/' : '/staff/dashboard/orders/') + id
         )
         if (revision === detailId && selected.value?.id === id) {
+            if (selected.value.due !== r.data.data.due || r.data.data.payment_block_reason) paymentReceived.value = false
             selected.value = r.data.data
         }
     } catch {
@@ -534,10 +599,12 @@ async function exportInvoice(format?: ReportFormat) {
     let restoreDialog = false
     try {
         if (format) {
-            await downloadInvoice(invoice.order_id, invoice.code, format)
+            await downloadInvoice(invoice.order_id, invoice.code, format, invoice.id)
             return
         }
-        selected.value = (await api.post<{ data: SalesDetail }>('/staff/invoices/export-order/' + invoice.order_id)).data.data
+        selected.value = (await api.post<{ data: SalesDetail }>('/staff/invoices/export-order/' + invoice.order_id, {
+            invoice_id: invoice.id,
+        })).data.data
         restoreDialog = !!dialog.value?.open
         dialog.value?.close()
         await invoiceSheet.value?.print()
@@ -556,17 +623,6 @@ async function exportInvoice(format?: ReportFormat) {
 function cancel(e: Event) {
     if (busy.value) e.preventDefault()
 }
-
-watch(
-    () => route.path,
-    () => {
-        detailId++
-        busy.value = false
-        dialog.value?.close()
-        Object.assign(filter, { search: '', status: '', order_type: '', from: '', to: '' })
-        void load(1)
-    }
-)
 
 onMounted(() => load())
 onUnmounted(() => {
@@ -678,8 +734,10 @@ small {
     margin-top: 5px;
 }
 
-.tag {
-    font-size: 12px;
+.row-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
 }
 
 .help {
@@ -755,6 +813,7 @@ dialog::backdrop {
 .status-chip.status-paid { background: #d1fae5; color: #065f46; }
 .status-chip.status-partial { background: #fde68a; color: #92400e; }
 .status-chip.status-refunded { background: #ede9fe; color: #5b21b6; }
+.status-chip.status-refund_pending { background: #fef3c7; color: #92400e; }
 .status-chip.status-failed { background: #fee2e2; color: #991b1b; }
 
 .related {

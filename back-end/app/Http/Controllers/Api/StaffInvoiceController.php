@@ -51,10 +51,16 @@ class StaffInvoiceController extends Controller
 
     public function exportOrder(Request $request, int $orderId)
     {
-        $format = $request->validate(['format' => ['sometimes', 'required', 'in:pdf,xlsx']])['format'] ?? null;
-        return DB::transaction(function () use ($orderId, $format, $request) {
+        $data = $request->validate([
+            'format' => ['sometimes', 'required', 'in:pdf,xlsx'],
+            'invoice_id' => ['sometimes', 'required', 'integer', 'min:1'],
+        ]);
+        $format = $data['format'] ?? null;
+        $invoiceId = $data['invoice_id'] ?? null;
+        return DB::transaction(function () use ($orderId, $invoiceId, $format, $request) {
             $order = Order::lockForUpdate()->findOrFail($orderId);
-            $invoice = DB::table('invoices')->where('order_id', $orderId)->where('status', 'PAID')->first();
+            $invoice = DB::table('invoices')->where('order_id', $orderId)->where('status', 'PAID')
+                ->when($invoiceId !== null, fn ($query) => $query->where('id', $invoiceId))->first();
             if (!$invoice) {
                 throw ValidationException::withMessages(['order' => ['Vui lòng hoàn tất thanh toán trước khi xuất hóa đơn.']]);
             }

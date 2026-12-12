@@ -19,10 +19,10 @@ export async function downloadReport(
     return { filename: finalName, size: blob.size }
 }
 
-export async function downloadInvoice(orderId: number, code: string, format: ReportFormat): Promise<void> {
+export async function downloadInvoice(orderId: number, code: string, format: ReportFormat, invoiceId?: number): Promise<void> {
     const blob = await readDownload(() => apiClient.post<Blob>(
         '/staff/invoices/export-order/' + orderId,
-        { format },
+        { format, invoice_id: invoiceId },
         { responseType: 'blob' },
     ))
     triggerDownload(blob, `Hoa-don-${code.replace(/[^A-Za-z0-9_-]+/g, '-')}.${format}`)

@@ -134,9 +134,8 @@ const managerGroups = [
         { path: '/staff/manager/tables', label: 'Lịch bàn' },
         { path: '/staff/manager/reservations', label: 'Đặt bàn' },
     ] },
-    { id: 'sales', label: 'Đơn hàng & hóa đơn', items: [
-        { path: '/staff/manager/orders', label: 'Đơn hàng' },
-        { path: '/staff/manager/invoices', label: 'Hóa đơn' },
+    { id: 'sales', label: 'Bán hàng', items: [
+        { path: '/staff/manager/orders', label: 'Đơn hàng & hóa đơn' },
         { path: '/staff/manager/online-orders', label: 'Đơn giao hàng' },
     ] },
     { id: 'promotions', label: 'Khuyến mãi & Voucher', items: [
