@@ -1,6 +1,6 @@
 <template>
-    <div class="stats-chart-wrapper" :aria-label="ariaLabel">
-        <canvas ref="canvasEl" />
+    <div class="stats-chart-wrapper" :class="{ 'stats-chart-wrapper--no-legend': !showLegend }" role="img" :aria-label="ariaLabel">
+        <canvas ref="canvasEl" aria-hidden="true" />
         <div v-if="centerLabel" class="stats-chart-center" aria-hidden="true">
             <strong>{{ centerLabel }}</strong>
             <span v-if="centerSubLabel">{{ centerSubLabel }}</span>
@@ -19,7 +19,7 @@ import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 
 Chart.register(...registerables)
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
     labels: string[]
     data: number[]
     ariaLabel: string
@@ -29,7 +29,8 @@ const props = defineProps<{
     centerLabel?: string
     centerSubLabel?: string
     height?: number
-}>()
+    showLegend?: boolean
+}>(), { showLegend: true })
 
 const canvasEl = ref<HTMLCanvasElement | null>(null)
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -64,6 +65,7 @@ function buildConfig(): ChartConfiguration {
             ...({ cutout: '60%' } as any),
             plugins: {
                 legend: {
+                    display: props.showLegend,
                     position: 'right',
                     labels: {
                         boxWidth: 12,
@@ -97,6 +99,7 @@ function render(): void {
     if (chart) {
         chart.data.labels = props.labels
         chart.data.datasets[0].data = props.data
+        chart.options.plugins.legend.display = props.showLegend
         chart.update('none')
         return
     }
@@ -105,7 +108,7 @@ function render(): void {
 
 onMounted(render)
 watch(
-    () => [props.labels, props.data],
+    () => [props.labels, props.data, props.showLegend],
     () => render(),
     { deep: true }
 )
@@ -148,6 +151,7 @@ onBeforeUnmount(() => {
     font-size: 12px;
     color: #6b7280;
 }
+.stats-chart-wrapper--no-legend .stats-chart-center { padding: 0; }
 @media (max-width: 720px) {
     .stats-chart-center { padding-right: 0; padding-bottom: 0; }
 }
