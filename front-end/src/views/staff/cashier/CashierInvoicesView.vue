@@ -1,13 +1,14 @@
 <template>
     <div class="cashier-page">
-        <header class="cashier-heading"><div><h2>Hóa đơn & yêu cầu xuất</h2><p>Theo dõi thanh toán và xuất hóa đơn cho khách.</p></div><button :disabled="loading" @click="refresh()">{{ loading ? 'Đang cập nhật…' : 'Làm mới' }}</button></header>
+        <header class="cashier-heading"><div><h2>Hóa đơn & yêu cầu xuất</h2><p>Theo dõi thanh toán và xuất hóa đơn cho khách.</p></div><button class="refresh-btn" :disabled="loading" @click="refresh()">{{ loading ? 'Đang cập nhật…' : 'Làm mới' }}</button></header>
         <div class="summary-grid">
             <div><span>Yêu cầu chưa xuất</span><strong>{{ requests.length }}</strong></div>
             <div><span>Hóa đơn đã thanh toán</span><strong>{{ invoices.filter(i => i.status === 'PAID').length }}</strong></div>
             <div><span>Đã thu hôm nay</span><strong>{{ formatVND(todayRevenue) }}</strong></div>
         </div>
         <div class="toolbar">
-            <nav><button :class="{ active: tab === 'requests' }" @click="tab = 'requests'">Yêu cầu xuất ({{ requests.length }})</button><button :class="{ active: tab === 'invoices' }" @click="tab = 'invoices'">Hóa đơn</button></nav>
+            <nav><button :class="{ active: tab === 'invoices' }" @click="tab = 'invoices'">Hóa đơn</button><button :class="{ active: tab === 'requests' }" @click="tab = 'requests'">Yêu cầu xuất ({{ requests.length }})</button></nav>
+            <button type="button" class="create-counter" :disabled="busy" @click="counterOpen = true">+ Tạo đơn tại quầy</button>
             <input v-model="search" placeholder="Tìm mã đơn, hóa đơn, bàn…" aria-label="Tìm hóa đơn" />
             <select v-if="tab === 'invoices'" v-model="status" aria-label="Trạng thái hóa đơn"><option value="">Tất cả trạng thái</option><option value="PAID">Đã thanh toán</option><option value="UNPAID">Chưa thanh toán</option><option value="PARTIAL">Thanh toán một phần</option></select>
         </div>
@@ -20,10 +21,11 @@
             </table>
             <table v-else>
                 <thead><tr><th>Hóa đơn / đơn hàng</th><th>Bàn / khách</th><th>Ngày tạo</th><th>Tổng tiền</th><th>Đã thu</th><th>Trạng thái</th><th>Thao tác</th></tr></thead>
-                <tbody><tr v-for="i in visibleInvoices" :key="i.id"><td><strong>{{ i.code }}</strong><small>{{ i.order_code }}</small></td><td>{{ i.table_code ? 'Bàn ' + i.table_code : i.customer_name || 'Khách lẻ' }}</td><td>{{ formatDateTime(i.issued_at) }}</td><td>{{ formatVND(i.total) }}</td><td>{{ formatVND(i.paid) }}</td><td><span class="badge" :class="{ paid: i.status === 'PAID' }">{{ statusLabel(i.status) }}</span><small>{{ i.invoice_exported_at ? 'Đã xuất' : 'Chưa xuất' }}</small></td><td class="actions"><button :disabled="busy" @click="view(i.id)">Xem</button><button v-if="i.status === 'PAID'" :disabled="busy" @click="exportOrder(i.order_id)">{{ i.invoice_exported_at ? 'In lại' : 'Xuất / In' }}</button><button v-else-if="['UNPAID', 'PARTIAL', 'PENDING'].includes(i.status)" :disabled="busy" @click="openPaymentModal(i)">Thu tiền</button></td></tr></tbody>
+                <tbody><tr v-for="i in visibleInvoices" :key="i.id"><td><strong>{{ i.code }}</strong><small>{{ i.order_code }}</small></td><td>{{ i.order_type === 'COUNTER' ? 'Tại quầy · Mang đi' : i.table_code ? 'Bàn ' + i.table_code : i.customer_name || 'Khách lẻ' }}</td><td>{{ formatDateTime(i.issued_at) }}</td><td>{{ formatVND(i.total) }}</td><td>{{ formatVND(i.paid) }}</td><td><span class="badge" :class="{ paid: i.status === 'PAID' }">{{ statusLabel(i.status) }}</span><small>{{ i.invoice_exported_at ? 'Đã xuất' : 'Chưa xuất' }}</small></td><td class="actions"><button :disabled="busy" @click="view(i.id)">Xem</button><button v-if="i.status === 'PAID'" class="action-print" :disabled="busy" @click="exportOrder(i.order_id)">{{ i.invoice_exported_at ? 'In lại' : 'Xuất / In' }}</button><template v-else-if="['UNPAID', 'PARTIAL', 'PENDING'].includes(i.status)"><button class="action-pay" :disabled="busy || (i.order_type === 'COUNTER' && !['READY', 'SERVED'].includes(i.order_status || ''))" @click="openPaymentModal(i)">Thu tiền</button><small v-if="i.order_type === 'COUNTER' && !['READY', 'SERVED'].includes(i.order_status || '')">Chờ bếp hoàn thành</small></template></td></tr></tbody>
             </table>
             <p v-if="!(tab === 'requests' ? visibleRequests.length : visibleInvoices.length)" class="empty">{{ error ? 'Chưa tải được dữ liệu.' : 'Không có dữ liệu phù hợp.' }}</p>
         </div>
+        <CounterOrderDialog v-if="counterOpen" @close="counterOpen = false" @saved="onCounterSaved" />
         <Teleport to="body">
             <!-- Receipt detail view -->
             <div v-if="selected && !payment" class="payment-overlay" @click.self="!busy && (selected = null)">
@@ -127,6 +129,13 @@
                         </div>
                     </div>
 
+                    <div class="pay-method-section" v-if="payment.order_type === 'COUNTER'">
+                        <label class="pay-ref">
+                            Mã giao dịch chuyển khoản (tuỳ chọn)
+                            <input v-model.trim="transactionRef" maxlength="100" :disabled="busy || method === 'CASH'" placeholder="Ví dụ: FT26123..." />
+                        </label>
+                    </div>
+
                     <!-- Confirmation warning -->
                     <div class="pay-confirm-warning">
                         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
@@ -169,17 +178,19 @@
 <script setup lang="ts">
 import { beginRead } from '@/utils/realtime'
 const liveReads = {}
-import { useRealtimeRefresh } from '@/composables/useRealtimeRefresh'
+import { useStaffLiveRefresh } from '@/composables/useStaffLiveRefresh'
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import apiClient from '@/api/client'
 import { downloadInvoice } from '@/api/report'
 import { staffOrders, type Order } from '@/api/staff'
 import SalesInvoiceSheet, { type InvoiceDocumentData } from '@/components/staff/SalesInvoiceSheet.vue'
+import CounterOrderDialog from '@/components/staff/CounterOrderDialog.vue'
 import { formatVND, formatDateTime, useToast } from '@/composables/useStaffUtils'
 import type { ReportFormat } from '@/types/report'
 interface RequestedOrder extends Order { invoice_requested_at: string | null; invoice_exported_at: string | null }
 interface InvoiceSummary extends Omit<InvoiceDocumentData, 'items' | 'restaurant'> {
     id: number; order_id: number; order_code: string | null; issued_at: string | null;
+    order_type: string | null; order_status?: string | null;
     total: number; paid: number; due: number; invoice_exported_at: string | null;
     payments: NonNullable<InvoiceDocumentData['payments']>;
 }
@@ -192,11 +203,13 @@ const selected = ref<Invoice | null>(null)
 const invoiceSheet = ref<InstanceType<typeof SalesInvoiceSheet>>()
 const payment = ref<PaymentInvoice | null>(null)
 const method = ref('CASH')
+const transactionRef = ref('')
 const showSuccess = ref(false)
 const successCode = ref('')
 const search = ref('')
 const status = ref('')
-const tab = ref('requests')
+const tab = ref('invoices')
+const counterOpen = ref(false)
 const loading = ref(false)
 const busy = ref(false)
 const error = ref('')
@@ -213,11 +226,6 @@ const paymentMethods = [
         value: 'TRANSFER',
         label: 'Chuyển khoản',
         icon: `<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>`,
-    },
-    {
-        value: 'QR',
-        label: 'Quét QR',
-        icon: `<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="3" height="3" rx=".5"/><line x1="21" y1="14" x2="21" y2="14.01"/><line x1="21" y1="21" x2="21" y2="21.01"/><line x1="14" y1="21" x2="14" y2="21.01"/><line x1="21" y1="17" x2="21" y2="17.01"/><line x1="17" y1="21" x2="17" y2="21.01"/></svg>`,
     },
 ]
 
@@ -255,6 +263,7 @@ async function action(fn: () => Promise<void>) {
 async function view(id: number) { await action(async () => { selected.value = (await apiClient.get<{ data: Invoice }>('/staff/invoices/' + id)).data.data }) }
 function openPaymentModal(invoice: PaymentInvoice) {
     payment.value = invoice
+    transactionRef.value = ''
 }
 async function exportOrder(id: number) {
     await action(async () => {
@@ -281,21 +290,28 @@ async function exportReceipt(format?: ReportFormat) {
 async function collectPayment() {
     if (!payment.value) return
     await action(async () => {
-        const updated = (await apiClient.patch<{ data: Invoice }>('/staff/invoices/' + payment.value!.id + '/pay', { method: method.value, amount: payment.value!.due })).data.data
+        const updated = (await apiClient.patch<{ data: Invoice }>('/staff/invoices/' + payment.value!.id + '/pay', { method: method.value, amount: payment.value!.due, transaction_ref: transactionRef.value || undefined })).data.data
         successCode.value = updated.code
         payment.value = null
         selected.value = updated
         showSuccess.value = true
-        await refresh()
+        // Cập nhật tại chỗ, không tải lại danh sách. Các máy khác nhận realtime tự làm mới;
+        // thu ngân xem/in hoá đơn ngay tại bảng khi cần.
+        const index = invoices.value.findIndex(i => i.id === updated.id)
+        if (index !== -1) invoices.value[index] = { ...invoices.value[index], ...updated }
     })
 }
 function dismissSuccess() {
     showSuccess.value = false
     successCode.value = ''
 }
+async function onCounterSaved(payload: { orderId: number }) {
+    await refresh()
+    toast.success('Đã tạo đơn tại quầy. Món đã được gửi xuống bếp, thu tiền sau khi bếp hoàn thành.')
+}
 onMounted(() => { void refresh() })
 onUnmounted(() => { stopped = true })
-useRealtimeRefresh(() => refresh(true), () => !busy.value && !loading.value)
+useStaffLiveRefresh(() => refresh(true), () => !busy.value && !loading.value)
 </script>
 
 <style scoped>
@@ -307,6 +323,9 @@ useRealtimeRefresh(() => refresh(true), () => !busy.value && !loading.value)
 .cashier-heading { display: flex; justify-content: space-between; align-items: flex-start; gap: var(--space-4); }
 .cashier-heading h2 { margin: 0; font-size: 22px; font-weight: 700; color: var(--color-charcoal-black); }
 .cashier-heading p { color: var(--color-gray-500); font-size: 13px; margin: 6px 0 0; }
+.refresh-btn { display: inline-flex; align-items: center; gap: 6px; padding: 8px 16px; border-radius: var(--radius-md); border: 1.5px solid var(--color-gray-300); background: var(--color-surface); font-size: 13px; font-weight: 600; color: var(--color-gray-700); cursor: pointer; flex-shrink: 0; transition: background var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out); }
+.refresh-btn:hover:not(:disabled) { background: var(--color-gray-100); }
+.refresh-btn:disabled { opacity: .6; cursor: wait; }
 
 /* ============================================
    SUMMARY GRID
@@ -342,7 +361,10 @@ button:focus-visible { outline: 2px solid var(--color-chili-red); outline-offset
 .toolbar > button:not(:last-child) { background: var(--color-chili-red); color: white; border-color: var(--color-chili-red); }
 .toolbar > button:not(:last-child):hover:not(:disabled) { background: var(--color-dark-red); border-color: var(--color-dark-red); }
 .actions button { margin: 2px; }
-.actions button:last-of-type { background: var(--color-chili-red); color: white; border-color: var(--color-chili-red); }
+.actions button.action-pay { background: var(--color-chili-red); color: white; border-color: var(--color-chili-red); font-weight: 600; }
+.actions button.action-pay:hover:not(:disabled) { background: var(--color-dark-red); border-color: var(--color-dark-red); }
+.actions button.action-print { background: var(--color-charcoal-black); color: white; border-color: var(--color-charcoal-black); font-weight: 600; }
+.actions button.action-print:hover:not(:disabled) { background: #000; border-color: #000; }
 
 /* ============================================
    DATA TABLE
@@ -439,6 +461,11 @@ td { white-space: nowrap; }
 .pay-method-label { font-size: 12px; font-weight: 600; }
 .pay-method-check { position: absolute; top: 6px; right: 6px; background: var(--color-chili-red); color: white; border-radius: 50%; width: 20px; height: 20px; display: flex; align-items: center; justify-content: center; }
 .pay-method-check svg { width: 12px; height: 12px; }
+.pay-ref { display: flex; flex-direction: column; gap: 6px; font-size: 13px; font-weight: 600; color: var(--color-gray-700); }
+.pay-ref input { border: 1.5px solid var(--color-gray-300); border-radius: var(--radius-md); padding: 9px 12px; font: inherit; font-size: 13px; background: #fff; color: var(--color-charcoal-black); }
+.pay-ref input:focus-visible { outline: none; border-color: var(--color-chili-red); box-shadow: 0 0 0 3px rgba(215,25,32,0.1); }
+.toolbar > button.create-counter { background: var(--color-charcoal-black); color: #fff; border-color: var(--color-charcoal-black); font-weight: 700; }
+.toolbar > button.create-counter:hover:not(:disabled) { background: #000; border-color: #000; }
 
 /* Warning */
 .pay-confirm-warning { display: flex; align-items: center; gap: 10px; padding: 12px 24px; background: var(--color-warning-bg); border-bottom: 1px solid #FDE68A; font-size: 13px; color: #92400E; }

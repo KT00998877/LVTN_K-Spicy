@@ -327,6 +327,10 @@ Route::prefix('staff')->group(function () {
         // Nhập giảm giá thủ công cho hóa đơn (chỉ MANAGER — quyết định tài chính)
         Route::patch('/invoices/{id}/discount',                        [StaffInvoiceController::class, 'updateDiscount'])->whereNumber('id')->middleware('staff:MANAGER');
 
+        // ----- Đơn tại quầy + đối soát giao dịch (thu ngân) -----
+        Route::get('/customers/lookup',                                [\App\Http\Controllers\Api\CounterOrderController::class, 'lookupCustomer'])->middleware('staff:CASHIER,MANAGER');
+        Route::post('/counter-orders',                                 [\App\Http\Controllers\Api\CounterOrderController::class, 'store'])->middleware('staff:CASHIER,MANAGER');
+
         Route::middleware('staff:MANAGER')->prefix('dashboard')->group(function () {
             Route::get('/accounts', [\App\Http\Controllers\Api\ManagerAccountController::class, 'index']);
             Route::post('/accounts', [\App\Http\Controllers\Api\ManagerAccountController::class, 'save']);

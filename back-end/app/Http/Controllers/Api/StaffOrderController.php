@@ -83,7 +83,7 @@ class StaffOrderController extends Controller
                 throw ValidationException::withMessages(['order' => ['Phiên bàn đã đóng.']]);
             }
             if (DB::table('invoices')->where('order_id', $id)->exists()) {
-                throw ValidationException::withMessages(['order' => ['Đơn đã có hóa đơn, vui lòng xử lý tại thu ngân.']]);
+                throw ValidationException::withMessages(['order' => ['Hoá đơn đã được tạo bởi thu ngân, vui lòng đến gặp thu ngân để xử lý.']]);
             }
             $now = now();
             $invoiceId = DB::table('invoices')->insertGetId([

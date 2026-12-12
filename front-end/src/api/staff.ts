@@ -277,7 +277,7 @@ export interface OrderItem {
 export interface Order {
     id: number
     code: string
-    order_type: 'DINE_IN' | 'TAKEAWAY' | 'ONLINE'
+    order_type: 'DINE_IN' | 'TAKEAWAY' | 'ONLINE' | 'COUNTER'
     status:
         | 'PENDING'
         | 'CONFIRMED'
@@ -452,7 +452,7 @@ export interface KitchenShortage {
 
 export interface KitchenItem {
     order: {
-        order_type: 'DINE_IN' | 'TAKEAWAY' | 'ONLINE'
+        order_type: 'DINE_IN' | 'TAKEAWAY' | 'ONLINE' | 'COUNTER'
         shipper_id: number | null
         invoice_code: string | null
         id: number
@@ -588,7 +588,6 @@ export const staffInvoices = {
         )
         return res.data.data
     },
-
     /** POST /api/staff/invoices/from-order/{orderId} */
     async createFromOrder(orderId: number): Promise<Invoice> {
         const res = await apiClient.post<{ success: boolean; data: Invoice }>(
@@ -609,6 +608,52 @@ export const staffInvoices = {
     ): Promise<Invoice> {
         const res = await apiClient.patch<{ success: boolean; data: Invoice }>(
             `/staff/invoices/${id}/pay`,
+            payload
+        )
+        return res.data.data
+    },
+}
+
+/* ============================================================
+ *  Đơn tại quầy + đối soát giao dịch (thu ngân)
+ * ========================================================== */
+
+export interface CounterCustomer {
+    id: number
+    name: string
+    phone: string | null
+    loyalty_points: number
+    tier_name?: string | null
+}
+
+export interface CounterOrderPayload {
+    /** Khoá chống tạo trùng khi bấm nhiều lần / mạng chập chờn. */
+    client_request_id?: string
+    phone?: string | null
+    note?: string | null
+    items: Array<{
+        menu_item_id: number
+        quantity: number
+        spicy_level?: number
+        note?: string | null
+        topping_ids?: number[]
+    }>
+}
+
+export const staffCounterOrders = {
+    /** GET /api/staff/customers/lookup?phone= */
+    async lookupCustomer(phone: string): Promise<CounterCustomer | null> {
+        const res = await apiClient.get<{ success: boolean; data: CounterCustomer | null }>(
+            '/staff/customers/lookup',
+            { params: { phone } }
+        )
+        return res.data.data
+    },
+
+    /** POST /api/staff/counter-orders */
+    async create(payload: CounterOrderPayload): Promise<{ order: Order; invoice: Invoice; customer: CounterCustomer | null }> {
+        const res = await apiClient.post<{ success: boolean; data: { order: Order; invoice: Invoice; customer: CounterCustomer | null } }>(
+            '/staff/counter-orders',
             payload
         )
         return res.data.data

@@ -155,7 +155,7 @@ export const useStaffNotificationsStore = defineStore('staffNotifications', () =
             },
         })
         echo = new Echo({ broadcaster: 'reverb', client })
-        const roles = session.roles.filter(role => ['MANAGER', 'KITCHEN'].includes(role))
+        const roles = session.roles.filter(role => ['MANAGER', 'KITCHEN', 'CASHIER'].includes(role))
         const subscribed = new Set<string>()
         const ready = (channel: string) => {
             if (currentGeneration !== generation) return

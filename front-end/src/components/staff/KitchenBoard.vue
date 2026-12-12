@@ -83,6 +83,7 @@ function isDeliveryOrder(group: { order: KitchenItem['order'] }): boolean {
 
 function readyMessage(order: KitchenItem['order']): string {
     if (order.order_type === 'DINE_IN') return 'Phục vụ nhận thông báo theo từng món'
+    if (order.order_type === 'COUNTER') return 'Món đã xong · Chờ thu ngân thu tiền và giao khách'
     if (order.status === 'READY_NOTIFY_SHIPPER') {
         if (order.order_type === 'TAKEAWAY') return 'Sẵn sàng bàn giao'
         return order.shipper_id ? 'Đã thông báo shipper' : 'Sẵn sàng giao · Chờ phân công shipper'
@@ -125,6 +126,9 @@ const sections = computed(() => {
         { type: 'DINE_IN', label: 'Tại bàn', icon: '🪑' },
         { type: 'ONLINE', label: 'Trực tuyến', icon: '🛵' },
     ]
+    if (sorted.some(group => group.order.order_type === 'COUNTER')) {
+        orderTypes.push({ type: 'COUNTER', label: 'Tại quầy (mang đi)', icon: '🥡' })
+    }
     if (sorted.some(group => group.order.order_type === 'TAKEAWAY')) {
         orderTypes.push({ type: 'TAKEAWAY', label: 'Mang đi (đơn cũ)', icon: '📦' })
     }

@@ -9,7 +9,7 @@ Broadcast::channel('staff.{id}', function (User $user, string $id) {
 }, ['guards' => ['sanctum']]);
 
 Broadcast::channel('staff-role.{role}', function (User $user, string $role) {
-    return $user->is_active && in_array($role, ['MANAGER', 'KITCHEN'], true)
+    return $user->is_active && in_array($role, ['MANAGER', 'KITCHEN', 'CASHIER'], true)
         && $user->roles()->where('code', $role)->exists();
 }, ['guards' => ['sanctum']]);
 

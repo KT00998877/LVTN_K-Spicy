@@ -63,6 +63,7 @@ class StaffInvoiceController extends Controller
                 $order->invoice_exported_at = now();
                 $order->save();
             }
+            \App\Events\StaffOrderUpdated::dispatch((int) $order->id, null);
 
             $order->load(['tableSession.table', 'waiter', 'customer']);
             $data = $this->invoiceDetail($invoice, $order);
@@ -126,8 +127,18 @@ class StaffInvoiceController extends Controller
                 409, 'Đang chờ kết quả VNPay. Không thể thu tiền lần nữa.');
             $remaining = round($invoice->total_amount - $invoice->paid_amount, 2);
             $amount = round($data['amount'], 2);
-            if ($order->order_type === 'DINE_IN' || in_array($order->status, ['COMPLETED', 'CANCELLED']) || !in_array($invoice->status, ['UNPAID', 'PENDING']) || $amount <= 0 || $amount > $remaining) {
+            // Đơn tại quầy: thu 100% một lần, chỉ khi bếp đã hoàn thành món.
+            if ($order->order_type === 'COUNTER' && !in_array($order->status, ['READY', 'SERVED'], true)) {
+                throw ValidationException::withMessages(['amount' => ['Bếp chưa hoàn thành món. Chờ bếp xác nhận rồi thu tiền.']]);
+            }
+            if ($order->order_type === 'COUNTER' && $data['method'] === 'QR') {
+                throw ValidationException::withMessages(['method' => ['Đơn tại quầy chỉ nhận tiền mặt hoặc chuyển khoản.']]);
+            }
+            if (in_array($order->status, ['COMPLETED', 'CANCELLED']) || !in_array($invoice->status, ['UNPAID', 'PENDING']) || $amount <= 0 || $amount > $remaining) {
                 throw ValidationException::withMessages(['amount' => ['Không thể thanh toán đơn này hoặc số tiền không hợp lệ.']]);
+            }
+            if ($order->order_type === 'COUNTER' && abs($amount - $remaining) > 0.001) {
+                throw ValidationException::withMessages(['amount' => ['Đơn tại quầy phải thu đủ 100% số tiền.']]);
             }
             DB::table('payments')->insert([
                 'invoice_id' => $id,
@@ -150,7 +161,30 @@ class StaffInvoiceController extends Controller
                 'paid_at' => $complete ? now() : null,
                 'updated_at' => now(),
             ]);
-            if ($complete) $order->update(['status' => 'COMPLETED', 'completed_at' => now()]);
+            if ($complete) {
+                $order->update(['status' => 'COMPLETED', 'completed_at' => now()]);
+                // Đơn tại bàn: đóng phiên khi không còn hoá đơn chưa thu trong phiên.
+                if ($order->order_type === 'DINE_IN' && $order->table_session_id) {
+                    $openInvoices = DB::table('invoices as i')->join('orders as o', 'o.id', '=', 'i.order_id')
+                        ->where('o.table_session_id', $order->table_session_id)
+                        ->whereNotIn('o.status', ['CANCELLED'])
+                        ->whereIn('i.status', ['UNPAID', 'PENDING'])
+                        ->where('i.id', '!=', $id)
+                        ->exists();
+                    if (!$openInvoices) {
+                        $session = \App\Models\TableSession::lockForUpdate()->find($order->table_session_id);
+                        if ($session && $session->status === 'OPEN') {
+                            $session->update(['status' => 'CLOSED', 'closed_at' => now()]);
+                            $session->table()->update(['status' => 'AVAILABLE']);
+                        }
+                    }
+                }
+                if ($order->order_type === 'COUNTER') {
+                    app(\App\Services\LoyaltyPointService::class)->awardForOrder($order->fresh(), $request->user());
+                }
+            }
+            // Báo realtime cho màn hình khác (thu ngân/quản lí) tự làm mới, không cần bấm "Làm mới".
+            \App\Events\StaffOrderUpdated::dispatch((int) $order->id, null);
             return $this->show($id);
         });
     }
@@ -346,6 +380,7 @@ class StaffInvoiceController extends Controller
             'order_id' => (int) $i->order_id,
             'order_code' => $order?->code,
             'order_type' => $order?->order_type,
+            'order_status' => $order?->status,
             'table_code' => $order?->tableSession?->table?->code,
             'customer_name' => $order?->customer?->name,
             'waiter_name' => $order?->waiter?->name,

@@ -17,7 +17,7 @@ class StaffOrderUpdated implements ShouldBroadcast, ShouldDispatchAfterCommit
 
     public function broadcastOn(): array
     {
-        $channels = [new PrivateChannel('staff-role.MANAGER'), new PrivateChannel('staff-role.KITCHEN')];
+        $channels = [new PrivateChannel('staff-role.MANAGER'), new PrivateChannel('staff-role.KITCHEN'), new PrivateChannel('staff-role.CASHIER')];
         if ($this->shipperId) $channels[] = new PrivateChannel('staff.'.$this->shipperId);
         return $channels;
     }

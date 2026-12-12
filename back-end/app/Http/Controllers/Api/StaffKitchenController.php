@@ -46,7 +46,7 @@ class StaffKitchenController extends Controller
         // Lấy order_items không bị huỷ, join order để lấy table_code
         $items = OrderItem::with(['order.tableSession.table', 'menuItem.category', 'toppings.topping'])
             ->whereHas('order', fn ($q) => $q->whereNotIn('status', ['COMPLETED', 'CANCELLED', 'DELIVERING'])
-                ->where(fn ($q) => $q->where('order_type', 'DINE_IN')->orWhereNotNull('confirmed_at')))
+                ->where(fn ($q) => $q->whereIn('order_type', ['DINE_IN', 'COUNTER'])->orWhereNotNull('confirmed_at')))
             ->whereHas('menuItem.category', fn ($category) => $category->whereIn('slug', ['mi-cay-han-quoc', 'mon-phu']))
             ->whereIn('status', $statusArray)
             ->where('status', '!=', 'CANCELLED')

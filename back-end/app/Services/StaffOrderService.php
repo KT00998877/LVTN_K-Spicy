@@ -403,17 +403,18 @@ class StaffOrderService
             }
 
             $previousOrderStatus = $order->status;
+            $isCounter = $order->order_type === 'COUNTER';
 
             // Cập nhật status tổng của order
             $allItems = OrderItem::where('order_id', $order->id)->get();
             $statuses = $allItems->where('status', '!=', 'CANCELLED')->pluck('status')->all();
 
             if (empty($statuses)) {
-                $order->status = $order->order_type === 'DINE_IN' ? 'PENDING' : 'CANCELLED';
+                $order->status = $order->order_type === 'DINE_IN' || $isCounter ? 'PENDING' : 'CANCELLED';
             } elseif (count(array_filter($statuses, fn ($s) => $s === 'SERVED')) === count($statuses)) {
                 $order->status = 'SERVED';
             } elseif (count(array_filter($statuses, fn ($s) => in_array($s, ['READY', 'SERVED']))) === count($statuses)) {
-                $order->status = $order->order_type === 'DINE_IN' ? 'READY' : 'READY_NOTIFY_SHIPPER';
+                $order->status = $order->order_type === 'DINE_IN' || $isCounter ? 'READY' : 'READY_NOTIFY_SHIPPER';
             } elseif (in_array('PREPARING', $statuses) || in_array('READY', $statuses) || in_array('SERVED', $statuses)) {
                 $order->status = 'PREPARING';
             } else {
@@ -507,6 +508,8 @@ class StaffOrderService
             'waiter_name'      => $o->waiter?->name,
             'customer_id'      => $o->customer_id ? (int) $o->customer_id : null,
             'customer_name'    => $o->customer?->name,
+            'recipient_phone'  => $o->recipient_phone,
+            'points_awarded'   => (int) ($o->points_awarded ?? 0),
             'invoice_id'       => $o->invoice_id ? (int) $o->invoice_id : null,
             'invoice_status'   => $o->invoice_status,
             'invoice_requested_at' => $o->invoice_requested_at,

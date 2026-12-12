@@ -25,6 +25,7 @@ class Order extends Model
         'recipient_name', 'recipient_phone', 'delivery_address', 'shipping_fee',
         'cod_penalty_fee',
         'code',
+        'client_request_id',
         'customer_id',
         'waiter_id',
         'table_session_id',

@@ -140,7 +140,7 @@ const printer = computed(() => staff.user?.full_name?.trim() || staff.user?.name
 const items = computed(() => props.data.items.filter(item => item.status !== 'CANCELLED'))
 const payments = computed(() => (props.data.payments ?? []).filter(payment => !printedAt.value || payment.status === 'SUCCESS'))
 
-const orderTypes: Record<string, string> = { DINE_IN: 'Tại bàn', TAKEAWAY: 'Mang đi', ONLINE: 'Trực tuyến' }
+const orderTypes: Record<string, string> = { DINE_IN: 'Tại bàn', TAKEAWAY: 'Mang đi', ONLINE: 'Trực tuyến', COUNTER: 'Tại quầy · Mang đi' }
 const invoiceStatuses: Record<string, string> = {
     PAID: 'Đã thanh toán', UNPAID: 'Chưa thanh toán', PARTIAL: 'Thanh toán một phần',
     PENDING: 'Chờ thanh toán', FAILED: 'Thanh toán thất bại', REFUNDED: 'Đã hoàn tiền',
