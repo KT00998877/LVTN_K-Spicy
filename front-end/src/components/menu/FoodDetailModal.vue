@@ -119,6 +119,7 @@ const unavailableMessage = computed(() => {
     return ''
 })
 const isSpicyNoodle = computed(() => props.menuItem?.category_slug === 'mi-cay-han-quoc')
+const canLoadToppings = computed(() => props.visible && isSpicyNoodle.value && !unavailableMessage.value)
 const title = computed(() => isEditMode.value ? 'Cập nhật món' : 'Tùy chỉnh món')
 
 const selectedSpicyInfo = computed<SpicyLevelConfig>(
@@ -275,18 +276,17 @@ function handleAddCombo(suggestion: MenuSuggestion) {
 watch(() => props.visible, (val) => {
     if (val) {
         resetForm()
-        if (!unavailableMessage.value && isSpicyNoodle.value) void loadToppings()
     } else {
         addingComboId.value = null
     }
-})
-watch(unavailableMessage, (message) => {
-    if (!message && props.visible && isSpicyNoodle.value) void loadToppings()
-})
+}, { immediate: true })
+watch(canLoadToppings, (canLoad) => {
+    if (canLoad) void loadToppings()
+}, { immediate: true })
 watch(() => props.loading, (loading, wasLoading) => {
     if (wasLoading && !loading) addingComboId.value = null
 })
-useRealtimeRefresh(async () => { toppings.value = await fetchToppings() }, () => props.visible && !unavailableMessage.value && isSpicyNoodle.value && !props.loading && !loadingToppings.value)
+useRealtimeRefresh(async () => { toppings.value = await fetchToppings() }, () => canLoadToppings.value && !props.loading && !loadingToppings.value)
 </script>
 
 <template>

@@ -162,6 +162,42 @@ test('rating badge uses ratings from menu data, including zero, without another 
     assert.equal(requests, 0)
 })
 
+test('a food modal mounted open loads toppings and submits the selected topping', async () => {
+    const source = readFileSync(new URL('../src/components/menu/FoodDetailModal.vue', import.meta.url), 'utf8')
+    const requests = []
+    const events = []
+    const topping = { id: 12, name: 'Phô mai', price: 15000, price_formatted: '15.000 đ' }
+    const component = evaluate(compileScript(parse(source).descriptor, { id: 'test-opening-toppings' }).content, {
+        vue: { ...vue, useId: () => 'quantity-error' },
+        '@/composables/useRealtimeRefresh': { useRealtimeRefresh() {} },
+        '@/api/cart': { fetchToppings: () => new Promise(resolve => requests.push(resolve)) },
+        '@/utils/image': { imageUrl: value => value },
+    }).default
+    const scope = vue.effectScope()
+    try {
+        const modal = scope.run(() => component.setup(vue.reactive({
+            visible: true, menuItem: {
+                id: 35, name: 'Mì cay bạch tuộc lớn', category_slug: 'mi-cay-han-quoc',
+                price: 109000, price_formatted: '109.000 đ', default_spicy: 2,
+            },
+        }), { expose() {}, emit: (...event) => events.push(event) }))
+
+        assert.equal(requests.length, 1)
+        assert.equal(modal.loadingToppings.value, true)
+        requests[0]([topping])
+        await vue.nextTick()
+        assert.deepEqual(modal.toppings.value, [topping])
+
+        modal.toggleTopping(topping.id)
+        modal.handleSubmit()
+        assert.deepEqual(events, [['submit', {
+            menu_item_id: 35, quantity: 1, spicy_level: 2, note: '', topping_ids: [12],
+        }]])
+    } finally {
+        scope.stop()
+    }
+})
+
 test('sold-out food details show the dish and price without ordering controls', async () => {
     const source = readFileSync(new URL('../src/components/menu/FoodDetailModal.vue', import.meta.url), 'utf8')
     const component = evaluate(compileScript(parse(source).descriptor, { id: 'test-food-detail', inlineTemplate: true }).content, {
