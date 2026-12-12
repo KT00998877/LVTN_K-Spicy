@@ -1,16 +1,41 @@
 <template>
-    <section v-if="items.length || error" class="service-alerts" aria-label="Món chờ bưng">
-        <details :open="expanded" @toggle="expanded = ($event.target as HTMLDetailsElement).open">
-            <summary>Món đã xong · {{ items.length }} món chờ bưng</summary>
-            <p v-if="error" role="alert">{{ error }}</p>
-            <div class="alerts-list">
-                <RouterLink v-for="item in items" :key="item.id" :to="'/staff/waiter/orders/' + item.order_id" :class="{ overdue: isOverdue(item) }">
+    <div class="service-bell" @keydown.escape="open = false">
+        <button
+            type="button"
+            class="bell-button"
+            :aria-label="`Món chờ bưng, ${items.length} món`"
+            aria-haspopup="dialog"
+            :aria-expanded="open"
+            @click="open = !open"
+        >
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+                <path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4" />
+            </svg>
+            <span v-if="items.length" class="count">{{ items.length > 99 ? '99+' : items.length }}</span>
+        </button>
+
+        <div v-if="open" class="bell-backdrop" aria-hidden="true" @click="open = false"></div>
+        <section v-if="open" class="bell-panel" role="dialog" aria-label="Món chờ bưng">
+            <header>
+                <h3>Món đã xong</h3>
+                <button type="button" class="plain-button" aria-label="Đóng" @click="open = false">✕</button>
+            </header>
+            <p v-if="error" role="alert" class="error">{{ error }}</p>
+            <p v-if="!items.length" class="empty">Chưa có món nào chờ bưng.</p>
+            <div v-else class="alerts-list">
+                <RouterLink
+                    v-for="item in items"
+                    :key="item.id"
+                    :to="'/staff/waiter/orders/' + item.order_id"
+                    :class="{ overdue: isOverdue(item) }"
+                    @click="open = false"
+                >
                     <strong>Bàn {{ item.table_code }} · {{ item.quantity }} × {{ item.name }}</strong>
                     <span>{{ item.order_code }} · {{ waitMinutes(item) }} phút chờ{{ item.reminded_at ? ' · Bếp đã nhắc' : '' }} · Xem đơn / Bưng món</span>
                 </RouterLink>
             </div>
-        </details>
-    </section>
+        </section>
+    </div>
 </template>
 
 <script setup lang="ts">
@@ -21,7 +46,7 @@ import apiClient from '@/api/client'
 import { useToast } from '@/composables/useStaffUtils'
 interface ReadyItem { id: number; order_id: number; order_code: string; table_code: string; name: string; quantity: number; ready_at: string | null; reminded_at: string | null }
 const items = ref<ReadyItem[]>([])
-const expanded = ref(true)
+const open = ref(false)
 const error = ref('')
 const clock = ref(Date.now())
 const toast = useToast()
@@ -41,7 +66,6 @@ async function poll() {
         error.value = ''
         const changed = items.value.filter(item => seen.get(item.id) !== (item.reminded_at ?? item.ready_at ?? 'ready'))
         if (changed.length) {
-            expanded.value = true
             const first = changed[0]!
             const label = 'Bàn ' + first.table_code
             toast.warning((first.reminded_at ? 'Bếp nhắc bưng món: ' : 'Món đã xong: ') + label + ' · ' + first.name + (changed.length > 1 ? ' và ' + (changed.length - 1) + ' món khác' : ''), 7000)
@@ -60,10 +84,22 @@ useRealtimeRefresh(poll)
 </script>
 
 <style scoped>
-.service-alerts { margin: 16px 24px 0; padding: 14px 16px; background: #ecfdf5; border: 1px solid #86efac; border-radius: 10px; }
-summary { cursor: pointer; color: #166534; font-weight: 600; }
-.alerts-list { display: grid; gap: 8px; max-height: 220px; overflow-y: auto; margin-top: 10px; }
-.alerts-list a { display: flex; flex-direction: column; gap: 5px; background: white; border: 1px solid #d1fae5; padding: 10px; border-radius: 6px; color: #166534; text-decoration: none; font-size: 13px; }
-.alerts-list span { color: #64748b; font-size: 12px; }
+.service-bell { position: relative; display: flex; align-items: center; }
+.bell-button { position: relative; display: flex; align-items: center; justify-content: center; min-width: 42px; min-height: 42px; border: 1.5px solid var(--color-gray-200); border-radius: var(--radius-md); background: var(--color-surface); color: var(--color-charcoal-black); cursor: pointer; transition: background var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out); }
+.bell-button:hover { background: var(--color-gray-100); border-color: var(--color-gray-300); }
+.count { position: absolute; top: -6px; right: -6px; min-width: 18px; padding: 1px 5px; border-radius: 12px; background: var(--color-chili-red); color: #fff; font-size: 11px; font-weight: 700; line-height: 16px; text-align: center; }
+.bell-backdrop { position: fixed; inset: 0; z-index: 90; }
+.bell-panel { position: absolute; top: calc(100% + 8px); right: 0; z-index: 100; width: min(400px, calc(100vw - 32px)); max-height: min(480px, calc(100vh - 120px)); overflow-y: auto; padding: 16px; background: var(--color-surface); border: 1px solid var(--color-gray-200); border-radius: var(--radius-lg); box-shadow: var(--shadow-lg); }
+header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+h3 { margin: 0; font-size: 16px; font-weight: 700; color: var(--color-charcoal-black); }
+.plain-button { border: 0; background: transparent; color: var(--color-gray-500); cursor: pointer; min-width: 32px; min-height: 32px; border-radius: var(--radius-sm); }
+.plain-button:hover { background: var(--color-gray-100); }
+.error { color: var(--color-error); font-size: 13px; }
+.empty { color: var(--color-gray-500); font-size: 13px; margin: 12px 0 0; }
+.alerts-list { display: grid; gap: 8px; margin-top: 12px; }
+.alerts-list a { display: flex; flex-direction: column; gap: 5px; background: #ecfdf5; border: 1px solid #86efac; padding: 10px 12px; border-radius: var(--radius-md); color: #166534; text-decoration: none; font-size: 13px; }
+.alerts-list a:hover { filter: brightness(.97); }
 .alerts-list a.overdue { border-color: #fb923c; background: #fff7ed; color: #9a3412; }
+.alerts-list span { color: var(--color-gray-500); font-size: 12px; }
+a:focus-visible, button:focus-visible { outline: 2px solid var(--color-chili-red); outline-offset: 2px; }
 </style>

@@ -6,6 +6,7 @@
         </div>
 
         <div class="header-right">
+            <ServiceNotifications v-if="staffStore.userRoles.includes('WAITER')" />
             <StaffNotificationBell v-if="staffStore.userRoles.some(role => ['MANAGER', 'KITCHEN', 'SHIPPER', 'CASHIER'].includes(role))" />
             <div class="header-clock" aria-live="polite">
                 <span class="clock-time">{{ currentTime }}</span>
@@ -50,6 +51,7 @@ import { useRouter } from 'vue-router'
 import { storeToRefs } from 'pinia'
 import { useStaffStore } from '@/stores/staff'
 import StaffNotificationBell from '@/components/staff/StaffNotificationBell.vue'
+import ServiceNotifications from '@/components/staff/ServiceNotifications.vue'
 
 defineProps<{
     pageTitle: string

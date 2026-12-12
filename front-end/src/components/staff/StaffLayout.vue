@@ -6,7 +6,6 @@
         <StaffSidebar />
         <div class="staff-main">
             <StaffHeader :page-title="pageTitle" :subtitle="subtitle" />
-            <ServiceNotifications v-if="staffStore.currentRole === 'WAITER'" />
             <main class="staff-content">
                 <RouterView />
             </main>
@@ -20,7 +19,6 @@ import { computed, watch, onUnmounted } from 'vue'
 import '@/assets/manager.css'
 import StaffSidebar from '@/components/staff/StaffSidebar.vue'
 import StaffHeader from '@/components/staff/StaffHeader.vue'
-import ServiceNotifications from '@/components/staff/ServiceNotifications.vue'
 import { useStaffStore } from '@/stores/staff'
 import { useStaffNotificationsStore } from '@/stores/staffNotifications'
 const staffStore = useStaffStore()
