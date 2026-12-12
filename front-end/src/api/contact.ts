@@ -7,6 +7,7 @@ export const contactTopics = {
 } as const
 
 type ContactTopic = keyof typeof contactTopics
+export type { ContactTopic }
 
 export interface ContactDraft {
     name: string
@@ -30,6 +31,7 @@ export interface ContactDetail extends ContactSummary {
     phone: string | null
     address: string | null
     message: string
+    images: string[] | null
     reply: string | null
     reply_emailed_at: string | null
     has_customer_account: boolean
@@ -40,6 +42,21 @@ export type CustomerContact = TrackedContact & Pick<ContactDetail, 'id' | 'messa
 
 export async function sendContact(draft: ContactDraft): Promise<CustomerContact> {
     const { data } = await api.post<{ data: CustomerContact }>('/contact/me', draft)
+    return data.data
+}
+
+/** Gửi lời nhắn kèm ảnh (multipart) cho cả khách chưa đăng nhập. */
+export async function submitContactForm(draft: ContactDraft & { images: File[] }): Promise<{ tracking_path?: string }> {
+    const { name, email, phone, address, topic, message, images } = draft
+    const body = new FormData()
+    body.append('name', name)
+    body.append('email', email)
+    if (phone.trim()) body.append('phone', phone)
+    if (address.trim()) body.append('address', address)
+    body.append('topic', topic)
+    body.append('message', message)
+    images.forEach((file) => body.append('images[]', file))
+    const { data } = await api.post<{ data: { tracking_path?: string } }>('/contact', body)
     return data.data
 }
 

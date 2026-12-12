@@ -28,6 +28,7 @@ const address = computed(() => store.restaurant?.address ?? '')
 const openHours = computed(() => store.restaurant?.open_hours ?? '')
 const phone = computed(() => store.restaurant?.phone ?? '')
 const email = computed(() => store.restaurant?.email ?? '')
+const gmailContactUrl = computed(() => `https://mail.google.com/mail/?${new URLSearchParams({ view: 'cm', fs: '1', to: email.value, su: 'Liên hệ K-SPICY' })}`)
 const social = computed(() => store.restaurant?.social ?? { facebook: '', instagram: '', tiktok: '' })
 
 const hasSocial = computed(() =>
@@ -175,7 +176,7 @@ const hasEmail = computed(() => Boolean(email.value))
                         <path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/>
                         <polyline points="22,6 12,13 2,6"/>
                     </svg>
-                    <a :href="`mailto:${email}`" class="contact-link">{{ email }}</a>
+                    <a :href="gmailContactUrl" target="_blank" rel="noopener noreferrer" class="contact-link" :aria-label="`Soạn thư Gmail đến ${email}`">{{ email }}</a>
                 </div>
             </address>
         </div>

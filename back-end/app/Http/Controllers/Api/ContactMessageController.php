@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\ContactMessage;
 use App\Notifications\ContactReplyNotification;
+use App\Services\ContactInboxService;
 use App\Services\CustomerReplyNotificationService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -13,7 +14,7 @@ use Illuminate\Support\Facades\Notification;
 
 class ContactMessageController extends Controller
 {
-    private const CUSTOMER_FIELDS = ['id', 'topic', 'message', 'created_at', 'reply', 'replied_at'];
+    private const CUSTOMER_FIELDS = ['id', 'topic', 'message', 'images', 'created_at', 'reply', 'replied_at'];
 
     public function store(Request $request): JsonResponse
     {
@@ -24,11 +25,21 @@ class ContactMessageController extends Controller
             'address' => ['nullable', 'string', 'max:255'],
             'topic' => ['required', 'in:FEEDBACK,FRANCHISE,OTHER'],
             'message' => ['required', 'string', 'max:5000'],
+            'images' => ['nullable', 'array', 'max:3'],
+            'images.*' => ['image', 'mimes:jpg,jpeg,png,webp', 'max:5120'],
         ]);
+        $images = collect($request->file('images', []))
+            ->map(fn ($file) => $file->store('contact', 'public'))
+            ->filter()
+            ->values()
+            ->all();
         $customerId = auth('sanctum')->id();
-        $contact = new ContactMessage($data);
+        $contact = new ContactMessage(collect($data)->except('images')->all());
+        $contact->images = $images ?: null;
         $contact->customer_id = $customerId;
         $contact->save();
+
+        rescue(fn () => app(ContactInboxService::class)->forwarded($contact));
 
         return response()->json([
             'message' => 'Đã tiếp nhận lời nhắn của bạn.',
@@ -115,7 +126,7 @@ class ContactMessageController extends Controller
     private function detail(ContactMessage $contact): JsonResponse
     {
         return response()->json(['data' => [
-            ...$contact->only(['id', 'name', 'email', 'phone', 'address', 'topic', 'message', 'created_at', 'reply', 'replied_at', 'reply_emailed_at']),
+            ...$contact->only(['id', 'name', 'email', 'phone', 'address', 'topic', 'message', 'images', 'created_at', 'reply', 'replied_at', 'reply_emailed_at']),
             'has_customer_account' => $contact->customer_id !== null,
         ]])->header('Cache-Control', 'private, no-store');
     }

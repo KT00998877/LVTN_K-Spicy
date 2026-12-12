@@ -148,7 +148,6 @@ const managerGroups = [
         { path: '/staff/manager/permissions', label: 'Phân quyền' },
     ] },
     { id: 'service', label: 'Dịch vụ khách hàng', items: [
-        { path: '/staff/manager/contacts', label: 'Liên hệ khách hàng' },
         { path: '/staff/manager/live-chat', label: 'Tư vấn trực tiếp' },
         { path: '/staff/manager/delivery-ratings', label: 'Đánh giá giao hàng' },
         { path: '/staff/manager/food-reviews', label: 'Đánh giá món' },

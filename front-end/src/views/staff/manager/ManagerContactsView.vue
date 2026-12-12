@@ -81,7 +81,6 @@ async function sendReply(): Promise<void> {
         sending.value = false
     }
 }
-
 </script>
 
 <template>
@@ -131,6 +130,11 @@ async function sendReply(): Promise<void> {
                 </dl>
                 <h3>Lời nhắn</h3>
                 <p class="message-text">{{ detail.message }}</p>
+                <ul v-if="detail.images?.length" class="sent-images">
+                    <li v-for="path in detail.images" :key="path">
+                        <a :href="`/storage/${path}`" target="_blank" rel="noopener noreferrer"><img :src="`/storage/${path}`" alt="Ảnh khách gửi kèm" loading="lazy" /></a>
+                    </li>
+                </ul>
                 <section v-if="detail.reply" class="reply">
                     <h3>Phản hồi của nhà hàng</h3>
                     <p class="message-text">{{ detail.reply }}</p>
@@ -178,6 +182,8 @@ button:disabled { opacity: .6; cursor: default; }
 .sender dt { color: var(--color-text-muted); font-size: 13px; }
 .sender dd { margin: 0; overflow-wrap: anywhere; }
 .message-text { white-space: pre-wrap; overflow-wrap: anywhere; padding: 12px; border-radius: var(--radius-md); background: var(--color-background); }
+.sent-images { display: flex; flex-wrap: wrap; gap: 10px; margin: 12px 0; padding: 0; list-style: none; }
+.sent-images img { width: 96px; height: 96px; object-fit: cover; border-radius: var(--radius-md); display: block; }
 .reply { display: grid; gap: 10px; margin: 20px 0 10px; padding-top: 16px; border-top: 1px solid var(--color-border); }
 .reply button { justify-self: start; }
 .primary { border-color: transparent; background: var(--color-brand-action); color: var(--color-text-inverse); }

@@ -68,6 +68,7 @@ return [
     'timezone' => 'UTC',
 
     'frontend_url' => env('FRONTEND_URL', env('FE_URL', 'http://localhost:5173')),
+    'contact_email' => env('CONTACT_EMAIL') ?: env('MAIL_FROM_ADDRESS'),
     'restaurant_name' => env('RESTAURANT_NAME', 'K-SPICY'),
 
     /*

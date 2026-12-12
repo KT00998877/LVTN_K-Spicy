@@ -59,6 +59,7 @@ class HomeService
             'slogan'      => 'Hương vị cay nồng chuẩn Hàn Quốc',
             'description' => 'Nhà hàng chuyên mì cay Hàn Quốc với cấp cay từ 0 đến 7, topping tươi mỗi ngày, kimbap, tokbokki, gà rán và các món tráng miệng đặc trưng.',
             'phone'       => '0901 234 567',
+            'email'       => config('app.contact_email'),
             'address'     => config('checkout.restaurant_address'),
             'open_hours'  => config('reservations.opens_at').' - '.config('reservations.closes_at'),
             'social'      => [
