@@ -36,7 +36,7 @@ class AuthState {
   final AppUser? user;
   final String? token;
 
-  /// True nếu đăng nhập bằng staff endpoint (Shipper/Manager…)
+  /// True nếu phiên dùng API nhân viên (Shipper/Manager…)
   final bool isStaff;
 
   AuthState copyWith({
@@ -173,12 +173,15 @@ class AuthController extends StateNotifier<AuthState> {
     }
   }
 
-  // ── Customer login / register ────────────────────────────
-  Future<void> loginCustomer({
-    required String email,
+  // ── Login / register ─────────────────────────────────────
+  Future<void> login({
+    required String identifier,
     required String password,
   }) => _run(() async {
-    final result = await _repo.loginCustomer(email: email, password: password);
+    final result = await _repo.login(
+      identifier: identifier,
+      password: password,
+    );
     await _persistAndApply(result, isStaff: result.user.role.isStaff);
   });
 
@@ -203,13 +206,6 @@ class AuthController extends StateNotifier<AuthState> {
     );
     await _persistAndApply(result, isStaff: result.user.role.isStaff);
   });
-
-  // ── Staff login ──────────────────────────────────────────
-  Future<void> loginStaff({required String email, required String password}) =>
-      _run(() async {
-        final result = await _repo.loginStaff(email: email, password: password);
-        await _persistAndApply(result, isStaff: result.user.role.isStaff);
-      });
 
   // ── Logout ───────────────────────────────────────────────
   Future<void> logout() async {

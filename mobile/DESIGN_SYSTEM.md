@@ -8,6 +8,10 @@ Chatbot là tác vụ của khách hàng, mở từ nút “Trợ lý” trong s
 
 Các màn hình hoặc thành phần khách hàng thêm sau này nên dùng lại token, nhãn tiếng Việt rõ nghĩa và kích thước chạm tối thiểu 48 dp.
 
+## Đăng nhập
+
+Khách hàng và shipper dùng chung biểu mẫu email hoặc số điện thoại và mật khẩu. Sau khi xác thực, vai trò do API trả về đưa khách hàng đến trang chủ và shipper đến màn giao hàng. Biểu mẫu cuộn khi bàn phím mở và hiển thị lỗi ngay trên màn đăng nhập.
+
 ## Giao diện sáng và tối
 
 Giỏ hàng dùng màu nền, thẻ, đường viền và chữ theo `AppTheme` ở cả màn giỏ trong tab và màn giỏ độc lập. Nút mặt trời/mặt trăng trên thanh đầu trang mở lựa chọn giao diện đã lưu.

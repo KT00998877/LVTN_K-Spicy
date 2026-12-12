@@ -12,16 +12,13 @@ import '../../../app/theme_preference.dart';
 import '../../../core/api/api_exception.dart';
 import '../../../core/config.dart';
 import '../../../core/deep_link/deep_link_service.dart';
-import '../domain/app_user.dart';
 import 'auth_controller.dart';
 import 'forgot_password_dialog.dart';
 
 /// ============================================================
 /// 🔐 LOGIN SCREEN
 /// ============================================================
-/// - Có 2 chế độ: Khách hàng / Shipper
-/// - Mặc định: Customer. Bấm "Đăng nhập Shipper" để chuyển.
-/// - Validate cơ bản; lỗi server hiển thị qua [ApiException].
+/// - Khách hàng và shipper dùng chung biểu mẫu đăng nhập.
 /// ============================================================
 
 class LoginScreen extends ConsumerStatefulWidget {
@@ -42,8 +39,6 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   final _passwordCtrl = TextEditingController();
   final _obscureCtrl = ValueNotifier<bool>(true);
 
-  /// Loại tài khoản đang đăng nhập
-  UserRole _role = UserRole.customer;
   bool _isLoading = false;
   String? _errorMessage;
   StreamSubscription<Uri>? _googleLinks;
@@ -154,14 +149,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
           passwordConfirmation: _confirmationCtrl.text,
           phone: _phoneCtrl.text.trim(),
         );
-      } else if (_role == UserRole.customer) {
-        await controller.loginCustomer(
-          email: _emailCtrl.text.trim(),
-          password: _passwordCtrl.text,
-        );
       } else {
-        await controller.loginStaff(
-          email: _emailCtrl.text.trim(),
+        await controller.login(
+          identifier: _emailCtrl.text,
           password: _passwordCtrl.text,
         );
       }
@@ -198,19 +188,6 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     const _BrandHeader(),
-                    const SizedBox(height: AppSpacing.lg),
-                    if (!widget.register)
-                      _RoleSwitcher(
-                        current: _role,
-                        onChanged: (r) {
-                          if (_isLoading) return;
-                          setState(() {
-                            _role = r;
-                            _errorMessage = null;
-                            _fieldErrors = {};
-                          });
-                        },
-                      ),
                     const SizedBox(height: AppSpacing.lg),
                     if (widget.register) ...[
                       TextFormField(
@@ -275,7 +252,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                       ),
                       validator: (v) {
                         if (v == null || v.trim().isEmpty) {
-                          return 'Vui lòng nhập email';
+                          return widget.register
+                              ? 'Vui lòng nhập email'
+                              : 'Vui lòng nhập email hoặc số điện thoại';
                         }
                         if (widget.register &&
                             (!RegExp(
@@ -299,6 +278,12 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                         ],
                         controller: _passwordCtrl,
                         obscureText: obscure,
+                        textInputAction: widget.register
+                            ? TextInputAction.next
+                            : TextInputAction.done,
+                        onFieldSubmitted: widget.register
+                            ? null
+                            : (_) => _submit(),
                         decoration: InputDecoration(
                           labelText: 'Mật khẩu',
                           errorText: _fieldErrors['password']?.join('\n'),
@@ -334,7 +319,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                         },
                       ),
                     ),
-                    if (!widget.register && _role == UserRole.customer)
+                    if (!widget.register)
                       Align(
                         alignment: Alignment.centerRight,
                         child: TextButton(
@@ -371,7 +356,10 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                     ],
                     if (_errorMessage != null) ...[
                       const SizedBox(height: AppSpacing.md),
-                      _ErrorBanner(message: _errorMessage!),
+                      Semantics(
+                        liveRegion: true,
+                        child: _ErrorBanner(message: _errorMessage!),
+                      ),
                     ],
                     const SizedBox(height: AppSpacing.lg),
                     ElevatedButton(
@@ -383,17 +371,12 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                               child: CircularProgressIndicator(
                                 strokeWidth: 2.5,
                                 color: Colors.white,
+                                semanticsLabel: 'Đang xử lý',
                               ),
                             )
-                          : Text(
-                              widget.register
-                                  ? 'Đăng ký'
-                                  : _role == UserRole.customer
-                                  ? 'Đăng nhập'
-                                  : 'Đăng nhập Shipper',
-                            ),
+                          : Text(widget.register ? 'Đăng ký' : 'Đăng nhập'),
                     ),
-                    if (!widget.register && _role == UserRole.customer) ...[
+                    if (!widget.register) ...[
                       const SizedBox(height: AppSpacing.sm),
                       OutlinedButton.icon(
                         onPressed: _isLoading ? null : _loginWithGoogle,
@@ -402,30 +385,28 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                       ),
                     ],
                     const SizedBox(height: AppSpacing.sm),
-                    if (_role == UserRole.customer) ...[
-                      const SizedBox(height: AppSpacing.xs),
-                      Wrap(
-                        alignment: WrapAlignment.center,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: [
-                          Text(
-                            widget.register
-                                ? 'Đã có tài khoản? '
-                                : 'Chưa có tài khoản? ',
+                    const SizedBox(height: AppSpacing.xs),
+                    Wrap(
+                      alignment: WrapAlignment.center,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Text(
+                          widget.register
+                              ? 'Đã có tài khoản? '
+                              : 'Chưa có tài khoản? ',
+                        ),
+                        TextButton(
+                          onPressed: _isLoading
+                              ? null
+                              : () => context.go(
+                                  widget.register ? '/login' : '/register',
+                                ),
+                          child: Text(
+                            widget.register ? 'Đăng nhập' : 'Đăng ký',
                           ),
-                          TextButton(
-                            onPressed: _isLoading
-                                ? null
-                                : () => context.go(
-                                    widget.register ? '/login' : '/register',
-                                  ),
-                            child: Text(
-                              widget.register ? 'Đăng nhập' : 'Đăng ký',
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
+                        ),
+                      ],
+                    ),
                   ],
                 ),
               ),
@@ -461,78 +442,6 @@ class _BrandHeader extends StatelessWidget {
           style: Theme.of(context).textTheme.bodyMedium,
         ),
       ],
-    );
-  }
-}
-
-class _RoleSwitcher extends StatelessWidget {
-  const _RoleSwitcher({required this.current, required this.onChanged});
-  final UserRole current;
-  final ValueChanged<UserRole> onChanged;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(AppSpacing.xxs),
-      decoration: BoxDecoration(
-        color: AppTheme.surface(context),
-        borderRadius: BorderRadius.circular(AppRadius.pill),
-      ),
-      child: Row(
-        children: [
-          _tab(context, UserRole.customer, 'Khách hàng', Icons.person_outline),
-          _tab(
-            context,
-            UserRole.shipper,
-            'Shipper',
-            Icons.delivery_dining_outlined,
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _tab(
-    BuildContext context,
-    UserRole role,
-    String label,
-    IconData icon,
-  ) {
-    final selected = current == role;
-    return Expanded(
-      child: GestureDetector(
-        onTap: () => onChanged(role),
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 200),
-          padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
-          decoration: BoxDecoration(
-            color: selected ? AppColors.spicyRed : Colors.transparent,
-            borderRadius: BorderRadius.circular(AppRadius.pill),
-          ),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(
-                icon,
-                size: 18,
-                color: selected
-                    ? AppColors.textOnDark
-                    : AppTheme.mutedText(context),
-              ),
-              const SizedBox(width: 6),
-              Text(
-                label,
-                style: TextStyle(
-                  fontWeight: FontWeight.w600,
-                  color: selected
-                      ? AppColors.textOnDark
-                      : AppTheme.mutedText(context),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
     );
   }
 }

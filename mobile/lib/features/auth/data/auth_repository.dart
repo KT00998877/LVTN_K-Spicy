@@ -9,8 +9,7 @@ import '../domain/app_user.dart';
 /// 🔐 AUTH REPOSITORY — giao tiếp với Laravel
 /// ============================================================
 /// Lưu ý quan trọng:
-///   - Customer login  → POST /api/auth/login
-///   - Staff login     → POST /api/staff/auth/login
+///   - Đăng nhập chung → POST /api/auth/login
 ///   - Customer me     → GET  /api/auth/me
 ///   - Staff me        → GET  /api/staff/auth/me
 /// Mỗi loại trả về structure hơi khác nhau, đã handle bên dưới.
@@ -32,7 +31,7 @@ class AuthRepository {
         '${AppConfig.customerAuthPath}/google/exchange',
         data: {'ticket': ticket, 'nonce': nonce},
       );
-      return _parseAuthResponse(res.data!, isStaff: false);
+      return _parseAuthResponse(res.data!);
     } on DioException catch (e) {
       throw e.error is ApiException ? e.error! : apiExceptionFromDio(e);
     }
@@ -52,16 +51,16 @@ class AuthRepository {
     }
   }
 
-  Future<AuthResult> loginCustomer({
-    required String email,
+  Future<AuthResult> login({
+    required String identifier,
     required String password,
   }) async {
     try {
       final res = await _dio.publicPost<Map<String, dynamic>>(
         '${AppConfig.customerAuthPath}/login',
-        data: {'identifier': email.trim(), 'password': password},
+        data: {'identifier': identifier.trim(), 'password': password},
       );
-      return _parseAuthResponse(res.data!, isStaff: false);
+      return _parseAuthResponse(res.data!);
     } on DioException catch (e) {
       throw e.error is ApiException ? e.error! : apiExceptionFromDio(e);
     }
@@ -85,7 +84,7 @@ class AuthRepository {
           if (phone != null && phone.isNotEmpty) 'phone': phone,
         },
       );
-      return _parseAuthResponse(res.data!, isStaff: false);
+      return _parseAuthResponse(res.data!);
     } on DioException catch (e) {
       throw e.error is ApiException ? e.error! : apiExceptionFromDio(e);
     }
@@ -150,21 +149,6 @@ class AuthRepository {
   }
 
   // ────────────────── Staff (Shipper/Manager/...) ───────────
-  Future<AuthResult> loginStaff({
-    required String email,
-    required String password,
-  }) async {
-    try {
-      final res = await _dio.publicPost<Map<String, dynamic>>(
-        '${AppConfig.staffAuthPath}/login',
-        data: {'identifier': email.trim(), 'password': password},
-      );
-      return _parseAuthResponse(res.data!, isStaff: true);
-    } on DioException catch (e) {
-      throw e.error is ApiException ? e.error! : apiExceptionFromDio(e);
-    }
-  }
-
   Future<AppUser> fetchStaffMe() async {
     try {
       final res = await _dio.get<Map<String, dynamic>>(
@@ -191,10 +175,7 @@ class AuthRepository {
   }
 
   // ────────────────── Helpers ──────────────────────────────
-  AuthResult _parseAuthResponse(
-    Map<String, dynamic> data, {
-    required bool isStaff,
-  }) {
+  AuthResult _parseAuthResponse(Map<String, dynamic> data) {
     final root = _root(data);
     final token = (root['token'] ?? root['access_token'] ?? '').toString();
     if (token.isEmpty) {

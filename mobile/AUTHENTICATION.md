@@ -6,11 +6,11 @@ Mobile dùng chung Laravel API và bảng `users` với Vue. Không cần migrat
 
 | Chức năng | API | Dữ liệu |
 |---|---|---|
-| Đăng nhập | POST `/api/auth/login` | `identifier` (email/số điện thoại), `password` |
+| Đăng nhập khách hàng và shipper | POST `/api/auth/login` | `identifier` (email/số điện thoại), `password`; vai trò trả về trong `data.roles`/`primary_role` |
 | Đăng ký | POST `/api/auth/register` | `name`, `email`, `password`, `password_confirmation`, `phone` tùy chọn |
 | Phiên khách hàng | GET `/api/auth/me` | Bearer token; user nằm trong `data` |
 | Đăng xuất | POST `/api/auth/logout` | Thu hồi token hiện tại |
-| Nhân viên | `/api/staff/auth/login`, `/me`, `/logout` | Giữ API nhân viên hiện có; role nằm trong `data.roles`/`primary_role` |
+| Phiên nhân viên | GET `/api/staff/auth/me`, POST `/api/staff/auth/logout` | Bearer token; vai trò nằm trong `data.roles`/`primary_role` |
 
 Backend kiểm tra email/điện thoại trùng. Mật khẩu đăng ký tối thiểu 8 ký tự, gồm chữ hoa, chữ thường, số và ký tự đặc biệt. Không có trường username trong hợp đồng hiện tại.
 
