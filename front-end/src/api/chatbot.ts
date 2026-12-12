@@ -63,6 +63,7 @@ export interface MenuSuggestion {
 
 export interface PendingAction {
     id: number
+    message_id?: number | null
     action_type: string
     tool_name: string
     status: 'pending' | 'confirmed' | 'cancelled' | 'expired' | 'failed'

@@ -51,6 +51,12 @@ const formattedPrice = computed(() => {
     }).format(pb.subtotal)
 })
 
+function displayValue(item: ConfirmationSummary['items'][number]): string {
+    return props.summary.type === 'cart_add_item' && item.label === 'Cấp cay'
+        ? item.value.replace(/^(?:🌶\uFE0F?\s*)+/u, '')
+        : item.value
+}
+
 function handleConfirm() {
     if (isPending.value && !props.loading) {
         emit('confirm', props.actionId)
@@ -80,7 +86,7 @@ function handleCancel() {
                 class="confirmation-card__item"
             >
                 <span class="confirmation-card__label">{{ item.label }}</span>
-                <span class="confirmation-card__value">{{ item.value }}</span>
+                <span class="confirmation-card__value">{{ displayValue(item) }}</span>
             </div>
         </div>
 
@@ -181,9 +187,11 @@ function handleCancel() {
     display: flex;
     justify-content: space-between;
     align-items: center;
+    gap: 12px;
 }
 
 .confirmation-card__label {
+    flex-shrink: 0;
     color: #666;
     font-size: 13px;
 }

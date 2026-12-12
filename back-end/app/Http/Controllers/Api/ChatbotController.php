@@ -382,6 +382,11 @@ class ChatbotController extends Controller
                 }
             }
 
+            $greeting = 'Dạ mình xin chào khách ạ.';
+            if (!$session->messages()->where('role', 'assistant')->exists() && !str_starts_with(ltrim($aiContent), $greeting)) {
+                $aiContent = $greeting . ' ' . ltrim($aiContent);
+            }
+
             // Save AI response
             $assistantMessage = ChatMessage::create([
                 'session_id' => $session->id,

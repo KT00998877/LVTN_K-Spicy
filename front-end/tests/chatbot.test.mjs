@@ -86,6 +86,42 @@ test('assistant reply keeps menu links and booking action for rendering', async 
     assert.equal(store.messages[1].metadata.quick_action.type, 'reservation_form')
 })
 
+test('a confirmation stays under its originating reply after another turn and confirmation', async () => {
+    const action = { id: 7, status: 'pending' }
+    const { store } = harness({
+        sendMessage: async (_session, content) => content === 'Add a noodle'
+            ? { message_id: 35, content: 'Please confirm', pending_actions: [action] }
+            : { message_id: 36, content: 'You are welcome' },
+        confirmPendingAction: async () => ({ result: {} }),
+    })
+    await store.sendMessage('Add a noodle')
+    await store.sendMessage('Thanks')
+    await store.confirmAction(action.id)
+
+    assert.deepEqual(store.transcript.map(entry => entry.message?.content ?? entry.action.status), [
+        'Add a noodle', 'Please confirm', 'confirmed', 'Thanks', 'You are welcome',
+    ])
+})
+
+test('recovered confirmations stay with saved replies, including older reply metadata', async () => {
+    const { store, storage } = harness({
+        showSession: async () => ({ status: 'active', messages: [
+            { id: 11, role: 'assistant', metadata: { pending_action_ids: [7, 8] } },
+            { id: 12, role: 'assistant' },
+        ] }),
+        getSessionPendingActions: async () => [
+            { id: 7, message_id: 11, status: 'pending' },
+            { id: 8, status: 'pending' },
+            { id: 9, message_id: 12, status: 'pending' },
+        ],
+    })
+    storage.set('auth_token', 'test')
+    store.sessionId = 12
+    await store.loadSession()
+
+    assert.deepEqual(store.transcript.map(entry => entry.key), ['message-11', 'action-7', 'action-8', 'message-12', 'action-9'])
+})
+
 test('failed confirmation remains pending and guest recovery does not call protected API', async () => {
     let recoveryCalls = 0
     const { store } = harness({

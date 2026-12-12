@@ -11,6 +11,12 @@ import { defineStore } from 'pinia'
 import * as chatbotApi from '@/api/chatbot'
 import type { ChatMessage, ChatSessionSummary, PendingAction, ConfirmationSummary } from '@/api/chatbot'
 
+type ChatEntry = { key: string; message: ChatMessage } | { key: string; action: PendingAction }
+
+function actionEntry(action: PendingAction): ChatEntry {
+    return { key: `action-${action.id}`, action }
+}
+
 interface ChatState {
     isOpen: boolean
     sessionId: number | null
@@ -39,10 +45,29 @@ export const useChatbotStore = defineStore('chatbot', {
     }),
 
     getters: {
-        hasPendingActions: (state) => state.pendingActions.size > 0,
-        
-        pendingActionsList: (state): PendingAction[] => {
-            return Array.from(state.pendingActions.values())
+        transcript: (state): ChatEntry[] => {
+            const unplaced = new Map(state.pendingActions)
+            const actionsByMessage = new Map<number, number[]>()
+            for (const action of state.pendingActions.values()) {
+                if (action.message_id == null) continue
+                const ids = actionsByMessage.get(action.message_id) ?? []
+                ids.push(action.id)
+                actionsByMessage.set(action.message_id, ids)
+            }
+
+            const entries: ChatEntry[] = []
+            for (const message of state.messages) {
+                entries.push({ key: `message-${message.id}`, message })
+                const actionIds = [...(message.metadata?.pending_action_ids ?? []), ...(actionsByMessage.get(message.id) ?? [])]
+                for (const id of actionIds) {
+                    const action = unplaced.get(id)
+                    if (action) {
+                        entries.push(actionEntry(action))
+                        unplaced.delete(id)
+                    }
+                }
+            }
+            return [...Array.from(unplaced.values(), actionEntry), ...entries]
         },
 
         hasUnconfirmedPending: (state): boolean => {
@@ -213,7 +238,7 @@ export const useChatbotStore = defineStore('chatbot', {
                 // Update pending actions
                 if (response.pending_actions) {
                     for (const pa of response.pending_actions) {
-                        this.pendingActions.set(pa.id, { ...pa, status: pa.status || 'pending' })
+                        this.pendingActions.set(pa.id, { ...pa, message_id: assistantMessage.id, status: pa.status || 'pending' })
                     }
                 }
                 this.retryMessage = null
@@ -240,9 +265,11 @@ export const useChatbotStore = defineStore('chatbot', {
 
             try {
                 const pending = await chatbotApi.getSessionPendingActions(this.sessionId, 'pending')
-                this.pendingActions.clear()
+                for (const [id, action] of this.pendingActions) {
+                    if (action.status === 'pending') this.pendingActions.delete(id)
+                }
                 for (const pa of pending) {
-                    if (pa.status === 'pending') {
+                    if (pa.status === 'pending' && !this.pendingActions.has(pa.id)) {
                         this.pendingActions.set(pa.id, pa)
                     }
                 }

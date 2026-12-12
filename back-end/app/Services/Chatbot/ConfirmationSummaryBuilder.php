@@ -97,7 +97,6 @@ class ConfirmationSummaryBuilder
             return 'Không cay';
         }
 
-        $emoji = str_repeat('🌶', min($level, 5));
-        return "{$emoji} Cấp {$level}";
+        return "Cấp {$level}";
     }
 }

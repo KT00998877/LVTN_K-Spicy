@@ -27,8 +27,7 @@ const {
     loading, 
     error, 
     sessionStatus,
-    pendingActionsList,
-    hasPendingActions,
+    transcript,
 } = storeToRefs(store)
 
 const draft = ref('')
@@ -50,6 +49,8 @@ const suggestedQuestions = [
     'Mì cay giá bao nhiêu?',
     'Đặt bàn như thế nào?',
     'Có khuyến mãi gì không?',
+    'Có món nào không cay?',
+    'Quán mở cửa lúc mấy giờ?',
 ]
 
 function displayAssistantText(text: string): string {
@@ -71,7 +72,7 @@ async function handleSuggested(question: string): Promise<void> {
 
 async function scrollToBottom(): Promise<void> {
     await nextTick()
-    if (messagesEl.value) {
+    if (messagesEl.value && messages.value.length > 0) {
         messagesEl.value.scrollTop = messagesEl.value.scrollHeight
     }
 }
@@ -212,26 +213,25 @@ onMounted(async () => {
                 </div>
 
                 <!-- Messages -->
-                <template v-else>
+                <template v-for="entry in transcript" :key="entry.key">
                     <div
-                        v-for="msg in messages"
-                        :key="msg.id"
-                        :data-message-id="msg.id"
+                        v-if="'message' in entry"
+                        :data-message-id="entry.message.id"
                         class="chatbot-msg"
-                        :class="`chatbot-msg--${msg.role}`"
+                        :class="`chatbot-msg--${entry.message.role}`"
                     >
-                        <ChatBotMark v-if="msg.role === 'assistant'" class="chatbot-msg__avatar" />
+                        <ChatBotMark v-if="entry.message.role === 'assistant'" class="chatbot-msg__avatar" />
                         <div class="chatbot-msg__content">
                             <ChatMessageText
-                                v-if="msg.role === 'assistant'"
-                                :text="displayAssistantText(msg.content)"
-                                :animate="animatedMessageIds.has(msg.id)"
-                                @progress="followMessage(msg.id)"
-                                @complete="finishMessage(msg.id)"
+                                v-if="entry.message.role === 'assistant'"
+                                :text="displayAssistantText(entry.message.content)"
+                                :animate="animatedMessageIds.has(entry.message.id)"
+                                @progress="followMessage(entry.message.id)"
+                                @complete="finishMessage(entry.message.id)"
                             />
-                            <template v-else>{{ msg.content }}</template>
-                            <ul v-if="msg.role === 'assistant' && messageReady(msg.id) && msg.metadata?.menu_suggestions?.length" class="chatbot-msg__links" aria-label="Các món trong thực đơn">
-                                <li v-for="item in msg.metadata.menu_suggestions" :key="item.slug">
+                            <template v-else>{{ entry.message.content }}</template>
+                            <ul v-if="entry.message.role === 'assistant' && messageReady(entry.message.id) && entry.message.metadata?.menu_suggestions?.length" class="chatbot-msg__links" aria-label="Các món trong thực đơn">
+                                <li v-for="item in entry.message.metadata.menu_suggestions" :key="item.slug">
                                     <RouterLink :to="{ path: '/thuc-don', query: { search: item.name } }" @click="store.close()">
                                         <span class="chatbot-msg__image">
                                             <img v-if="item.image_url" :src="imageUrl(item.image_url)" alt="" loading="lazy" />
@@ -243,13 +243,13 @@ onMounted(async () => {
                                 </li>
                             </ul>
                             <RouterLink
-                                v-if="msg.role === 'assistant' && messageReady(msg.id) && msg.metadata?.quick_action?.type === 'reservation_form'"
+                                v-if="entry.message.role === 'assistant' && messageReady(entry.message.id) && entry.message.metadata?.quick_action?.type === 'reservation_form'"
                                 class="chatbot-msg__booking"
-                                :to="{ path: '/dat-ban', query: msg.metadata.quick_action.prefill ? {
-                                    date: msg.metadata.quick_action.prefill.date,
-                                    time: msg.metadata.quick_action.prefill.time,
-                                    guests: msg.metadata.quick_action.prefill.guest_count,
-                                    location: msg.metadata.quick_action.prefill.location,
+                                :to="{ path: '/dat-ban', query: entry.message.metadata.quick_action.prefill ? {
+                                    date: entry.message.metadata.quick_action.prefill.date,
+                                    time: entry.message.metadata.quick_action.prefill.time,
+                                    guests: entry.message.metadata.quick_action.prefill.guest_count,
+                                    location: entry.message.metadata.quick_action.prefill.location,
                                 } : {} }"
                                 @click="store.close()"
                             >
@@ -257,6 +257,17 @@ onMounted(async () => {
                                 <span class="chatbot-msg__booking-arrow" aria-hidden="true">→</span>
                             </RouterLink>
                         </div>
+                    </div>
+                    <div v-else class="chatbot-msg chatbot-msg--assistant">
+                        <ChatBotMark class="chatbot-msg__avatar" />
+                        <ConfirmationCard
+                            :action-id="entry.action.id"
+                            :summary="entry.action.summary"
+                            :status="entry.action.status"
+                            :loading="isConfirmLoading(entry.action.id)"
+                            @confirm="handleConfirm"
+                            @cancel="handleCancel"
+                        />
                     </div>
                 </template>
 
@@ -268,24 +279,6 @@ onMounted(async () => {
                     </div>
                 </div>
 
-                <!-- Pending confirmation cards -->
-                <template v-if="hasPendingActions && messages.length > 0">
-                    <div 
-                        v-for="pa in pendingActionsList" 
-                        :key="pa.id"
-                        class="chatbot-msg chatbot-msg--assistant"
-                    >
-                        <ChatBotMark class="chatbot-msg__avatar" />
-                        <ConfirmationCard
-                            :action-id="pa.id"
-                            :summary="pa.summary"
-                            :status="pa.status"
-                            :loading="isConfirmLoading(pa.id)"
-                            @confirm="handleConfirm"
-                            @cancel="handleCancel"
-                        />
-                    </div>
-                </template>
             </div>
 
             <!-- Input -->

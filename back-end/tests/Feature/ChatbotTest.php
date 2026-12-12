@@ -109,6 +109,26 @@ class ChatbotTest extends TestCase
         $this->postJson($this->url($session), $payload, $headers)->assertStatus(409);
     }
 
+    public function test_first_reply_starts_with_the_greeting_once_per_session(): void
+    {
+        $session = $this->chatSession();
+        $headers = ['X-Chat-Guest-Token' => $session->guest_token];
+        $reply = 'Menu nhà hàng có mì cay bò và kimbap.';
+        $greetedReply = 'Dạ mình xin chào khách ạ. ' . $reply;
+        Http::fake(['*' => Http::response(['reply' => $reply, 'intent' => 'get_menu'])]);
+        $payload = ['message' => 'Menu có món gì ngon?', 'client_message_id' => (string) Str::uuid()];
+
+        $this->postJson($this->url($session), $payload, $headers)
+            ->assertOk()->assertJsonPath('data.content', $greetedReply);
+        $this->postJson($this->url($session), $payload, $headers)
+            ->assertOk()->assertJsonPath('data.content', $greetedReply);
+        $this->getJson("/api/chatbot/sessions/{$session->id}", $headers)
+            ->assertOk()->assertJsonPath('data.messages.1.content', $greetedReply);
+        $this->postJson($this->url($session), ['message' => 'Quán còn món nào?'], $headers)
+            ->assertOk()->assertJsonPath('data.content', $reply);
+        Http::assertSentCount(2);
+    }
+
     public function test_ai_failure_is_safe_and_does_not_persist_partial_history(): void
     {
         $session = $this->chatSession();
@@ -209,12 +229,13 @@ class ChatbotTest extends TestCase
         $this->mock(PendingActionExecutor::class)->shouldNotReceive('execute');
         Http::fake(['*' => Http::response([
             'reply' => 'Please confirm', 'intent' => 'add_to_cart', 'confirmation_required' => true,
-            'tool_calls' => [['tool' => 'cart_add_item', 'error_code' => 'CONFIRMATION_REQUIRED', 'args' => ['menu_item_id' => 1, 'quantity' => 1]]],
+            'tool_calls' => [['tool' => 'cart_add_item', 'error_code' => 'CONFIRMATION_REQUIRED', 'args' => ['menu_item_id' => 1, 'quantity' => 1, 'spicy_level' => 5]]],
         ])]);
         $headers = ['X-Chat-Guest-Token' => $session->guest_token];
         $response = $this->postJson($this->url($session), ['message' => 'Add one noodle'], $headers)
             ->assertOk()->assertJsonPath('data.confirmation_required', true)
-            ->assertJsonPath('data.pending_actions.0.status', 'pending');
+            ->assertJsonPath('data.pending_actions.0.status', 'pending')
+            ->assertJsonPath('data.pending_actions.0.summary.items.2.value', 'Cấp 5');
         $this->getJson("/api/chatbot/sessions/{$session->id}/pending-actions", $headers)->assertOk()
             ->assertJsonPath('data.items.0.id', $response->json('data.pending_actions.0.id'));
         $this->assertSame('pending', ChatPendingAction::first()->status);
