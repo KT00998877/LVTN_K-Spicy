@@ -31,3 +31,5 @@ ios/Runner.xcodeproj/xcuserdata/
 .DS_Store
 coverage/
 .env
+/.dart_tool/
+/.dart_appdata
