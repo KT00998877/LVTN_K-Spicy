@@ -7,6 +7,7 @@ use App\Models\Order;
 use App\Models\OrderItem;
 use App\Services\InventoryConsumptionService;
 use App\Services\StaffOrderService;
+use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -24,6 +25,90 @@ class StaffKitchenController extends Controller
 {
     public function __construct(private readonly StaffOrderService $service)
     {
+    }
+
+    public function history(Request $request): JsonResponse
+    {
+        $data = $request->validate([
+            'from' => ['required', 'date_format:Y-m-d'],
+            'to' => ['required', 'date_format:Y-m-d', 'after_or_equal:from'],
+            'page' => ['sometimes', 'integer', 'min:1'],
+        ]);
+        $timezone = 'Asia/Ho_Chi_Minh';
+        $from = CarbonImmutable::parse($data['from'], $timezone)->startOfDay()->setTimezone(config('app.timezone'));
+        $until = CarbonImmutable::parse($data['to'], $timezone)->addDay()->startOfDay()->setTimezone(config('app.timezone'));
+
+        // Món xác nhận xong trực tiếp không có started_at; dùng ready_at làm mốc.
+        $items = OrderItem::query()
+            ->whereHas('menuItem.category', fn ($q) => $q->whereIn('slug', ['mi-cay-han-quoc', 'mon-phu']))
+            ->whereRaw('COALESCE(started_at, ready_at) >= ?', [$from])
+            ->whereRaw('COALESCE(started_at, ready_at) < ?', [$until]);
+
+        $totals = (clone $items)->selectRaw('COUNT(DISTINCT order_id) AS total_orders, COALESCE(SUM(quantity), 0) AS total_quantity')
+            ->selectRaw("COALESCE(SUM(CASE WHEN status IN ('READY', 'SERVED') THEN quantity ELSE 0 END), 0) AS completed_quantity")
+            ->selectRaw("COALESCE(SUM(CASE WHEN status = 'PREPARING' THEN quantity ELSE 0 END), 0) AS preparing_quantity")
+            ->selectRaw("COALESCE(SUM(CASE WHEN status = 'CANCELLED' THEN quantity ELSE 0 END), 0) AS cancelled_quantity")
+            ->first();
+
+        // Lấy lượng thực xuất (gồm topping, hao hụt), trừ mọi lần hoàn của các món trong kỳ.
+        // Không tính lại bằng công thức hiện tại và không cộng các phiếu xuất kho thủ công.
+        $ingredients = DB::table('inventory_transactions as tx')
+            ->join('ingredients as i', 'i.id', '=', 'tx.ingredient_id')
+            ->whereIn('tx.reference_id', (clone $items)->select('order_items.id'))
+            ->where(fn ($q) => $q
+                ->where(fn ($q) => $q->where('tx.reference_type', 'order_item')->where('tx.type', 'EXPORT'))
+                ->orWhere(fn ($q) => $q->where('tx.reference_type', 'order_item_restore')->where('tx.type', 'ADJUSTMENT')))
+            ->select('i.id as ingredient_id', 'i.code', 'i.name', 'i.unit')
+            ->selectRaw('-SUM(tx.quantity) AS used_quantity')
+            ->groupBy('i.id', 'i.code', 'i.name', 'i.unit')
+            ->havingRaw('-SUM(tx.quantity) > 0')
+            ->orderBy('i.name')
+            ->get()
+            ->map(fn ($ingredient) => [
+                'ingredient_id' => (int) $ingredient->ingredient_id,
+                'code' => $ingredient->code,
+                'name' => $ingredient->name,
+                'unit' => $ingredient->unit,
+                'used_quantity' => (float) $ingredient->used_quantity,
+            ]);
+
+        $history = (clone $items)->with(['order.tableSession.table', 'toppings.topping'])
+            ->orderByRaw('COALESCE(started_at, ready_at) DESC')->orderByDesc('id')->paginate(20);
+
+        return response()->json(['success' => true, 'data' => [
+            'period' => ['from' => $data['from'], 'to' => $data['to'], 'timezone' => $timezone],
+            'summary' => [
+                'total_orders' => (int) $totals->total_orders,
+                'total_quantity' => (int) $totals->total_quantity,
+                'completed_quantity' => (int) $totals->completed_quantity,
+                'preparing_quantity' => (int) $totals->preparing_quantity,
+                'cancelled_quantity' => (int) $totals->cancelled_quantity,
+                'ingredient_count' => $ingredients->count(),
+            ],
+            'ingredients' => $ingredients->values(),
+            'history' => [
+                'data' => $history->getCollection()->map(fn (OrderItem $item) => [
+                    'id' => (int) $item->id,
+                    'item_name' => $item->item_name,
+                    'quantity' => (int) $item->quantity,
+                    'status' => $item->status,
+                    'started_at' => $item->started_at?->toIso8601String(),
+                    'ready_at' => $item->ready_at?->toIso8601String(),
+                    'order' => [
+                        'code' => $item->order->code,
+                        'order_type' => $item->order->order_type,
+                        'table_code' => $item->order->tableSession?->table?->code,
+                    ],
+                    'toppings' => $item->toppings->map(fn ($topping) => [
+                        'name' => $topping->topping?->name,
+                        'quantity' => (int) $topping->quantity,
+                    ])->values(),
+                ])->values(),
+                'current_page' => $history->currentPage(),
+                'last_page' => $history->lastPage(),
+                'total' => $history->total(),
+            ],
+        ]]);
     }
 
     /**

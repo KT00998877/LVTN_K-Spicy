@@ -184,7 +184,7 @@ const menuByRole: Record<StaffRole, MenuItem[]> = {
     KITCHEN: [
         { path: '/staff/kitchen/queue',     label: 'Món cần chế biến', roles: ['KITCHEN'] },
         { path: '/staff/kitchen/ready',     label: 'Món đã sẵn sàng',  roles: ['KITCHEN'] },
-        { path: '/staff/kitchen/availability', label: 'Báo hết món', roles: ['KITCHEN'] },
+        { path: '/staff/kitchen/history', label: 'Lịch sử chế biến', roles: ['KITCHEN'] },
         { path: '/staff/kitchen/daily-stock', label: 'Sổ kho hằng ngày', roles: ['KITCHEN'] },
     ],
     CASHIER: [

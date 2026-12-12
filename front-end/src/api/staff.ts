@@ -492,7 +492,42 @@ export interface KitchenItem {
     }
 }
 
+export interface KitchenHistory {
+    period: { from: string; to: string; timezone: string }
+    summary: {
+        total_orders: number
+        total_quantity: number
+        completed_quantity: number
+        preparing_quantity: number
+        cancelled_quantity: number
+        ingredient_count: number
+    }
+    ingredients: Array<{ ingredient_id: number; code: string; name: string; unit: string; used_quantity: number }>
+    history: {
+        data: Array<{
+            id: number
+            item_name: string
+            quantity: number
+            status: KitchenItem['item']['status']
+            started_at: string | null
+            ready_at: string | null
+            order: { code: string; order_type: KitchenItem['order']['order_type']; table_code: string | null }
+            toppings: Array<{ name: string | null; quantity: number }>
+        }>
+        current_page: number
+        last_page: number
+        total: number
+    }
+}
+
 export const staffKitchen = {
+    async history(from: string, to: string, page = 1): Promise<KitchenHistory> {
+        const res = await apiClient.get<{ success: boolean; data: KitchenHistory }>('/staff/kitchen/history', {
+            params: { from, to, page },
+        })
+        return res.data.data
+    },
+
     /** GET /api/staff/kitchen/items?status=PENDING,PREPARING,READY */
     async listItems(status?: string): Promise<KitchenItem[]> {
         const res = await apiClient.get<{ success: boolean; data: KitchenItem[] }>(

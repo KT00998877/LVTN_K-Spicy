@@ -308,6 +308,7 @@ Route::prefix('staff')->group(function () {
         Route::get('/service-notifications', [\App\Http\Controllers\Api\ServiceNotificationController::class, 'index'])->middleware('staff:WAITER,MANAGER');
         Route::post('/kitchen/items/{oid}/{iid}/remind', [\App\Http\Controllers\Api\ServiceNotificationController::class, 'remind'])->whereNumber(['oid', 'iid'])->middleware('staff:KITCHEN,MANAGER');
         Route::get('/kitchen/items',                                   [StaffKitchenController::class, 'items'])->middleware('staff:KITCHEN,MANAGER');
+        Route::get('/kitchen/history',                                 [StaffKitchenController::class, 'history'])->middleware('staff:KITCHEN,MANAGER');
         Route::patch('/kitchen/items/{oid}/{iid}/status',               [StaffKitchenController::class, 'updateStatus'])->whereNumber(['oid', 'iid'])->middleware('staff:KITCHEN,MANAGER');
         Route::post('/kitchen/orders/{oid}/notify-shipper',             [StaffKitchenController::class, 'notifyShipper'])->whereNumber('oid')->middleware('staff:KITCHEN,MANAGER');
 

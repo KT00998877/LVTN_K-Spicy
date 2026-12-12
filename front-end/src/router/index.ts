@@ -28,7 +28,7 @@ const WaiterOrderDetailView= () => import('../views/staff/waiter/WaiterOrderDeta
 // Kitchen
 const KitchenQueueView     = () => import('../views/staff/kitchen/KitchenQueueView.vue')
 const KitchenReadyView     = () => import('../views/staff/kitchen/KitchenReadyView.vue')
-const KitchenAvailabilityView = () => import('../views/staff/kitchen/KitchenAvailabilityView.vue')
+const KitchenHistoryView    = () => import('../views/staff/kitchen/KitchenHistoryView.vue')
 const DailyStockSheetView  = () => import('../views/staff/DailyStockSheetView.vue')
 // Cashier
 const CashierInvoicesView  = () => import('../views/staff/cashier/CashierInvoicesView.vue')
@@ -208,7 +208,8 @@ const router = createRouter({
                 { path: 'queue',     name: 'kitchen-queue',     component: KitchenQueueView,     meta: { title: 'Món cần chế biến', subtitle: 'Danh sách món cần làm' } },
                 { path: 'preparing', name: 'kitchen-preparing', redirect: to => ({ name: 'kitchen-queue', query: to.query }) },
                 { path: 'ready',     name: 'kitchen-ready',     component: KitchenReadyView,     meta: { title: 'Món đã sẵn sàng',  subtitle: 'Theo dõi món đã hoàn thành' } },
-                { path: 'availability', name: 'kitchen-availability', component: KitchenAvailabilityView, meta: { title: 'Báo hết món', subtitle: 'Cập nhật món và topping còn bán' } },
+                { path: 'history', name: 'kitchen-history', component: KitchenHistoryView, meta: { title: 'Lịch sử chế biến', subtitle: 'Theo dõi món đã chế biến và nguyên liệu sử dụng' } },
+                { path: 'availability', name: 'kitchen-availability', redirect: to => ({ name: 'kitchen-history', query: to.query }) },
                 { path: 'daily-stock', name: 'kitchen-daily-stock', component: DailyStockSheetView, meta: { title: 'Sổ kho hằng ngày', subtitle: 'Đếm và chốt tồn cuối ngày' } },
             ],
         },

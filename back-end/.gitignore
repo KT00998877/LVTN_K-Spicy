@@ -55,6 +55,7 @@ Thumbs.db
 !/tests/Feature/PurchaseOrderDeliveryDateTest.php
 !/tests/Feature/SupplierPriceSnapshotTest.php
 !/tests/Feature/NonKitchenOrderItemTest.php
+!/tests/Feature/KitchenHistoryTest.php
 !/tests/Feature/ReorderCancelledOrderTest.php
 !/tests/Feature/CartRemovalTest.php
 !/tests/Feature/ShipperAssignmentVisibilityTest.php
