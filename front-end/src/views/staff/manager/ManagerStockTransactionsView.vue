@@ -15,10 +15,7 @@
       </select>
       <select v-model="filters.type" aria-label="Loại phiếu">
         <option value="">Tất cả loại phiếu</option>
-        <option value="IMPORT">IMPORT</option>
-        <option value="EXPORT">EXPORT</option>
-        <option value="WASTE">WASTE</option>
-        <option value="ADJUSTMENT">ADJUSTMENT</option>
+        <option v-for="(label, type) in transactionTypeLabels" :key="type" :value="type">{{ label }}</option>
       </select>
       <label>Từ ngày<input v-model="filters.from" type="date" /></label>
       <label>Đến ngày<input v-model="filters.to" type="date" /></label>
@@ -109,8 +106,14 @@ const fmtNumber = (n: number | string | null) =>
 const fmtDateTime = (s: string) =>
   new Date(s).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' })
 
+const transactionTypeLabels: Record<string, string> = {
+  IMPORT: 'Nhập kho',
+  EXPORT: 'Xuất kho',
+  WASTE: 'Hao hụt',
+  ADJUSTMENT: 'Kiểm kê',
+}
 function typeLabel(t: string) {
-  return { IMPORT: 'Nhập kho', EXPORT: 'Xuất kho', WASTE: 'Hao hụt', ADJUSTMENT: 'Kiểm kê' }[t] || t
+  return transactionTypeLabels[t] || t
 }
 function typeClass(t: string) {
   return { IMPORT: 'ok', EXPORT: 'warn', WASTE: 'danger', ADJUSTMENT: 'accent' }[t] || ''
