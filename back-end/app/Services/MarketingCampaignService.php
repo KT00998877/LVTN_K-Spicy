@@ -100,9 +100,9 @@ class MarketingCampaignService
         return $query->orderByDesc('total_spent')->get();
     }
 
-    public function sendVoucher(int $voucherId, ?int $customerId): int
+    public function sendVoucher(int $voucherId, ?int $customerId, ?string $note = null): int
     {
-        return DB::transaction(function () use ($voucherId, $customerId): int {
+        return DB::transaction(function () use ($voucherId, $customerId, $note): int {
             $voucher = Voucher::query()->lockForUpdate()->findOrFail($voucherId);
             if (!$voucher->is_active || !$voucher->isWithinWindow() || !$voucher->hasGlobalQuota()) {
                 throw ValidationException::withMessages(['voucher' => 'Chỉ gửi được mã đang có hiệu lực và còn lượt sử dụng.']);
@@ -118,13 +118,16 @@ class MarketingCampaignService
             }
 
             $wallet = app(VoucherService::class);
+            $description = trim($voucher->description ?? '') ?: 'Bạn vừa nhận được mã giảm giá từ K-SPICY.';
+            $note = trim($note ?? '');
+            $message = $note === '' ? $description : $note."\n\n".$description;
             $sent = 0;
             foreach ($customers->lazyById(200) as $customer) {
                 $wallet->saveFor($customer, $voucher);
                 $sent += (int) $this->notify($customer, [
                     'event' => 'PROMO_CAMPAIGN',
                     'name' => $voucher->name,
-                    'message' => $voucher->description ?: 'Bạn vừa nhận được mã giảm giá từ K-SPICY.',
+                    'message' => $message,
                     'voucher_code' => $voucher->code,
                     'cta_text' => 'Dùng mã',
                 ], 'voucher:'.$voucher->id.':'.$customer->id);

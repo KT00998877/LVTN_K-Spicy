@@ -19,7 +19,7 @@ import '../data/voucher_repository.dart';
 /// UX:
 ///   - Top: ô nhập mã thủ công + nút "Áp dụng" (uppercase)
 ///   - Divider có chữ "Hoặc chọn từ danh sách"
-///   - Grid chip các voucher đang hiệu lực (từ /api/vouchers?active=1)
+///   - Grid chip các voucher đang hiệu lực và khách chưa dùng
 ///   - Voucher đủ điều kiện (subtotal ≥ min_order_subtotal) → tap được
 ///   - Voucher không đủ điều kiện → disabled + tooltip lý do
 ///   - Nếu subtotal = 0 (cart trống), tất cả voucher disabled
@@ -108,7 +108,7 @@ class _VoucherListPickerSheetState
       _listError = null;
     });
     try {
-      final list = await ref.read(voucherRepositoryProvider).fetchActive();
+      final list = await ref.read(voucherRepositoryProvider).fetchActive(forCheckout: true);
       if (!mounted) return;
       setState(() {
         _vouchers = list;

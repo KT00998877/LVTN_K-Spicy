@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -52,6 +53,11 @@ class Voucher extends Model
     public function usages(): HasMany
     {
         return $this->hasMany(VoucherUsage::class);
+    }
+
+    public function scopeUnusedBy(Builder $query, int $userId): Builder
+    {
+        return $query->whereDoesntHave('usages', fn (Builder $usages) => $usages->where('user_id', $userId));
     }
 
     public function creator(): BelongsTo

@@ -111,6 +111,7 @@ Route::prefix('vouchers')->group(function () {
     // Public + customer routes
     Route::get('/', [\App\Http\Controllers\Api\VoucherController::class, 'index']);
     Route::middleware('auth:sanctum')->get('/me', [\App\Http\Controllers\Api\CustomerNotificationController::class, 'myVouchers']);
+    Route::middleware('auth:sanctum')->get('/checkout', [\App\Http\Controllers\Api\VoucherController::class, 'checkout']);
     Route::post('/preview', [\App\Http\Controllers\Api\VoucherController::class, 'preview'])
         ->middleware('auth:sanctum');
 

@@ -94,11 +94,12 @@ class ManagerVoucherController extends Controller
         $data = $request->validate([
             'audience' => ['required', Rule::in(['all', 'customer'])],
             'customer_id' => ['required_if:audience,customer', 'prohibited_if:audience,all', 'integer', 'min:1'],
-        ]);
+            'note' => ['nullable', 'string', 'max:500'],
+        ], ['note.max' => 'Lời nhắn tối đa 500 ký tự.']);
 
         return response()->json([
             'success' => true,
-            'data' => ['sent_count' => $campaigns->sendVoucher($id, $data['customer_id'] ?? null)],
+            'data' => ['sent_count' => $campaigns->sendVoucher($id, $data['customer_id'] ?? null, $data['note'] ?? null)],
         ]);
     }
 

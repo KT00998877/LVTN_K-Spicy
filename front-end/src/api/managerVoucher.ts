@@ -62,7 +62,7 @@ export function updateManagerVoucher(id: number, payload: VoucherPayload): Promi
         .then((r) => r.data.data)
 }
 
-export async function sendManagerVoucher(id: number, recipient: { audience: 'all' } | { audience: 'customer'; customer_id: number }): Promise<number> {
+export async function sendManagerVoucher(id: number, recipient: ({ audience: 'all' } | { audience: 'customer'; customer_id: number }) & { note?: string }): Promise<number> {
     const { data } = await apiClient.post<{ data: { sent_count: number } }>(`/staff/manager/vouchers/${id}/send`, recipient)
     return data.data.sent_count
 }

@@ -230,7 +230,7 @@ li.unread { background: #fff1e7; }
 .unread-indicator { position: absolute; top: 13px; right: 14px; color: #991b1b; font-size: 11px; font-weight: 700; }
 .notification-kind { display: block; margin-bottom: 7px; padding-right: 38px; color: #991b1b; font-size: 12px; }
 
-.promo-message { margin: 0 0 10px; color: #2d211f; font-size: 14px; line-height: 1.5; }
+.promo-message { margin: 0 0 10px; color: #2d211f; font-size: 14px; line-height: 1.5; white-space: pre-line; overflow-wrap: anywhere; }
 
 .promo-code-row { display: flex; align-items: stretch; gap: 8px; }
 

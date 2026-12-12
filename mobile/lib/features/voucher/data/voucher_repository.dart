@@ -12,6 +12,7 @@ import 'voucher_models.dart';
 ///
 /// Backend endpoints (đồng bộ với Vue `src/api/voucher.ts`):
 /// - GET  /api/vouchers?active=1   → danh sách voucher đang hiệu lực
+/// - GET  /api/vouchers/checkout   → voucher đang hiệu lực và chưa dùng
 /// - POST /api/vouchers/preview     → validate + tính discount
 ///
 /// Trong checkout Flutter, ta chủ yếu dùng `preview` qua
@@ -22,11 +23,11 @@ class VoucherRepository {
   final Dio dio;
 
   /// GET /api/vouchers?active=1
-  Future<List<Voucher>> fetchActive() async {
+  Future<List<Voucher>> fetchActive({bool forCheckout = false}) async {
     try {
       final response = await dio.get<Map<String, dynamic>>(
-        '/vouchers',
-        queryParameters: {'active': 1},
+        forCheckout ? '/vouchers/checkout' : '/vouchers',
+        queryParameters: forCheckout ? null : {'active': 1},
       );
       final data = (response.data?['data'] as List?) ?? const [];
       return data

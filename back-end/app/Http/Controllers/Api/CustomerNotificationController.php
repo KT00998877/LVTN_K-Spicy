@@ -201,13 +201,10 @@ class CustomerNotificationController extends Controller
             ]);
         }
 
-        $vouchers = Voucher::query()->whereIn('code', $entries->pluck('voucher_code')->unique())->get()->keyBy('code');
-        $usedCounts = DB::table('voucher_usages')->where('user_id', $request->user()->id)
-            ->whereIn('voucher_id', $vouchers->pluck('id'))
-            ->selectRaw('voucher_id, COUNT(*) as total')->groupBy('voucher_id')
-            ->pluck('total', 'voucher_id');
+        $vouchers = Voucher::unusedBy($request->user()->id)
+            ->whereIn('code', $entries->pluck('voucher_code')->unique())->get()->keyBy('code');
         $items = $entries->sortByDesc('received_at')->unique('voucher_code')
-            ->map(function (array $entry) use ($vouchers, $usedCounts): ?array {
+            ->map(function (array $entry) use ($vouchers): ?array {
                 $voucher = $vouchers->get($entry['voucher_code']);
                 if (!$voucher) return null;
                 return [
@@ -222,7 +219,7 @@ class CustomerNotificationController extends Controller
                     'usage_limit_per_user' => $voucher->usage_limit_per_user,
                     'ends_at' => $voucher->ends_at?->toIso8601String(),
                     'is_usable' => $voucher->is_active && $voucher->isWithinWindow() && $voucher->hasGlobalQuota()
-                        && ($voucher->usage_limit_per_user === null || ($usedCounts[$voucher->id] ?? 0) < $voucher->usage_limit_per_user),
+                        && ($voucher->usage_limit_per_user === null || $voucher->usage_limit_per_user > 0),
                 ];
             })->filter()->values();
 

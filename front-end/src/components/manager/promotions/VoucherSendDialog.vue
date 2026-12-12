@@ -9,6 +9,7 @@ const audience = ref<'all' | 'customer'>('customer')
 const search = ref('')
 const results = ref<VoucherRecipient[]>([])
 const customerId = ref<number | null>(null)
+const note = ref('')
 const loading = ref(false)
 const searched = ref(false)
 const saving = ref(false)
@@ -39,13 +40,15 @@ async function send(): Promise<void> {
     saving.value = true
     error.value = ''
     try {
+        const message = note.value.trim() || undefined
         const count = await sendManagerVoucher(props.voucher.id, audience.value === 'all'
-            ? { audience: 'all' } : { audience: 'customer', customer_id: customerId.value! })
+            ? { audience: 'all', note: message }
+            : { audience: 'customer', customer_id: customerId.value!, note: message })
         emit('sent', count)
         dialog.value?.close()
     } catch (err) {
-        const response = (err as { response?: { data?: { message?: string } } }).response?.data
-        error.value = response?.message || 'Không gửi được mã. Vui lòng thử lại.'
+        const response = (err as { response?: { data?: { message?: string; errors?: { note?: string[] } } } }).response?.data
+        error.value = response?.errors?.note?.[0] || response?.message || 'Không gửi được mã. Vui lòng thử lại.'
     } finally {
         saving.value = false
     }
@@ -86,6 +89,12 @@ async function send(): Promise<void> {
                 <p v-else-if="searched" role="status">Không tìm thấy khách hàng đang hoạt động.</p>
             </div>
             <p v-else class="delivery-note">Mã sẽ xuất hiện trong chuông thông báo và ví mã giảm giá của tất cả khách hàng đang hoạt động.</p>
+            <div class="note-field">
+                <label for="voucher-send-note">Lời nhắn cho khách <span>(không bắt buộc)</span></label>
+                <textarea id="voucher-send-note" v-model="note" rows="3" maxlength="500" :disabled="saving"
+                    aria-describedby="voucher-send-note-help" placeholder="Nhà hàng xin lỗi vì trải nghiệm chưa tốt của bạn." />
+                <small id="voucher-send-note-help">Mô tả mã giảm giá được thêm tự động sau lời nhắn.</small>
+            </div>
             <p v-if="error" class="error" role="alert">{{ error }}</p>
             <footer>
                 <button type="button" :disabled="saving" @click="dialog?.close()">Hủy</button>
@@ -127,16 +136,20 @@ legend { padding: 0 0 12px; font-weight: 650; }
 input[type='radio'] { width: 18px; height: 18px; flex-shrink: 0; margin: 0; accent-color: var(--color-brand-action, #b5121b); }
 .customer-search, .customer-search > label { display: grid; gap: 10px; }
 .customer-search label { font-weight: 600; }
+.note-field { display: grid; gap: 8px; }
+.note-field label { font-weight: 600; }
+.note-field label span, .note-field small { color: var(--color-text-muted, #685b56); font-weight: 400; }
+.note-field textarea { resize: vertical; }
 .search-row { display: flex; gap: 10px; }
 .search-row input { flex: 1; }
 .search-row button { flex-shrink: 0; }
 footer { display: flex; justify-content: flex-end; gap: 10px; padding-top: 20px; border-top: 1px solid var(--color-border, #e5dfdb); }
-input:not([type='radio']), select { box-sizing: border-box; width: 100%; min-width: 0; }
-button, input:not([type='radio']), select { min-height: 44px; padding: 10px 14px; border: 1px solid var(--color-border, #e5dfdb); border-radius: 10px; background: var(--color-surface, #fff); color: inherit; font: inherit; }
+input:not([type='radio']), select, textarea { box-sizing: border-box; width: 100%; min-width: 0; }
+button, input:not([type='radio']), select, textarea { min-height: 44px; padding: 10px 14px; border: 1px solid var(--color-border, #e5dfdb); border-radius: 10px; background: var(--color-surface, #fff); color: inherit; font: inherit; }
 button { cursor: pointer; font-weight: 600; }
 button:hover:not(:disabled) { background: var(--color-bg, #f6f3f1); }
 button:disabled { opacity: .55; cursor: default; }
-button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--color-brand-action, #b5121b); outline-offset: 3px; }
+button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px solid var(--color-brand-action, #b5121b); outline-offset: 3px; }
 button.close-button { display: grid; place-items: center; width: 44px; flex-shrink: 0; padding: 0; border: 0; font-size: 28px; line-height: 1; }
 footer button { min-width: 96px; }
 button.primary { background: var(--color-brand-action, #b5121b); color: #fff; border-color: transparent; }

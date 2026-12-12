@@ -37,8 +37,19 @@ class VoucherController extends Controller
      */
     public function index(Request $request): JsonResponse
     {
+        return $this->listVouchers($request->boolean('active'));
+    }
+
+    public function checkout(Request $request): JsonResponse
+    {
+        return $this->listVouchers(true, $request->user()->id);
+    }
+
+    private function listVouchers(bool $active, ?int $unusedBy = null): JsonResponse
+    {
         $query = Voucher::query()->where('is_public', true)->orderByDesc('id');
-        if ($request->boolean('active')) {
+        if ($unusedBy !== null) $query->unusedBy($unusedBy);
+        if ($active) {
             $query->where('is_active', true)
                 ->where(function ($q) {
                     $q->whereNull('starts_at')->orWhere('starts_at', '<=', now());
