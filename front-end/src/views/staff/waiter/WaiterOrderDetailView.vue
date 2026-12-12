@@ -44,7 +44,7 @@
                         </div>
                     </article>
                     <article v-for="item in order.items" :key="item.id" class="ticket-line" :class="{ cancelled: item.status === 'CANCELLED' }">
-                        <div class="line-heading"><b>{{ item.menu_item_name }}</b><span class="chip" :class="item.status">{{ item.status === 'READY' && menu.some(m => m.id === item.menu_item_id && m.category_slug === 'do-uong') ? 'Chờ bưng' : itemLabels[item.status] }}</span></div>
+                        <div class="line-heading"><b>{{ item.menu_item_name }}</b><span class="chip" :class="item.status">{{ item.status === 'READY' && !requiresKitchen(item.category_slug) ? 'Chờ bưng' : itemLabels[item.status] }}</span></div>
                         <small v-if="isNoodleName(item.menu_item_name) && item.spicy_level !== null">Độ cay: {{ item.spicy_level === 0 ? 'Không cay' : 'Cấp ' + item.spicy_level }}</small>
                         <small v-for="t in item.toppings" :key="t.id">+ {{ t.name }}</small>
                         <small v-if="item.note">{{ item.note }}</small>
@@ -56,9 +56,10 @@
                 </div>
                 <footer class="ticket-footer">
                     <div class="total"><b>Tổng tiền bàn</b><strong>{{ formatVND(total) }}</strong></div>
-                    <button class="send" :disabled="busy || closed || !draft.length" @click="sendItems">{{ busy ? 'Đang xử lý...' : 'Gửi xuống bếp' }}</button>
-                    <button class="pay" :disabled="busy || closed || !!draft.length || !activeItems.length" @click="openPayment">Thu tiền tại bàn</button>
-                    <small v-if="draft.length">Gửi các món đã chọn trước khi thanh toán.</small>
+                    <button v-if="draft.length" class="send" :disabled="busy || closed" @click="sendItems">{{ busy ? 'Đang xử lý...' : 'Gửi xuống bếp' }}</button>
+                    <button class="pay" :disabled="busy || !canCollectPayment" @click="openPayment">Thu tiền tại bàn</button>
+                    <small v-if="draft.length">Gửi món cần chế biến trước khi thanh toán.</small>
+                    <small v-else-if="!closed && activeItems.length && !canCollectPayment">Xác nhận “Đã bưng món” cho tất cả món trước khi thu tiền.</small>
                     <p v-if="notice" class="notice" role="status">{{ notice }}</p>
                     <p v-if="actionError" class="action-error" role="alert">{{ actionError }}</p>
                 </footer>
@@ -74,12 +75,12 @@
                     <label class="payment-confirm"><input v-model="confirmedReceived" type="checkbox" :disabled="busy" required />Tôi đã kiểm tra và nhận đủ {{ formatVND(order.total_amount) }}.</label>
                     <p class="payment-help">Chỉ xác nhận sau khi thực nhận tiền. Hệ thống sẽ ghi giao dịch, hoàn tất đơn và giải phóng bàn.</p>
                     <p v-if="actionError" class="action-error" role="alert">{{ actionError }}</p>
-                    <button class="pay" type="submit" :disabled="busy || !confirmedReceived">{{ busy ? 'Đang ghi nhận…' : 'Xác nhận đã thu tiền' }}</button>
+                    <button class="pay" type="submit" :disabled="busy || !canCollectPayment || !confirmedReceived">{{ busy ? 'Đang ghi nhận…' : 'Xác nhận đã thu tiền' }}</button>
                 </form>
             </div>
-            <div v-if="selected" class="options-backdrop" @click.self="selected = null">
-                <form class="options" @submit.prevent="addDraft">
-                    <div class="options-heading"><h3>{{ selected.name }}</h3><button type="button" @click="selected = null">Đóng</button></div>
+            <div v-if="selected" class="options-backdrop" @click.self="!busy && (selected = null)">
+                <form class="options" @submit.prevent="addSelectedItem">
+                    <div class="options-heading"><h3>{{ selected.name }}</h3><button type="button" :disabled="busy" @click="selected = null">Đóng</button></div>
                     <img :src="imageUrl(selected.image_url)" :alt="selected.name" @error="imageFailed" />
                     <fieldset v-if="isNoodle(selected)">
                         <legend>Chọn độ cay</legend>
@@ -90,9 +91,10 @@
                             </label>
                         </div>
                     </fieldset>
-                    <label class="field">Số lượng<input v-model.number="quantity" type="number" min="1" max="99" required /></label>
-                    <label class="field">Ghi chú<textarea v-model="note" maxlength="200" rows="2" placeholder="Ít hành, không rau..." /></label>
-                    <button class="send" type="submit">Thêm vào phiếu · {{ formatVND(selected.price * quantity) }}</button>
+                    <label class="field">Số lượng<input v-model.number="quantity" type="number" min="1" max="99" :disabled="busy" required /></label>
+                    <label class="field">Ghi chú<textarea v-model="note" maxlength="200" rows="2" :disabled="busy" :placeholder="requiresKitchen(selected.category_slug) ? 'Ít hành, không rau...' : undefined" /></label>
+                    <p v-if="actionError" class="action-error" role="alert">{{ actionError }}</p>
+                    <button class="send" type="submit" :disabled="busy || closed">{{ busy ? 'Đang thêm…' : `Thêm vào phiếu · ${formatVND(selected.price * quantity)}` }}</button>
                 </form>
             </div>
         </Teleport>
@@ -109,9 +111,10 @@ import type { OrderItemStatus } from '@/types/staff'
 import { fetchMenuItems } from '@/api/menu'
 import type { MenuItemCard } from '@/types/home'
 import { formatVND, useToast } from '@/composables/useStaffUtils'
-import { useAppDialog } from '@/composables/useAppDialog'
+import { useAppDialog, type ConfirmDialogOptions } from '@/composables/useAppDialog'
 import { useTablesStore } from '@/stores/staffTables'
 import { imageUrl } from '@/utils/image'
+import { beginRead } from '@/utils/realtime'
 
 const route = useRoute()
 const router = useRouter()
@@ -142,24 +145,42 @@ let key = 0
 const itemLabels: Record<OrderItemStatus, string> = { PENDING: 'Chờ bếp', PREPARING: 'Đang nấu', READY: 'Đã nấu xong', SERVED: 'Đã bưng', CANCELLED: 'Đã hủy' }
 const closed = computed(() => ['COMPLETED', 'CANCELLED'].includes(order.value?.status ?? ''))
 const activeItems = computed(() => order.value?.items.filter(i => i.status !== 'CANCELLED') ?? [])
+const canCollectPayment = computed(() => order.value?.status === 'SERVED' && !draft.value.length && activeItems.value.length > 0 && activeItems.value.every(i => i.status === 'SERVED'))
 const itemCount = computed(() => activeItems.value.reduce((n, i) => n + i.quantity, 0) + draft.value.reduce((n, i) => n + i.quantity, 0))
 const total = computed(() => (order.value?.total_amount ?? 0) + draft.value.reduce((n, i) => n + i.menu.price * i.quantity, 0))
 const categories = computed(() => Array.from(new Map(menu.value.map(m => [m.category_slug, { slug: m.category_slug, name: m.category_name }])).values()))
 const filteredMenu = computed(() => menu.value.filter(m => (!category.value || m.category_slug === category.value) && m.name.toLocaleLowerCase('vi').includes(search.value.trim().toLocaleLowerCase('vi'))))
 function isNoodleName(name: string) { return /(^|\s)mì(\s|$)/iu.test(name) }
 function isNoodle(m: MenuItemCard) { return isNoodleName(m.name) || m.category_slug.startsWith('mi-') }
+function requiresKitchen(categorySlug: string | null): boolean {
+    return categorySlug === 'mi-cay-han-quoc' || categorySlug === 'mon-phu'
+}
 function imageFailed(event: Event) { const img = event.target as HTMLImageElement; img.onerror = null; img.style.visibility = 'hidden' }
 function selectMenu(m: MenuItemCard) {
     selected.value = m
     spicy.value = Math.max(0, Math.min(7, m.spicy_level ?? 0))
     quantity.value = 1
     note.value = ''
+    actionError.value = ''
 }
-function addDraft() {
-    if (!selected.value || !Number.isInteger(quantity.value) || quantity.value < 1 || quantity.value > 99) return
-    draft.value.push({ key: ++key, menu: selected.value, quantity: quantity.value, spicy_level: isNoodle(selected.value) ? spicy.value : 0, note: note.value.trim() })
-    selected.value = null
-    notice.value = ''
+async function addSelectedItem() {
+    const item = selected.value
+    const currentOrder = order.value
+    if (!item || !currentOrder || busy.value || closed.value || !Number.isInteger(quantity.value) || quantity.value < 1 || quantity.value > 99) return
+    const line = { quantity: quantity.value, spicy_level: isNoodle(item) ? spicy.value : 0, note: note.value.trim() }
+
+    if (requiresKitchen(item.category_slug)) {
+        draft.value.push({ ...line, key: ++key, menu: item })
+        selected.value = null
+        notice.value = ''
+        return
+    }
+
+    await runAction(async () => {
+        order.value = await staffOrders.addItem(currentOrder.id, { ...line, menu_item_id: item.id })
+        selected.value = null
+        notice.value = `Đã thêm ${item.name} vào phiếu.`
+    })
 }
 async function loadMenu(quiet = false) {
     if (!quiet) menuLoading.value = true
@@ -178,9 +199,10 @@ async function loadOrder() {
 async function refreshOrder() {
     if (busy.value || paymentOpen.value || !order.value || closed.value) return
     const id = order.value.id
+    const isCurrent = beginRead(order, 'detail', true)
     try {
         const fresh = await staffOrders.get(id)
-        if (!busy.value && order.value?.id === id) order.value = fresh
+        if (isCurrent() && !busy.value && order.value?.id === id) order.value = fresh
     } catch { /* Keep current ticket while the next refresh retries. */ }
 }
 async function runAction(action: () => Promise<void>) {
@@ -197,7 +219,7 @@ async function sendItems() {
     await runAction(async () => {
         order.value = await staffOrders.submitItems(order.value!.id, draft.value.map(l => ({ menu_item_id: l.menu.id, quantity: l.quantity, spicy_level: l.spicy_level, note: l.note })))
         draft.value = []
-        notice.value = 'Đã lưu món. Đồ uống có thể bưng ngay; món ăn đã gửi xuống bếp.'
+        notice.value = 'Đã gửi món xuống bếp.'
     })
 }
 async function serve(itemId: number) {
@@ -208,28 +230,56 @@ async function serve(itemId: number) {
     })
 }
 function openPayment() {
-    if (busy.value || !order.value || closed.value || draft.value.length || !activeItems.value.length) return
+    if (busy.value || !order.value || !canCollectPayment.value) return
     actionError.value = ''
     paymentMethod.value = 'CASH'
     transactionRef.value = ''
     confirmedReceived.value = false
     paymentOpen.value = true
 }
+
+async function offerInvoice(orderId: number) {
+    let prompt: ConfirmDialogOptions = {
+        title: 'Khách có muốn xuất hóa đơn không?',
+        message: 'Đã thu tiền tại bàn. Nếu khách cần hóa đơn, hãy gửi yêu cầu cho thu ngân.',
+        confirmLabel: 'Gửi yêu cầu',
+        cancelLabel: 'Không cần',
+    }
+
+    while (await appDialog.confirm(prompt)) {
+        try {
+            order.value = await staffOrders.requestInvoice(orderId)
+            toast.success('Đã gửi yêu cầu xuất hóa đơn cho thu ngân.')
+            return
+        } catch {
+            prompt = {
+                title: 'Chưa gửi được yêu cầu xuất hóa đơn',
+                message: 'Khoản thu đã được ghi nhận. Bạn có thể thử gửi lại yêu cầu cho thu ngân.',
+                confirmLabel: 'Thử gửi lại',
+                cancelLabel: 'Bỏ qua',
+            }
+        }
+    }
+}
+
 async function pay() {
-    if (busy.value || !order.value || closed.value || draft.value.length || !activeItems.value.length) return
+    const currentOrder = order.value
+    if (busy.value || !currentOrder || !canCollectPayment.value) return
     if (!confirmedReceived.value || (paymentMethod.value !== 'CASH' && !transactionRef.value)) return
     let paid = false
     await runAction(async () => {
-        order.value = await staffOrders.collectTablePayment(order.value!.id, order.value!.total_amount, paymentMethod.value, paymentMethod.value === 'CASH' ? '' : transactionRef.value)
+        const paidOrder = await staffOrders.collectTablePayment(currentOrder.id, currentOrder.total_amount, paymentMethod.value, paymentMethod.value === 'CASH' ? '' : transactionRef.value)
+        order.value = paidOrder
         paid = true
         paymentOpen.value = false
+        toast.success('Thanh toán thành công. Bàn đã trống.')
+        if (!paidOrder.invoice_requested_at && !paidOrder.invoice_exported_at) {
+            await offerInvoice(paidOrder.id)
+        }
         await tablesStore.fetchAll()
     })
     // Điều hướng sau khi runAction đã bỏ cờ busy để guard cho phép rời trang.
-    if (paid) {
-        toast.success('Thanh toán thành công. Bàn đã trống.')
-        await router.replace({ name: 'waiter-tables' })
-    }
+    if (paid) await router.replace({ name: 'waiter-tables' })
 }
 async function canLeave() { return !busy.value && (!draft.value.length || await appDialog.confirm({ title: 'Rời màn hình gọi món?', message: 'Các món chưa gửi sẽ bị mất.', confirmLabel: 'Rời đi', tone: 'warning' })) }
 onBeforeRouteLeave(canLeave)
@@ -280,7 +330,7 @@ useRealtimeRefresh(() => loadMenu(true), () => !busy.value && !menuLoading.value
 .chip.SERVED { color: #1d4ed8; background: #dbeafe; }
 .cancelled { opacity: .55; }
 .quantity { display: flex; align-items: center; gap: 10px; }
-.quantity button { width: 26px; height: 26px; border: 1px solid #e5e7eb; background: #fff; border-radius: 4px; cursor: pointer; }
+.quantity button { width: 26px; height: 26px; border: 1px solid #e5e7eb; background: #fff; color: #334155; border-radius: 4px; cursor: pointer; }
 .remove { min-height: 34px; padding: 6px 11px; border: 1px solid #fecaca; border-radius: 8px;
           background: #fff1f2; color: #991b1b; cursor: pointer; font-size: 12px; font-weight: 700;
           transition: background-color .15s ease, border-color .15s ease, transform .15s ease; }

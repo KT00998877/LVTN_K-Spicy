@@ -21,7 +21,29 @@
             </table>
             <table v-else>
                 <thead><tr><th>Hóa đơn / đơn hàng</th><th>Bàn / khách</th><th>Ngày tạo</th><th>Tổng tiền</th><th>Đã thu</th><th>Trạng thái</th><th>Thao tác</th></tr></thead>
-                <tbody><tr v-for="i in visibleInvoices" :key="i.id"><td><strong>{{ i.code }}</strong><small>{{ i.order_code }}</small></td><td>{{ i.order_type === 'COUNTER' ? 'Tại quầy · Mang đi' : i.table_code ? 'Bàn ' + i.table_code : i.customer_name || 'Khách lẻ' }}</td><td>{{ formatDateTime(i.issued_at) }}</td><td>{{ formatVND(i.total) }}</td><td>{{ formatVND(i.paid) }}</td><td><span class="badge" :class="{ paid: i.status === 'PAID' }">{{ statusLabel(i.status) }}</span><small>{{ i.invoice_exported_at ? 'Đã xuất' : 'Chưa xuất' }}</small></td><td class="actions"><button :disabled="busy" @click="view(i.id)">Xem</button><button v-if="i.status === 'PAID'" class="action-print" :disabled="busy" @click="exportOrder(i.order_id)">{{ i.invoice_exported_at ? 'In lại' : 'Xuất / In' }}</button><template v-else-if="['UNPAID', 'PARTIAL', 'PENDING'].includes(i.status)"><button class="action-pay" :disabled="busy || (i.order_type === 'COUNTER' && !['READY', 'SERVED'].includes(i.order_status || ''))" @click="openPaymentModal(i)">Thu tiền</button><small v-if="i.order_type === 'COUNTER' && !['READY', 'SERVED'].includes(i.order_status || '')">Chờ bếp hoàn thành</small></template></td></tr></tbody>
+                <tbody>
+                    <tr v-for="i in visibleInvoices" :key="i.id">
+                        <td><strong>{{ i.code }}</strong><small>{{ i.order_code }}</small></td>
+                        <td>{{ i.order_type === 'COUNTER' ? 'Tại quầy · Mang đi' : i.table_code ? 'Bàn ' + i.table_code : i.customer_name || 'Khách lẻ' }}</td>
+                        <td>{{ formatDateTime(i.issued_at) }}</td>
+                        <td>{{ formatVND(i.total) }}</td>
+                        <td>{{ formatVND(i.paid) }}</td>
+                        <td>
+                            <span v-if="closedOrderLabel(i)" class="badge closed">{{ closedOrderLabel(i) }}</span>
+                            <small v-if="closedOrderLabel(i)">{{ statusLabel(i.status) }}</small>
+                            <template v-else>
+                                <span class="badge" :class="{ paid: i.status === 'PAID' }">{{ statusLabel(i.status) }}</span>
+                                <small>{{ i.invoice_exported_at ? 'Đã xuất' : 'Chưa xuất' }}</small>
+                            </template>
+                        </td>
+                        <td class="actions">
+                            <button :disabled="busy" @click="view(i.id)">Xem</button>
+                            <button v-if="canExportInvoice(i)" class="action-print" :disabled="busy" @click="exportOrder(i.order_id)">{{ i.invoice_exported_at ? 'In lại' : 'Xuất / In' }}</button>
+                            <button v-if="i.payment_block_reason === null" class="action-pay" :disabled="busy" @click="openPaymentModal(i)">Thu tiền</button>
+                            <small v-else-if="!closedOrderLabel(i) && ['UNPAID', 'PARTIAL', 'PENDING'].includes(i.status)">{{ i.payment_block_reason }}</small>
+                        </td>
+                    </tr>
+                </tbody>
             </table>
             <p v-if="!(tab === 'requests' ? visibleRequests.length : visibleInvoices.length)" class="empty">{{ error ? 'Chưa tải được dữ liệu.' : 'Không có dữ liệu phù hợp.' }}</p>
         </div>
@@ -38,16 +60,17 @@
                     </header>
 
                     <div class="pay-body">
+                        <p v-if="closedOrderLabel(selected)" class="badge closed">{{ closedOrderLabel(selected) }}</p>
                         <SalesInvoiceSheet ref="invoiceSheet" :data="selected" />
                     </div>
 
 
                     <footer class="pay-footer">
-                        <button class="pay-btn-pay" v-if="selected.status !== 'PAID'" @click="openPaymentModal(selected)">
+                        <button class="pay-btn-pay" v-if="selected.payment_block_reason === null" :disabled="busy" @click="openPaymentModal(selected)">
                             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="1" y="4" width="22" height="16" rx="2"/><line x1="1" y1="10" x2="23" y2="10"/></svg>
                             Thu tiền ngay
                         </button>
-                        <template v-if="selected.status === 'PAID'">
+                        <template v-if="canExportInvoice(selected)">
                             <button class="pay-btn-print" :disabled="busy" @click="exportReceipt()">In</button>
                             <button class="pay-btn-print" :disabled="busy" @click="exportReceipt('pdf')">Tải PDF</button>
                             <button class="pay-btn-print" :disabled="busy" @click="exportReceipt('xlsx')">Tải Excel</button>
@@ -190,7 +213,8 @@ import type { ReportFormat } from '@/types/report'
 interface RequestedOrder extends Order { invoice_requested_at: string | null; invoice_exported_at: string | null }
 interface InvoiceSummary extends Omit<InvoiceDocumentData, 'items' | 'restaurant'> {
     id: number; order_id: number; order_code: string | null; issued_at: string | null;
-    order_type: string | null; order_status?: string | null;
+    order_type: string | null; order_status: Order['status'] | null;
+    customer_refused_delivery: boolean; payment_block_reason: string | null;
     total: number; paid: number; due: number; invoice_exported_at: string | null;
     payments: NonNullable<InvoiceDocumentData['payments']>;
 }
@@ -236,6 +260,13 @@ const visibleRequests = computed(() => requests.value.filter(o => matches(o.code
 const visibleInvoices = computed(() => invoices.value.filter(i => (!status.value || i.status === status.value) && matches(i.code, i.order_code, i.table_code, i.customer_name)))
 const todayRevenue = computed(() => invoices.value.reduce((sum, i) => sum + i.payments.filter(p => p.status === 'SUCCESS' && p.paid_at && new Date(p.paid_at).toDateString() === new Date().toDateString()).reduce((n, p) => n + p.amount, 0), 0))
 function statusLabel(value: string) { return ({ PAID: 'Đã thanh toán', UNPAID: 'Chưa thanh toán', PARTIAL: 'Thanh toán một phần', PENDING: 'Chờ thanh toán', FAILED: 'Thất bại', REFUNDED: 'Đã hoàn tiền' } as Record<string, string>)[value] || value }
+function closedOrderLabel(invoice: InvoiceSummary) {
+    if (invoice.customer_refused_delivery) return 'Bom hàng'
+    return invoice.order_status === 'CANCELLED' ? 'Đã hủy đơn' : ''
+}
+function canExportInvoice(invoice: InvoiceSummary) {
+    return invoice.status === 'PAID' && invoice.order_status !== null && exportableOrderStatuses.includes(invoice.order_status)
+}
 async function refresh(quiet = false) {
     if (loading.value || stopped) return
     if (!quiet) loading.value = true
@@ -245,7 +276,16 @@ async function refresh(quiet = false) {
         if (!stopped) {
             invoices.value = list.data.data
             orders.value = orderList as RequestedOrder[]
-            if (selected.value && !payment.value && !busy.value) {
+            if (payment.value && !busy.value) {
+                const summary = invoices.value.find(i => i.id === payment.value?.id)
+                if (summary?.payment_block_reason) {
+                    payment.value = null
+                    toast.warning(summary.payment_block_reason)
+                } else if (summary) {
+                    payment.value = { ...payment.value, ...summary }
+                }
+            }
+            if (selected.value && !busy.value) {
                 const summary = invoices.value.find(i => i.id === selected.value?.id)
                 if (summary) selected.value = { ...selected.value, ...summary }
             }
@@ -262,6 +302,7 @@ async function action(fn: () => Promise<void>) {
 }
 async function view(id: number) { await action(async () => { selected.value = (await apiClient.get<{ data: Invoice }>('/staff/invoices/' + id)).data.data }) }
 function openPaymentModal(invoice: PaymentInvoice) {
+    if (invoice.payment_block_reason !== null) return
     payment.value = invoice
     transactionRef.value = ''
 }
@@ -383,6 +424,7 @@ td { white-space: nowrap; }
    ============================================ */
 .badge { display: inline-flex; align-items: center; padding: 4px 10px; border-radius: var(--radius-full); font-size: 11px; font-weight: 700; background: var(--color-warning-bg); color: #92400E; }
 .badge.paid { background: var(--color-success-bg); color: #166534; }
+.badge.closed { background: #fee2e2; color: #991b1b; }
 
 /* ============================================
    EMPTY / ERROR

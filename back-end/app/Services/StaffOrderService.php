@@ -45,7 +45,7 @@ class StaffOrderService
      */
     public function listOrders(?string $status = null, ?int $waiterId = null): array
     {
-        $query = Order::with(['items.toppings.topping', 'items.menuItem', 'tableSession.table', 'waiter', 'customer']);
+        $query = Order::with(['items.toppings.topping', 'items.menuItem.category', 'tableSession.table', 'waiter', 'customer']);
 
         if ($status) {
             $query->where('status', $status);
@@ -490,6 +490,8 @@ class StaffOrderService
 
     public function formatOrderDetail(Order $o): array
     {
+        $o->loadMissing('items.menuItem.category');
+
         return [
             ...app(OnlineOrderService::class)->presentation($o),
             'id'               => (int) $o->id,
@@ -527,6 +529,7 @@ class StaffOrderService
             'menu_item_id'         => (int) $i->menu_item_id,
             'menu_item_name'       => $i->item_name,
             'menu_item_image'      => $i->menuItem?->image_url,
+            'category_slug'        => $i->menuItem?->category?->slug,
             'unit_price'           => (float) $i->unit_price,
             'quantity'             => (int) $i->quantity,
             'subtotal'             => (float) $i->subtotal,

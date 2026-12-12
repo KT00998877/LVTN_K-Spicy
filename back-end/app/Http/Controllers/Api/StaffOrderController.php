@@ -75,6 +75,9 @@ class StaffOrderController extends Controller
             if ($order->status === 'CANCELLED' || $order->order_type !== 'DINE_IN' || !$order->table_session_id || !$order->items()->where('status', '!=', 'CANCELLED')->exists() || $order->total_amount <= 0) {
                 throw ValidationException::withMessages(['order' => ['Đơn không đủ điều kiện thanh toán.']]);
             }
+            if ($order->status !== 'SERVED' || $order->items()->whereNotIn('status', ['SERVED', 'CANCELLED'])->exists()) {
+                throw ValidationException::withMessages(['order' => ['Cần xác nhận đã bưng tất cả món trước khi thu tiền.']]);
+            }
             if ((int) round($data['expected_amount'] * 100) !== (int) round((float) $order->total_amount * 100)) {
                 throw ValidationException::withMessages(['expected_amount' => ['Số tiền đơn đã thay đổi. Tải lại đơn trước khi thu tiền.']]);
             }

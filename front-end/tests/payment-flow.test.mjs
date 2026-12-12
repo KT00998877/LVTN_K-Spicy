@@ -305,6 +305,121 @@ test('checkout fills the address from the map and explicit GPS, and uses the cus
     }
 })
 
+test('table payment asks before sending an invoice request and retries only the request', async () => {
+    const source = readFileSync(new URL('../src/views/staff/waiter/WaiterOrderDetailView.vue', import.meta.url), 'utf8')
+    const script = compileScript(parse(source).descriptor, { id: 'table-payment' }).content
+    const scenarios = [
+        { accept: false, requestResults: [], expected: ['pay', 'ask', 'tables', 'leave'] },
+        { accept: true, requestResults: [true], expected: ['pay', 'ask', 'request', 'tables', 'leave'] },
+        { accept: true, requestResults: [false, true], expected: ['pay', 'ask', 'request', 'retry', 'request', 'tables', 'leave'] },
+    ]
+
+    for (const { accept, requestResults, expected } of scenarios) {
+        const calls = []
+        const paidOrder = { id: 12, status: 'COMPLETED' }
+        let answer
+        const firstChoice = new Promise(resolve => { answer = resolve })
+        const page = evaluate(script, {
+            vue: { ...vue, onMounted() {}, onUnmounted() {} },
+            'vue-router': {
+                onBeforeRouteLeave() {}, onBeforeRouteUpdate() {},
+                useRoute: () => ({ params: { id: 12 } }),
+                useRouter: () => ({ replace: async () => { calls.push('leave') } }),
+            },
+            '@/api/staff': { staffOrders: {
+                async collectTablePayment(id) { assert.equal(id, 12); calls.push('pay'); return paidOrder },
+                async requestInvoice(id) {
+                    assert.equal(id, 12)
+                    calls.push('request')
+                    if (!requestResults.shift()) throw new Error('offline')
+                    return { ...paidOrder, invoice_requested_at: 'now' }
+                },
+            } },
+            '@/api/menu': {},
+            '@/composables/useAppDialog': { useAppDialog: () => ({ confirm(options) {
+                if (options.confirmLabel === 'Thử gửi lại') { calls.push('retry'); return Promise.resolve(true) }
+                assert.equal(options.cancelLabel, 'Không cần')
+                calls.push('ask')
+                return firstChoice
+            } }) },
+            '@/composables/useStaffUtils': { useToast: () => ({ success() {} }) },
+            '@/composables/useRealtimeRefresh': { useRealtimeRefresh() {} },
+            '@/stores/staffTables': { useTablesStore: () => ({ fetchAll: async () => { calls.push('tables') } }) },
+            '@/utils/image': {}, '@/utils/realtime': {},
+        }).default
+        const scope = vue.effectScope()
+        try {
+            const state = scope.run(() => page.setup({}, { expose() {} }))
+            state.order.value = { id: 12, status: 'SERVED', total_amount: 160000, items: [{ status: 'SERVED' }] }
+            state.openPayment()
+            state.confirmedReceived.value = true
+            const payment = state.pay()
+            await flush()
+            assert.deepEqual(calls, ['pay', 'ask'])
+            assert.equal(state.paymentOpen.value, false)
+            assert.equal(state.busy.value, true)
+            answer(accept)
+            await payment
+            assert.deepEqual(calls, expected)
+        } finally {
+            scope.stop()
+        }
+    }
+})
+
+test('waiter payment requires every active item to be served, including after opening the payment dialog', async () => {
+    const source = readFileSync(new URL('../src/views/staff/waiter/WaiterOrderDetailView.vue', import.meta.url), 'utf8')
+    const script = compileScript(parse(source).descriptor, { id: 'table-serving-payment' }).content
+    let payments = 0
+    const page = evaluate(script, {
+        vue: { ...vue, onMounted() {}, onUnmounted() {} },
+        'vue-router': {
+            onBeforeRouteLeave() {}, onBeforeRouteUpdate() {},
+            useRoute: () => ({ params: { id: 12 } }), useRouter: () => ({}),
+        },
+        '@/api/staff': { staffOrders: { async collectTablePayment() { payments++; throw new Error('Payment must not be called') } } },
+        '@/api/menu': {}, '@/composables/useAppDialog': { useAppDialog: () => ({}) },
+        '@/composables/useStaffUtils': { useToast: () => ({}) },
+        '@/composables/useRealtimeRefresh': { useRealtimeRefresh() {} },
+        '@/stores/staffTables': { useTablesStore: () => ({}) },
+        '@/utils/image': {}, '@/utils/realtime': {},
+    }).default
+    const scope = vue.effectScope()
+    try {
+        const state = scope.run(() => page.setup({}, { expose() {} }))
+        for (const status of ['PENDING', 'PREPARING', 'READY']) {
+            for (const orderStatus of [status, 'SERVED']) {
+                state.order.value = { id: 12, status: orderStatus, total_amount: 160000, items: [{ status: 'SERVED' }, { status }] }
+                state.paymentOpen.value = false
+                state.openPayment()
+                assert.equal(state.paymentOpen.value, false)
+                assert.equal(state.canCollectPayment.value, false)
+                state.confirmedReceived.value = true
+                await state.pay()
+                assert.equal(payments, 0)
+            }
+        }
+        for (const items of [[], [{ status: 'CANCELLED' }]]) {
+            state.order.value = { id: 12, status: 'SERVED', total_amount: 160000, items }
+            assert.equal(state.canCollectPayment.value, false)
+        }
+        state.order.value = { id: 12, status: 'SERVED', total_amount: 160000, items: [{ status: 'SERVED' }, { status: 'CANCELLED' }] }
+        assert.equal(state.canCollectPayment.value, true)
+        state.draft.value = [{ quantity: 1 }]
+        assert.equal(state.canCollectPayment.value, false)
+        state.draft.value = []
+        state.openPayment()
+        assert.equal(state.paymentOpen.value, true)
+        state.order.value.items.push({ status: 'READY' })
+        state.confirmedReceived.value = true
+        await state.pay()
+        assert.equal(state.canCollectPayment.value, false)
+        assert.equal(payments, 0)
+    } finally {
+        scope.stop()
+    }
+})
+
 test('cashier invoice payment uses one modal state and preserves invoice details on refresh', () => {
     const source = readFileSync(new URL('../src/views/staff/cashier/CashierInvoicesView.vue', import.meta.url), 'utf8')
 

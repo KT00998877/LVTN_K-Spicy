@@ -6,6 +6,7 @@ use App\Http\Controllers\Api\StaffKitchenController;
 use App\Models\MenuItem;
 use App\Models\Order;
 use App\Models\OrderItem;
+use App\Models\TableSession;
 use App\Models\User;
 use App\Services\NonKitchenItemService;
 use App\Services\OnlineOrderService;
@@ -76,18 +77,40 @@ class NonKitchenOrderItemTest extends TestCase
         $this->assertNotContains($toppingItem->id, $ids);
     }
 
-    public function test_table_drink_is_ready_and_deducted_when_added(): void
+    public function test_table_soju_is_ready_when_added_but_payable_only_after_serving(): void
     {
         $this->seed(DatabaseSeeder::class);
-        $actor = User::firstOrFail();
-        $order = Order::create(['code' => 'TEST-TABLE-1', 'waiter_id' => $actor->id, 'order_type' => 'DINE_IN', 'status' => 'PENDING', 'placed_at' => now()]);
-        $coke = MenuItem::where('slug', 'coca-cola')->firstOrFail();
-        $before = (int) DB::table('ingredients')->where('code', 'NL020')->value('quantity_in_stock');
+        $waiter = User::where('email', 'waiter1@kspicy.com')->firstOrFail();
+        $session = TableSession::create([
+            'table_id' => DB::table('tables')->value('id'), 'waiter_id' => $waiter->id,
+            'status' => 'OPEN', 'opened_at' => now(),
+        ]);
+        $order = Order::create([
+            'code' => 'TEST-TABLE-1', 'waiter_id' => $waiter->id, 'table_session_id' => $session->id,
+            'order_type' => 'DINE_IN', 'status' => 'PENDING', 'placed_at' => now(),
+        ]);
+        $soju = MenuItem::where('slug', 'soju-vi-tao')->firstOrFail();
+        $before = (int) DB::table('ingredients')->where('code', 'NL046')->value('quantity_in_stock');
 
-        app(StaffOrderService::class)->addItem($order->id, ['menu_item_id' => $coke->id, 'quantity' => 1], $actor);
+        $this->actingAs($waiter)->postJson("/api/staff/orders/{$order->id}/items", [
+            'menu_item_id' => $soju->id, 'quantity' => 1,
+        ])->assertCreated()
+            ->assertJsonPath('data.items.0.status', 'READY')
+            ->assertJsonPath('data.items.0.category_slug', 'do-uong')
+            ->assertJsonPath('data.total_amount', 95000);
 
-        $this->assertSame('READY', $order->items()->firstOrFail()->status);
-        $this->assertSame($before - 1, (int) DB::table('ingredients')->where('code', 'NL020')->value('quantity_in_stock'));
+        $this->assertSame($before - 1, (int) DB::table('ingredients')->where('code', 'NL046')->value('quantity_in_stock'));
+        $this->postJson("/api/staff/orders/{$order->id}/collect-payment", [
+            'method' => 'CASH', 'expected_amount' => 95000, 'confirmed_received' => true,
+        ])->assertUnprocessable()->assertJsonValidationErrors('order');
+        $itemId = $order->items()->value('id');
+        $this->patchJson("/api/staff/orders/{$order->id}/items/{$itemId}/status", ['status' => 'SERVED'])
+            ->assertOk()->assertJsonPath('data.status', 'SERVED');
+        $this->postJson("/api/staff/orders/{$order->id}/collect-payment", [
+            'method' => 'CASH', 'expected_amount' => 95000, 'confirmed_received' => true,
+        ])->assertOk()->assertJsonPath('data.status', 'COMPLETED');
+
+        $this->assertSame($before - 1, (int) DB::table('ingredients')->where('code', 'NL046')->value('quantity_in_stock'));
     }
 
     public function test_kitchen_completion_notifies_shipper_only_after_the_last_dish(): void

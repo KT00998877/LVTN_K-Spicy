@@ -261,6 +261,7 @@ export interface OrderItem {
     menu_item_id: number
     menu_item_name: string
     menu_item_image: string | null
+    category_slug: string | null
     unit_price: number
     quantity: number
     subtotal: number
@@ -302,6 +303,8 @@ export interface Order {
     customer_name: string | null
     invoice_id: number | null
     invoice_status: string | null
+    invoice_requested_at: string | null
+    invoice_exported_at: string | null
     item_count?: number
     total_quantity?: number
     items: OrderItem[]

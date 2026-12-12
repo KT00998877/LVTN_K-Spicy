@@ -37,7 +37,9 @@ class StaffInvoiceController extends Controller
     private function invoiceDetail($invoice, ?Order $order): array
     {
         $data = $this->formatInvoice($invoice, $order, DB::table('payments')->where('invoice_id', $invoice->id)->get());
-        $data['items'] = app(StaffOrderService::class)->getOrderDetail($invoice->order_id)['items'];
+        $orderDetail = app(StaffOrderService::class)->getOrderDetail($invoice->order_id);
+        $data['items'] = $orderDetail['items'];
+        $data['refund_pending'] = $orderDetail['refund_pending'];
         $restaurant = app(HomeService::class)->getRestaurantInfo();
         $data['restaurant'] = [
             'name' => $restaurant['name'],
@@ -123,18 +125,19 @@ class StaffInvoiceController extends Controller
             abort_unless($snapshot, 404);
             $order = Order::lockForUpdate()->findOrFail($snapshot->order_id);
             $invoice = DB::table('invoices')->lockForUpdate()->find($id);
-            abort_if(DB::table('payments')->where('invoice_id', $id)->where('provider', 'vnpay')->where('status', 'PENDING')->exists(),
-                409, 'Đang chờ kết quả VNPay. Không thể thu tiền lần nữa.');
+            $pendingGateway = DB::table('payments')->where('invoice_id', $id)
+                ->whereIn('provider', ['vnpay', 'paypal'])->where('status', 'PENDING')->exists();
+            if ($reason = $this->paymentBlockReason($invoice, $order, $pendingGateway)) {
+                abort_if($pendingGateway, 409, $reason);
+                throw ValidationException::withMessages(['amount' => [$reason]]);
+            }
             $remaining = round($invoice->total_amount - $invoice->paid_amount, 2);
             $amount = round($data['amount'], 2);
             // Đơn tại quầy: thu 100% một lần, chỉ khi bếp đã hoàn thành món.
-            if ($order->order_type === 'COUNTER' && !in_array($order->status, ['READY', 'SERVED'], true)) {
-                throw ValidationException::withMessages(['amount' => ['Bếp chưa hoàn thành món. Chờ bếp xác nhận rồi thu tiền.']]);
-            }
             if ($order->order_type === 'COUNTER' && $data['method'] === 'QR') {
                 throw ValidationException::withMessages(['method' => ['Đơn tại quầy chỉ nhận tiền mặt hoặc chuyển khoản.']]);
             }
-            if (in_array($order->status, ['COMPLETED', 'CANCELLED']) || !in_array($invoice->status, ['UNPAID', 'PENDING']) || $amount <= 0 || $amount > $remaining) {
+            if ($amount <= 0 || $amount > $remaining) {
                 throw ValidationException::withMessages(['amount' => ['Không thể thanh toán đơn này hoặc số tiền không hợp lệ.']]);
             }
             if ($order->order_type === 'COUNTER' && abs($amount - $remaining) > 0.001) {
@@ -367,6 +370,24 @@ class StaffInvoiceController extends Controller
         });
     }
 
+    private function paymentBlockReason(object $invoice, ?Order $order, bool $pendingGateway): ?string
+    {
+        return match (true) {
+            (bool) $order?->customer_refused_delivery => 'Khách đã từ chối nhận hàng. Không thể thu tiền đơn này.',
+            $order?->status === 'CANCELLED' => 'Đơn đã hủy. Không thể thu tiền đơn này.',
+            !$order || $order->status === 'COMPLETED',
+            !in_array($invoice->status, ['UNPAID', 'PENDING'], true),
+            round($invoice->total_amount - $invoice->paid_amount, 2) <= 0 => 'Hóa đơn không còn khoản cần thu.',
+            $order->delivery_issue_status === 'OPEN' => 'Đơn có sự cố giao hàng đang chờ xử lý.',
+            $pendingGateway => 'Đang chờ kết quả thanh toán qua cổng. Không thể thu tiền lần nữa.',
+            $order->order_type === 'DINE_IN' && ($order->status !== 'SERVED' || $order->items()->whereNotIn('status', ['SERVED', 'CANCELLED'])->exists())
+                => 'Cần xác nhận đã bưng tất cả món trước khi thu tiền.',
+            $order->order_type === 'COUNTER' && !in_array($order->status, ['READY', 'SERVED'], true)
+                => 'Bếp chưa hoàn thành món. Chờ bếp xác nhận rồi thu tiền.',
+            default => null,
+        };
+    }
+
     private function formatInvoice($i, ?Order $order, $payments): array
     {
         $adjustments = DB::table('invoice_adjustments as ia')
@@ -382,6 +403,9 @@ class StaffInvoiceController extends Controller
             'order_code' => $order?->code,
             'order_type' => $order?->order_type,
             'order_status' => $order?->status,
+            'customer_refused_delivery' => (bool) $order?->customer_refused_delivery,
+            'payment_block_reason' => $this->paymentBlockReason($i, $order, $payments->contains(fn ($payment) =>
+                $payment->status === 'PENDING' && in_array($payment->provider, ['vnpay', 'paypal'], true))),
             'table_code' => $order?->tableSession?->table?->code,
             'customer_name' => $order?->customer?->name,
             'waiter_name' => $order?->waiter?->name,
@@ -391,7 +415,8 @@ class StaffInvoiceController extends Controller
             'tax' => (float) $i->tax_amount,
             'total' => (float) $i->total_amount,
             'paid' => (float) $i->paid_amount,
-            'due' => max(0, (float) $i->total_amount - (float) $i->paid_amount),
+            'due' => $order?->status === 'CANCELLED' || $order?->customer_refused_delivery
+                ? 0.0 : max(0, (float) $i->total_amount - (float) $i->paid_amount),
             'status' => $i->status === 'PENDING' && $i->paid_amount > 0 ? 'PARTIAL' : $i->status,
             'issued_at' => $i->issued_at ? Carbon::parse($i->issued_at)->toIso8601String() : null,
             'paid_at' => $i->paid_at ? Carbon::parse($i->paid_at)->toIso8601String() : null,

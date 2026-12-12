@@ -22,7 +22,7 @@
             class="feedback-dialog"
             :class="current ? `feedback-dialog--${current.tone}` : ''"
             :aria-labelledby="current ? 'feedback-dialog-title' : undefined"
-            :aria-describedby="current ? 'feedback-dialog-message' : undefined"
+            :aria-describedby="current?.message ? 'feedback-dialog-message' : undefined"
             :role="current?.kind === 'confirm' ? 'alertdialog' : 'dialog'"
             @cancel.prevent="cancelDialog"
             @submit.prevent="submitDialog"
@@ -30,7 +30,7 @@
             <form v-if="current" class="feedback-dialog__panel">
                 <span class="feedback-dialog__eyebrow">K-SPICY · NHÀ HÀNG</span>
                 <h2 id="feedback-dialog-title" class="feedback-dialog__title">{{ current.title }}</h2>
-                <p id="feedback-dialog-message" class="feedback-dialog__message">{{ current.message }}</p>
+                <p v-if="current.message" id="feedback-dialog-message" class="feedback-dialog__message">{{ current.message }}</p>
 
                 <label v-if="current.kind === 'prompt'" class="feedback-dialog__field">
                     <span>{{ current.label }}</span>
@@ -152,6 +152,9 @@ function toastIcon(type: 'success' | 'error' | 'warning' | 'info'): string {
 .feedback-dialog__field input:focus-visible { outline: 3px solid #d9a23c; outline-offset: 2px; }
 
 .feedback-dialog {
+    position: fixed;
+    inset: 0;
+    margin: auto;
     width: min(460px, calc(100vw - 32px));
     max-width: none;
     padding: 0;
