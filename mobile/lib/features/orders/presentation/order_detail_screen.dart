@@ -576,7 +576,7 @@ class _ActionBarState extends ConsumerState<_ActionBar> {
       builder: (_) => AlertDialog(
         title: const Text('Xác nhận đã nhận hàng?'),
         content: const Text(
-          'Sau khi xác nhận, đơn sẽ hoàn tất và điểm thưởng (nếu có) sẽ được cộng vào tài khoản.',
+          'Xác nhận trong vòng 24 giờ kể từ lúc giao hàng để nhận điểm thưởng. Sau thời hạn này, đơn tự hoàn tất và không cộng điểm.',
         ),
         actions: [
           TextButton(
@@ -619,7 +619,9 @@ class _ActionBarState extends ConsumerState<_ActionBar> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text('Cảm ơn bạn đã xác nhận đơn hàng.'),
+            Text(result.order.customerReceivedAt != null
+                ? 'Cảm ơn bạn đã xác nhận đơn hàng.'
+                : 'Đơn đã tự hoàn tất sau 24 giờ và không được cộng điểm.'),
             const SizedBox(height: 8),
             const Text('Bạn có thể đánh giá món ăn và dịch vụ giao hàng ngay trong chi tiết đơn.'),
             if (result.pointsAwarded > 0) ...[

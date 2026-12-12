@@ -321,6 +321,8 @@ test('cashier delivery screen does not expose manager-only refund actions', () =
 
     assert.match(source, /const isManager = computed\(\(\) => staffStore\.hasRole\('MANAGER'\)\)/)
     assert.match(source, /v-if="isManager" class="btn-danger-solid"/)
-    assert.match(source, /v-if="isManager && o\.payment_method === 'PREPAID' && !o\.payment\?\.is_simulated" class="btn-primary"[^>]+@click="confirmRefund\(o\)"/)
+    assert.match(source, /v-if="isManager && o\.refund_pending"\s+class="btn-primary"[^>]+@click="confirmRefund\(o\)"/)
+    assert.match(source, /if \(order\.refund_pending\) return 'refunds'/)
+    assert.match(source, /Giải quyết hoàn tiền \(\{\{ ordersByTab\.refunds\.length \}\}\)/)
     assert.match(source, /if \(isManager\.value\) await loadNearestShippers\(\)/)
 })

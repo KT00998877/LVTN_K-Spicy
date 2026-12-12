@@ -70,8 +70,6 @@ class _StatsFailingRepository extends ShipperRepository {
   Future<ShipperStats> fetchStats() async =>
       throw const ApiException(message: 'Không tải được thống kê.');
 
-  @override
-  Future<List<NearbyJob>> fetchNearbyJobs() async => [];
 }
 
 class _SlowStatsRepository extends _StatsFailingRepository {

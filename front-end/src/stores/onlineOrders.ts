@@ -4,13 +4,13 @@ import { beginRead } from '@/utils/realtime'
  *
  * Hai tập người dùng:
  *  - Manager/Cashier: xác nhận, từ chối, bàn giao shipper (READY_NOTIFY_SHIPPER).
- *  - Shipper: nhận đơn → Bước 1 pickup → Bước 2 arrived (ONLINE) → Bước 3 complete.
+ *  - Shipper: được phân công → lấy món → đến điểm giao (ONLINE) → giao xong.
  *
  * Cùng dùng `DeliveryOrder` từ `api/staff.ts` để tránh trùng kiểu.
  */
 
 import { defineStore } from 'pinia'
-import { onlineOrders, deliveries, type DeliveryOrder, type DeliveryShipper } from '@/api/staff'
+import { onlineOrders, deliveries, type DeliveryIssueAction, type DeliveryOrder, type DeliveryShipper } from '@/api/staff'
 
 interface State {
     orders: DeliveryOrder[]
@@ -91,12 +91,16 @@ export const useOnlineOrdersStore = defineStore('onlineOrders', {
             return this._guard(id, () => onlineOrders.confirmRefund(id))
         },
 
-        async resolveDeliveryIssue(id: number, action: 'RETRY' | 'FAIL'): Promise<DeliveryOrder | null> {
+        async resolveDeliveryIssue(id: number, action: DeliveryIssueAction): Promise<DeliveryOrder | null> {
             return this._guard(id, () => onlineOrders.resolveDeliveryIssue(id, action))
         },
 
         async handover(id: number, shipperId: number): Promise<DeliveryOrder | null> {
             return this._guard(id, () => onlineOrders.handover(id, shipperId))
+        },
+
+        async assignShipper(id: number, shipperId: number): Promise<DeliveryOrder | null> {
+            return this._guard(id, () => onlineOrders.assignShipper(id, shipperId))
         },
 
         async findById(id: number): Promise<DeliveryOrder | null> {
@@ -187,6 +191,22 @@ export const useDeliveriesStore = defineStore('deliveries', {
 
         async confirmReturn(id: number): Promise<DeliveryOrder | null> {
             return this._guard(id, () => deliveries.confirmReturn(id))
+        },
+
+        async declineAssignment(id: number, reason: string): Promise<{ reassigned: boolean } | null> {
+            if (this.busyId !== null || this.loading) return null
+            this.busyId = id
+            this.error = null
+            try {
+                const result = await deliveries.declineAssignment(id, reason)
+                this.list = this.list.filter(order => order.id !== id)
+                return result
+            } catch (e: any) {
+                this.error = e?.response?.data?.message ?? 'Chưa thể từ chối đơn. Vui lòng thử lại.'
+                return null
+            } finally {
+                this.busyId = null
+            }
         },
 
         upsert(order: DeliveryOrder) {

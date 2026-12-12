@@ -114,7 +114,7 @@ if (route.name === 'checkout-vouchers') {
 }
 
 const PAYMENT_METHOD_OPTIONS: { value: PaymentChoice; label: string; desc: string }[] = [
-    { value: 'COD',     label: 'Thanh toán khi nhận hàng (COD)',  desc: 'Nếu từ chối nhận, COD bị khóa đến khi quản lý mở lại; điểm tương ứng đơn sẽ bị trừ.' },
+    { value: 'COD',     label: 'Thanh toán khi nhận hàng (COD)',  desc: 'Thanh toán khi nhận hàng.' },
     { value: 'PREPAID', label: 'VNPay', desc: 'Thanh toán trước. Nếu từ chối nhận, khoản đã thanh toán không được hoàn lại.' },
     { value: 'PAYPAL', label: 'PayPal', desc: 'Thanh toán bằng tài khoản PayPal.' },
 ]

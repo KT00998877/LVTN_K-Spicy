@@ -42,23 +42,13 @@ class ShipperRepository {
     }
   }
 
-  Future<List<NearbyJob>> fetchNearbyJobs() async {
+  Future<bool> declineAssignment(int orderId, String reason) async {
     try {
-      final res = await _dio.get<Map<String, dynamic>>(
-        '/staff/deliveries/nearby-jobs',
+      final response = await _dio.post<Map<String, dynamic>>(
+        '/staff/deliveries/$orderId/decline-assignment',
+        data: {'reason': reason},
       );
-      return ((res.data?['data'] as List?) ?? const [])
-          .whereType<Map>()
-          .map((e) => NearbyJob.fromJson(Map<String, dynamic>.from(e)))
-          .toList();
-    } on DioException catch (e) {
-      throw apiExceptionFromDio(e);
-    }
-  }
-
-  Future<void> accept(int orderId) async {
-    try {
-      await _dio.post('/staff/deliveries/$orderId/accept');
+      return response.data?['data']['reassigned'] == true;
     } on DioException catch (e) {
       throw apiExceptionFromDio(e);
     }
@@ -101,6 +91,10 @@ class ShipperRepository {
   /// POST /api/staff/online-orders/{id}/pickup
   Future<DeliveryOrder> pickup(int orderId) async {
     return _postDetail(orderId, '/pickup');
+  }
+
+  Future<DeliveryOrder> arrivedRestaurant(int orderId) {
+    return _postDetail(orderId, '/arrived-restaurant');
   }
 
   /// POST /api/staff/online-orders/{id}/arrived

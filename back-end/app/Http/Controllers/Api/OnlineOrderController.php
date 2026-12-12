@@ -3,7 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
-use App\Models\{Order, User};
+use App\Models\{Order, OrderCancellationRequest, Payment, User};
 use App\Services\{OnlineOrderService, StaffOrderService, RoutingService};
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -36,10 +36,22 @@ class OnlineOrderController extends Controller
             ->with(['items.toppings.topping', 'customer', 'cancellationRequest']);
         if (!empty($data['order_type'])) $query->where('order_type', $data['order_type']);
         if (!empty($data['status']))    $query->where('status', $data['status']);
+        $query->orderByDesc('placed_at')->orderByDesc('id');
+        $orders = (clone $query)->limit(100)->get();
+        if (empty($data['status'])) {
+            $olderRefunds = $query->whereKeyNot($orders->modelKeys())
+                ->whereHas('cancellationRequest', fn ($requests) => $requests->whereIn('status', [
+                    OrderCancellationRequest::STATUS_PENDING, OrderCancellationRequest::STATUS_APPROVED,
+                ]))
+                ->whereExists(Payment::settledGateway()->select('payments.id')
+                    ->join('invoices', 'invoices.id', '=', 'payments.invoice_id')
+                    ->whereColumn('invoices.order_id', 'orders.id')->toBase())->get();
+            $orders = $orders->merge($olderRefunds);
+        }
+
         return response()->json([
             'success' => true,
-            'data'    => $query->orderByDesc('placed_at')->orderByDesc('id')->limit(100)->get()
-                ->map(fn ($o) => app(StaffOrderService::class)->formatOrderDetail($o)),
+            'data'    => $orders->map(fn ($o) => app(StaffOrderService::class)->formatOrderDetail($o)),
         ]);
     }
 
@@ -101,6 +113,21 @@ class OnlineOrderController extends Controller
         $data = $request->validate(['shipper_id' => ['required', 'integer', 'exists:users,id']]);
         $this->service->handover($request->user(), $id, $data['shipper_id']);
         return $this->detail($id);
+    }
+
+    public function assignShipper(Request $request, int $id)
+    {
+        $data = $request->validate(['shipper_id' => ['required', 'integer', 'exists:users,id']]);
+        $this->service->assignShipper($request->user(), $id, (int) $data['shipper_id']);
+        return $this->detail($id);
+    }
+
+    public function declineAssignment(Request $request, int $id)
+    {
+        $data = $request->validate(['reason' => ['required', 'string', 'max:500']]);
+        $reassigned = $this->service->declineAssignment($request->user(), $id, $data['reason']);
+
+        return response()->json(['success' => true, 'data' => ['reassigned' => $reassigned]]);
     }
 
     /**
@@ -223,7 +250,7 @@ class OnlineOrderController extends Controller
 
     public function resolveDeliveryIssue(Request $request, int $id)
     {
-        $data = $request->validate(['action' => ['required', 'in:RETRY,FAIL']]);
+        $data = $request->validate(['action' => ['required', 'in:RETRY,FAIL,FAIL_CUSTOMER_REFUSED']]);
         $this->service->resolveDeliveryIssue($request->user(), $id, $data['action']);
         return $this->detail($id);
     }

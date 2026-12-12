@@ -73,6 +73,7 @@ class Order extends Model
             'arrived_at'    => 'datetime',
             'delivered_at'  => 'datetime',
             'customer_received_at' => 'datetime',
+            'customer_refused_delivery' => 'boolean',
             'cancelled_at'  => 'datetime',
             'inventory_processed_at' => 'datetime',
             'inventory_reversed_at'  => 'datetime',

@@ -77,17 +77,37 @@ class CustomerOrderNotificationService
         }
     }
 
+    public function refundPending(Order $order): void
+    {
+        $this->sendRefundNotification(
+            $order,
+            'ORDER_CANCELLED_REFUND_PENDING',
+            'Đơn hàng đã bị hủy',
+            "Đơn hàng {$order->code} đã bị hủy. Nhà hàng đang xử lý hoàn tiền. Nhà hàng xin lỗi vì sự bất tiện này và cảm ơn quý khách đã đặt món.",
+        );
+    }
+
     public function refundCompleted(Order $order): void
+    {
+        $this->sendRefundNotification(
+            $order,
+            'ORDER_REFUND_COMPLETED',
+            'Đơn hàng đã hủy và đã hoàn tiền',
+            "Đơn hàng {$order->code} đã bị hủy. Tiền đã được hoàn về tài khoản thanh toán ban đầu. Nhà hàng xin lỗi vì sự bất tiện này và cảm ơn quý khách đã đặt món.",
+        );
+    }
+
+    private function sendRefundNotification(Order $order, string $event, string $name, string $message): void
     {
         if (!$order->customer_id) return;
 
         $id = (string) Str::uuid();
         $data = [
-            'event' => 'ORDER_REFUND_COMPLETED',
+            'event' => $event,
             'order_id' => (int) $order->id,
             'order_code' => $order->code,
-            'name' => 'Hoàn tiền thành công',
-            'message' => "Đơn {$order->code} đã được hoàn tiền thành công qua VNPay Sandbox.",
+            'name' => $name,
+            'message' => $message,
             'cta_text' => 'Xem đơn hàng',
             'url' => '/tai-khoan/don-hang/'.$order->id,
         ];
@@ -98,7 +118,7 @@ class CustomerOrderNotificationService
             'notifiable_type' => User::class,
             'notifiable_id' => $order->customer_id,
             'data' => json_encode($data, JSON_THROW_ON_ERROR),
-            'deduplication_key' => 'ORDER_REFUND_COMPLETED:'.$order->id.':'.$order->customer_id,
+            'deduplication_key' => $event.':'.$order->id.':'.$order->customer_id,
             'created_at' => $createdAt,
             'updated_at' => $createdAt,
         ]);

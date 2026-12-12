@@ -22,8 +22,25 @@ class StaffNotificationService
             $this->sendRole($order, 'KITCHEN', 'ONLINE_ORDER_CONFIRMED', 'Bạn có đơn hàng trực tuyến mới', '/staff/kitchen/queue');
         }
         if ($order->shipper_id) {
-            $this->send($order, (int) $order->shipper_id, 'SHIPPER_ASSIGNED', 'Bạn có đơn hàng mới từ K-SPICY', '/staff/shipper');
+            $this->shipperAssigned($order);
         }
+    }
+
+    public function shipperAssigned(Order $order, ?int $assignmentId = null): void
+    {
+        $message = "Bạn được phân công giao đơn {$order->code}.";
+        if ($order->status === 'READY_NOTIFY_SHIPPER') {
+            $message .= ' Bếp đã chuẩn bị xong, vui lòng đến nhà hàng lấy món.';
+        }
+        $this->send($order, (int) $order->shipper_id, 'SHIPPER_ASSIGNED', $message,
+            '/staff/shipper', $assignmentId === null ? null : (string) $assignmentId);
+    }
+
+    public function assignmentNeedsManager(Order $order, User $shipper, string $reason, int $declineId): void
+    {
+        $this->sendRole($order, 'MANAGER', 'SHIPPER_ASSIGNMENT_NEEDS_MANAGER',
+            "{$shipper->name} đã từ chối đơn {$order->code} với lý do “{$reason}”. Chưa tìm được shipper gần nhà hàng. Vui lòng phân công lại.",
+            '/staff/manager/online-orders', (string) $declineId);
     }
 
     public function orderCancellationRequested(Order $order): void
@@ -82,7 +99,7 @@ class StaffNotificationService
 
     public function kitchenItemCancelledForShipper(Order $order, OrderItem $item): void
     {
-        if ($order->order_type !== 'ONLINE' || !$order->shipper_id || !$order->shipper_accepted_at) return;
+        if ($order->order_type !== 'ONLINE' || !$order->shipper_id) return;
 
         $message = $order->status === 'CANCELLED'
             ? "Đơn {$order->code} đã bị hủy do hết món. Vui lòng kiểm tra đơn hàng."

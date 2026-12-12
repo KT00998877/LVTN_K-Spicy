@@ -33,7 +33,7 @@ class ShipperHomeScreen extends ConsumerStatefulWidget {
 }
 
 class _ShipperHomeScreenState extends ConsumerState<ShipperHomeScreen> {
-  ShipperTab _tab = ShipperTab.delivering;
+  ShipperTab _tab = ShipperTab.assigned;
   Timer? _autoRefreshTimer;
   Timer? _locationTimer;
   String _locationStatus = 'Đang lấy vị trí…';
@@ -202,7 +202,6 @@ class _ShipperHomeScreenState extends ConsumerState<ShipperHomeScreen> {
         _TabBar(
           current: _tab,
           counts: (
-            nearby: state.nearbyJobs.length,
             assigned: state.assignedOrders.length,
             delivering: state.deliveringOrders.length,
             awaiting: state.awaitingOrders.length,
@@ -235,7 +234,7 @@ class _ShipperHomeScreenState extends ConsumerState<ShipperHomeScreen> {
     ShipperHomeController notifier,
   ) {
     final isFirstLoad = !state.hasLoadedOnce && state.isLoading;
-    if (isFirstLoad && _tab != ShipperTab.nearby) {
+    if (isFirstLoad) {
       return [
         const Padding(
           padding: EdgeInsets.symmetric(vertical: AppSpacing.xl),
@@ -247,7 +246,6 @@ class _ShipperHomeScreenState extends ConsumerState<ShipperHomeScreen> {
     final String emptyTitle;
     final String emptyMessage;
     list = switch (_tab) {
-      ShipperTab.nearby => const <DeliveryOrder>[],
       ShipperTab.assigned => state.assignedOrders,
       ShipperTab.delivering => state.deliveringOrders,
       ShipperTab.awaiting => state.awaitingOrders,
@@ -255,23 +253,6 @@ class _ShipperHomeScreenState extends ConsumerState<ShipperHomeScreen> {
       ShipperTab.completed => state.completedOrders,
     };
     switch (_tab) {
-      case ShipperTab.nearby:
-        return [
-          if (!state.nearbyLoaded)
-            const Center(
-              child: Padding(
-                padding: EdgeInsets.all(AppSpacing.xl),
-                child: CircularProgressIndicator(),
-              ),
-            ),
-          for (final job in state.nearbyJobs)
-            _NearbyJobCard(job: job, notifier: notifier),
-          if (state.nearbyLoaded && state.nearbyJobs.isEmpty)
-            const _EmptyState(
-              title: 'Chưa có đơn gần bạn',
-              message: 'Đơn mới sẽ hiện tại đây khi có thể nhận.',
-            ),
-        ];
       case ShipperTab.assigned:
         emptyTitle = 'Chưa có đơn được phân công';
         emptyMessage = 'Đơn được quản lý giao cho bạn sẽ hiện tại đây.';
@@ -441,7 +422,6 @@ class _TabBar extends StatelessWidget {
 
   final ShipperTab current;
   final ({
-    int nearby,
     int assigned,
     int delivering,
     int awaiting,
@@ -464,7 +444,6 @@ class _TabBar extends StatelessWidget {
         scrollDirection: Axis.horizontal,
         child: Row(
           children: [
-            _tab(context, ShipperTab.nearby, 'Đơn gần nhất', counts.nearby),
             _tab(
               context,
               ShipperTab.assigned,
@@ -543,55 +522,6 @@ class _TabBar extends StatelessWidget {
 }
 
 // ─────────────────────── DELIVERY CARD ───────────────────────
-
-class _NearbyJobCard extends StatelessWidget {
-  const _NearbyJobCard({required this.job, required this.notifier});
-  final NearbyJob job;
-  final ShipperHomeController notifier;
-
-  @override
-  Widget build(BuildContext context) => Card(
-    margin: const EdgeInsets.only(bottom: AppSpacing.sm),
-    child: Padding(
-      padding: const EdgeInsets.all(AppSpacing.md),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(job.code, style: Theme.of(context).textTheme.titleMedium),
-          const SizedBox(height: 4),
-          Text(
-            '${job.recipientName ?? 'Khách hàng'} — ${job.deliveryAddress ?? 'Chưa có địa chỉ'}',
-          ),
-          const SizedBox(height: 6),
-          Text(
-            '${_shortMoney(job.totalAmount)} · ${job.paymentMethod == 'COD' ? 'Thu COD' : 'Đã thanh toán'}'
-            '${job.distanceKm == null ? '' : ' · cách ${job.distanceKm!.toStringAsFixed(2)} km'}',
-          ),
-          const SizedBox(height: AppSpacing.sm),
-          FilledButton(
-            onPressed: notifier.currentState.busyId != null
-                ? null
-                : () async {
-                    final ok = await notifier.accept(job.id);
-                    if (!context.mounted) return;
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                        content: Text(
-                          ok
-                              ? 'Đã nhận đơn ${job.code}.'
-                              : notifier.currentState.errorMessage ??
-                                    'Không nhận được đơn.',
-                        ),
-                      ),
-                    );
-                  },
-            child: const Text('Nhận đơn'),
-          ),
-        ],
-      ),
-    ),
-  );
-}
 
 class _DeliveryCard extends ConsumerWidget {
   const _DeliveryCard({required this.order, required this.notifier});
@@ -1259,6 +1189,45 @@ class _Actions extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (order.isOnline && order.isAwaitingHandover) {
+      final busy = notifier.currentState.busyId != null;
+      return Wrap(
+        spacing: AppSpacing.sm,
+        runSpacing: AppSpacing.xs,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          OutlinedButton(
+            onPressed: busy ? null : () => showModalBottomSheet<void>(
+              context: context,
+              isScrollControlled: true,
+              isDismissible: false,
+              enableDrag: false,
+              builder: (context) => _IssueSheet(
+                order: order,
+                notifier: notifier,
+                decline: true,
+              ),
+            ),
+            child: const Text('Từ chối đơn'),
+          ),
+          if (order.status == OrderStatus.readyNotifyShipper)
+            if (order.shipperArrivedRestaurantAt != null)
+              const Text('Đã đến nhà hàng · Chờ bàn giao món')
+            else
+              ElevatedButton(
+                onPressed: busy ? null : () async {
+                  final ok = await notifier.arrivedRestaurant(order.id);
+                  if (!context.mounted) return;
+                  ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                    content: Text(ok ? 'Đã xác nhận đến nhà hàng. Vui lòng chờ bàn giao món.'
+                        : notifier.currentState.errorMessage ?? 'Chưa thể xác nhận đã đến nhà hàng.'),
+                  ));
+                },
+                child: const Text('Tôi đã đến nhà hàng'),
+              ),
+        ],
+      );
+    }
     if (order.status == OrderStatus.delivering) {
       if (order.deliveryIssueStatus == 'OPEN') {
         return const Padding(
@@ -1353,17 +1322,19 @@ class _DeliveringActions extends StatelessWidget {
 
     return Row(
       children: [
-        Expanded(
-          child: _GhostButton(
-            label: 'Báo sự cố',
-            icon: Icons.report_problem_rounded,
-            loading: busy,
-            onPressed: busy
-                ? null
-                : () => _openIssueSheet(context, order, notifier),
+        if (order.isTakeaway || arrived) ...[
+          Expanded(
+            child: _GhostButton(
+              label: 'Báo sự cố',
+              icon: Icons.report_problem_rounded,
+              loading: busy,
+              onPressed: busy
+                  ? null
+                  : () => _openIssueSheet(context, order, notifier),
+            ),
           ),
-        ),
-        const SizedBox(width: AppSpacing.xs),
+          const SizedBox(width: AppSpacing.xs),
+        ],
         Expanded(
           flex: 2,
           child: _PrimaryButton(
@@ -1474,15 +1445,22 @@ class _PrimaryAction {
 // ─────────────────────── ISSUE SHEET ───────────────────────
 
 class _IssueSheet extends StatefulWidget {
-  const _IssueSheet({required this.order, required this.notifier});
+  const _IssueSheet({required this.order, required this.notifier, this.decline = false});
   final DeliveryOrder order;
   final ShipperHomeController notifier;
+  final bool decline;
 
   @override
   State<_IssueSheet> createState() => _IssueSheetState();
 }
 
 class _IssueSheetState extends State<_IssueSheet> {
+  static const _declineReasons = [
+    'Đang giao đơn khác.',
+    'Phương tiện gặp sự cố.',
+    'Không thể đến nhà hàng kịp.',
+    'Không thể giao đến địa chỉ này.',
+  ];
   static const _reasons = [
     'Không liên lạc được với khách hàng.',
     'Khách hàng cung cấp sai địa chỉ giao.',
@@ -1493,6 +1471,7 @@ class _IssueSheetState extends State<_IssueSheet> {
   ];
   final _controller = TextEditingController();
   String? _selectedReason;
+  String? _error;
   bool _busy = false;
 
   @override
@@ -1506,15 +1485,27 @@ class _IssueSheetState extends State<_IssueSheet> {
         ? _controller.text.trim()
         : _selectedReason ?? '';
     if (reason.isEmpty) return;
-    setState(() => _busy = true);
-    final ok = await widget.notifier.reportIssue(widget.order.id, reason);
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    final reassigned = widget.decline
+        ? await widget.notifier.declineAssignment(widget.order.id, reason)
+        : null;
+    final ok = widget.decline
+        ? reassigned != null
+        : await widget.notifier.reportIssue(widget.order.id, reason);
     if (!mounted) return;
     setState(() => _busy = false);
     if (ok) {
       Navigator.of(context).pop();
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Đơn tạm dừng giao. Đã chuyển sự cố cho quản lý xử lý.')),
+        SnackBar(content: Text(widget.decline
+            ? (reassigned == true ? 'Đã chuyển đơn cho shipper khác.' : 'Đã báo quản lý để phân công lại đơn.')
+            : 'Đơn tạm dừng giao. Đã chuyển sự cố cho quản lý xử lý.')),
       );
+    } else if (widget.decline) {
+      setState(() => _error = widget.notifier.currentState.errorMessage ?? 'Chưa thể từ chối đơn. Vui lòng thử lại.');
     } else if (widget.notifier.currentState.errorMessage != null) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(widget.notifier.currentState.errorMessage!)),
@@ -1538,9 +1529,9 @@ class _IssueSheetState extends State<_IssueSheet> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text(
-              'Báo cáo sự cố giao hàng',
-              style: TextStyle(
+            Text(
+              widget.decline ? 'Từ chối giao đơn ${widget.order.code}' : 'Báo cáo sự cố giao hàng',
+              style: const TextStyle(
                 fontSize: 16,
                 fontWeight: FontWeight.w800,
                 color: AppColors.textPrimary,
@@ -1548,7 +1539,9 @@ class _IssueSheetState extends State<_IssueSheet> {
             ),
             const SizedBox(height: 4),
             Text(
-              'Đơn ${widget.order.code} · chọn lý do để quản lý hỗ trợ',
+              widget.decline
+                  ? 'Hệ thống sẽ tìm shipper thay thế hoặc báo quản lý phân công lại.'
+                  : 'Đơn ${widget.order.code} · chọn lý do để quản lý hỗ trợ',
               style: const TextStyle(
                 fontSize: 12,
                 color: AppColors.textSecondary,
@@ -1562,7 +1555,7 @@ class _IssueSheetState extends State<_IssueSheet> {
               },
               child: Column(
                 children: [
-                  for (final reason in _reasons)
+                  for (final reason in widget.decline ? _declineReasons : _reasons)
                     RadioListTile<String>(
                       dense: true,
                       contentPadding: EdgeInsets.zero,
@@ -1581,14 +1574,20 @@ class _IssueSheetState extends State<_IssueSheet> {
             if (_selectedReason == 'other')
               TextField(
                 controller: _controller,
+                enabled: !_busy,
                 minLines: 2,
                 maxLines: 4,
                 maxLength: 500,
                 onChanged: (_) => setState(() {}),
-                decoration: const InputDecoration(
+                decoration: InputDecoration(
                   labelText: 'Mô tả lý do khác',
-                  hintText: 'Mô tả ngắn gọn sự cố để quản lý hỗ trợ',
+                  hintText: widget.decline ? null : 'Mô tả ngắn gọn sự cố để quản lý hỗ trợ',
                 ),
+              ),
+            if (_error != null)
+              Semantics(
+                liveRegion: true,
+                child: Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
               ),
             const SizedBox(height: AppSpacing.sm),
             Row(
@@ -1606,7 +1605,7 @@ class _IssueSheetState extends State<_IssueSheet> {
                     onPressed: _busy || _selectedReason == null ||
                             (_selectedReason == 'other' && _controller.text.trim().isEmpty)
                         ? null : _submit,
-                    label: const Text('Gửi báo cáo'),
+                    label: Text(_busy ? 'Đang gửi…' : widget.decline ? 'Từ chối đơn' : 'Gửi báo cáo'),
                   ),
                 ),
               ],

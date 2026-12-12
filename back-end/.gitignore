@@ -40,6 +40,7 @@ Thumbs.db
 !/tests/Feature/MarketingBlogProviderFallbackTest.php
 !/tests/Feature/TablePaymentTest.php
 !/tests/Feature/PayPalSandboxTest.php
+!/tests/Feature/OnlineOrderRejectionTest.php
 !/tests/Feature/GoogleLoginTest.php
 !/tests/Feature/ShipperEarningsTest.php
 !/tests/Feature/DeliveryIssueFlowTest.php

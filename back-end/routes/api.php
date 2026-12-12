@@ -598,12 +598,14 @@ Route::middleware(['auth:sanctum', 'staff:MANAGER'])->prefix('staff/online-order
     $controller = \App\Http\Controllers\Api\OnlineOrderController::class;
     Route::post('/{id}/cancellation/approve', [$controller, 'approveCancellation'])->whereNumber('id');
     Route::post('/{id}/refund/confirm', [$controller, 'confirmRefund'])->whereNumber('id');
+    Route::post('/{id}/assign-shipper', [$controller, 'assignShipper'])->whereNumber('id');
     Route::post('/{id}/delivery-issue/resolve', [$controller, 'resolveDeliveryIssue'])->whereNumber('id');
 });
 Route::middleware(['auth:sanctum', 'staff:SHIPPER'])->prefix('staff/deliveries')->group(function () {
     $controller = \App\Http\Controllers\Api\OnlineOrderController::class;
     Route::get('/', [$controller, 'deliveries']);
     Route::get('/earnings', [\App\Http\Controllers\Api\ShipperEarningsController::class, 'index']);
+    Route::post('/{id}/decline-assignment', [$controller, 'declineAssignment'])->whereNumber('id');
     Route::get('/{id}/route', [$controller, 'deliveryRoute'])->whereNumber('id'); // Chỉ đường từ quán → khách
     Route::post('/{id}/pickup',   [$controller, 'pickedUp'])->whereNumber('id');   // Bước 1: Đã lấy món
     Route::post('/{id}/arrived-restaurant', [$controller, 'arrivedRestaurant'])->whereNumber('id');
@@ -613,12 +615,12 @@ Route::middleware(['auth:sanctum', 'staff:SHIPPER'])->prefix('staff/deliveries')
     Route::post('/{id}/return', [$controller, 'confirmDeliveryReturn'])->whereNumber('id');
 });
 
-// Phase 2 — Vị trí shipper (cập nhật định kỳ) + nhận đơn + shipper gần nhất.
+// Vị trí shipper và danh sách shipper gần nhà hàng.
 Route::middleware(['auth:sanctum', 'staff:SHIPPER'])->prefix('staff/deliveries')->group(function () {
     $ctrl = \App\Http\Controllers\Api\ShipperLocationController::class;
     Route::post('/location',      [$ctrl, 'update']);
-    Route::get('/nearby-jobs',   [$ctrl, 'nearbyJobs']);
-    Route::post('/{id}/accept',   [$ctrl, 'accept'])->whereNumber('id');
+    // Older app builds poll this list. Assigned orders are returned by GET /staff/deliveries.
+    Route::get('/nearby-jobs', fn () => response()->json(['success' => true, 'data' => []]));
 });
 Route::middleware(['auth:sanctum', 'staff:MANAGER'])
     ->get('/staff/deliveries/nearest', [\App\Http\Controllers\Api\ShipperLocationController::class, 'nearest']);

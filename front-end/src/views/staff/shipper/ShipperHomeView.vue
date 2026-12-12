@@ -21,26 +21,36 @@ import { useNotificationOrderTarget } from '@/composables/useNotificationOrderTa
  * Không dùng icon — chỉ text + badge màu.
  */
 
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useDeliveriesStore } from '@/stores/onlineOrders'
 import { useStaffStore } from '@/stores/staff'
 import { useShipperLocationStore } from '@/stores/shipperLocation'
 import { formatVND, formatTime, formatDateTime, useToast } from '@/composables/useStaffUtils'
-import { onlineOrders as deliveriesApi, deliveries as deliveriesDeliveryApi, type DeliveryRoute, type DeliveryOrder, type NearbyJob } from '@/api/staff'
-// Sử dụng `deliveriesDeliveryApi.route()` vì endpoint nằm trong nhóm deliveries.
-// `onlineOrders` là nhóm cho manager/cashier; `deliveries` là nhóm cho shipper.
+import { deliveries as deliveriesDeliveryApi, type DeliveryRoute, type DeliveryOrder } from '@/api/staff'
 import ShipperRouteMap from '@/components/ShipperRouteMap.vue'
 
 const deliveriesStore = useDeliveriesStore()
 const staffStore = useStaffStore()
 const locationStore = useShipperLocationStore()
 const { session } = storeToRefs(staffStore)
-const { hasFix, watching, lastError: locationError, permissionDenied, lastSentAt } = storeToRefs(locationStore)
+const { hasFix, lastError: locationError, permissionDenied, lastSentAt } = storeToRefs(locationStore)
 
 const toast = useToast()
-const tab = ref<'nearby' | 'assigned' | 'active' | 'awaiting' | 'failed' | 'recent'>('active')
+const tab = ref<'assigned' | 'active' | 'awaiting' | 'failed' | 'recent'>('assigned')
+const assignedTab = ref<HTMLButtonElement | null>(null)
 const expandedOrderId = ref<number | null>(null)
+const declineDialog = ref<HTMLDialogElement | null>(null)
+const declineOrder = ref<DeliveryOrder | null>(null)
+const declineChoice = ref('')
+const declineReason = ref('')
+const declineError = ref('')
+const declineReasons = [
+    'Đang giao đơn khác.',
+    'Phương tiện gặp sự cố.',
+    'Không thể đến nhà hàng kịp.',
+    'Không thể giao đến địa chỉ này.',
+]
 const issueOrder = ref<{ id: number; code: string } | null>(null)
 const issueChoice = ref('')
 const issueReason = ref('')
@@ -52,13 +62,6 @@ const issueReasons = [
     'Không thể tiếp cận địa điểm giao.',
     'Phương tiện gặp sự cố trên đường giao.',
 ]
-
-/** Đơn ONLINE đang chờ shipper nhận (Phase 2) — xếp theo khoảng cách. */
-const nearbyJobs = ref<NearbyJob[]>([])
-const nearbyLoading = ref(false)
-const nearbyLoaded = ref(false)
-const nearbyError = ref(false)
-const acceptingId = ref<number | null>(null)
 
 /** Modal chỉ đường — mở sau khi bấm "Đã lấy món từ bếp". */
 const routeOrder = ref<DeliveryOrder | null>(null)
@@ -73,10 +76,11 @@ const awaiting = computed(() => list.value.filter(o => o.status === 'DELIVERED')
 const recent = computed(() => list.value.filter(o => o.status === 'COMPLETED'))
 const failed = computed(() => list.value.filter(o => o.status === 'CANCELLED' && o.delivery_issue_status === 'FAILED'))
 
-const assigned = computed(() => list.value.filter(order => (order.order_type === 'TAKEAWAY' || order.shipper_accepted_at) && ['CONFIRMED', 'PREPARING', 'READY', 'READY_NOTIFY_SHIPPER'].includes(order.status)))
+const assignmentStatuses = ['CONFIRMED', 'PREPARING', 'READY', 'READY_NOTIFY_SHIPPER']
+const assigned = computed(() => list.value.filter(order => assignmentStatuses.includes(order.status)))
 const route = useNotificationOrderTarget(() => list.value, order => {
     expandedOrderId.value = order.id
-    if (['CONFIRMED', 'PREPARING', 'READY', 'READY_NOTIFY_SHIPPER'].includes(order.status)) tab.value = order.order_type === 'TAKEAWAY' || order.shipper_accepted_at ? 'assigned' : 'nearby'
+    if (assignmentStatuses.includes(order.status)) tab.value = 'assigned'
     else if (order.status === 'DELIVERING') tab.value = 'active'
     else if (order.status === 'DELIVERED') tab.value = 'awaiting'
     else if (order.delivery_issue_status === 'FAILED') tab.value = 'failed'
@@ -91,6 +95,7 @@ function nextStep(order: DeliveryOrder): string {
     if (order.delivery_issue_status === 'OPEN') return 'Chờ quản lý xử lý sự cố'
     if (order.delivery_issue_status === 'FAILED') return order.picked_up_at && !order.delivery_returned_at ? 'Cần trả hàng về quán' : 'Đã kết thúc giao hàng'
     if (order.status === 'READY_NOTIFY_SHIPPER') return order.shipper_arrived_restaurant_at ? 'Chờ bàn giao món' : 'Đến nhà hàng lấy món'
+    if (assignmentStatuses.includes(order.status)) return 'Chờ bếp chuẩn bị món'
     if (order.status === 'DELIVERING') return !order.picked_up_at ? 'Xác nhận đã lấy món' : order.order_type === 'ONLINE' && !order.arrived_at ? 'Di chuyển đến điểm giao' : 'Giao món cho khách'
     if (order.status === 'DELIVERED') return 'Chờ khách xác nhận'
     return 'Đã hoàn tất'
@@ -211,6 +216,35 @@ function openIssue(id: number, code: string) {
     issueReason.value = ''
 }
 
+async function openDecline(order: DeliveryOrder) {
+    declineOrder.value = order
+    declineChoice.value = ''
+    declineReason.value = ''
+    declineError.value = ''
+    await nextTick()
+    declineDialog.value?.showModal()
+}
+
+async function submitDecline() {
+    const order = declineOrder.value
+    if (!order || busyId.value !== null) return
+    const reason = declineChoice.value === 'other' ? declineReason.value.trim() : declineChoice.value
+    if (!reason) {
+        declineError.value = declineChoice.value === 'other' ? 'Vui lòng mô tả lý do khác.' : 'Vui lòng chọn lý do từ chối.'
+        return
+    }
+    declineError.value = ''
+    const result = await deliveriesStore.declineAssignment(order.id, reason)
+    if (!result) {
+        declineError.value = error.value || 'Chưa thể từ chối đơn. Vui lòng thử lại.'
+        return
+    }
+    declineDialog.value?.close()
+    toast.success(result.reassigned ? 'Đã chuyển đơn cho shipper khác.' : 'Đã báo quản lý để phân công lại đơn.')
+    await nextTick()
+    assignedTab.value?.focus()
+}
+
 async function submitIssue() {
     if (!issueOrder.value) return
     const reason = issueChoice.value === 'other' ? issueReason.value.trim() : issueChoice.value
@@ -262,7 +296,6 @@ onMounted(() => {
 
     // Phase 2 — Theo dõi vị trí định kỳ để hệ thống gán đơn gần nhất.
     locationStore.watchPosition()
-    void loadNearbyJobs()
 })
 
 onUnmounted(() => {
@@ -277,7 +310,7 @@ function onVisibilityChange() {
         locationStore.stopWatching()
     } else {
         locationStore.watchPosition()
-        void loadNearbyJobs()
+        void refresh()
     }
 }
 
@@ -287,52 +320,13 @@ onUnmounted(() => {
     document.removeEventListener('visibilitychange', onVisibilityChange)
 })
 
-/** Tải danh sách đơn đang chờ shipper nhận, xếp theo khoảng cách. */
-async function loadNearbyJobs() {
-    if (!nearbyLoaded.value) nearbyLoading.value = true
-    try {
-        const jobs = await deliveriesDeliveryApi.nearbyJobs()
-        if (JSON.stringify(jobs) !== JSON.stringify(nearbyJobs.value)) nearbyJobs.value = jobs
-        nearbyError.value = false
-    } catch {
-        // Giữ danh sách hiện tại nếu lần cập nhật nền mất kết nối.
-        nearbyError.value = true
-    } finally {
-        nearbyLoaded.value = true
-        nearbyLoading.value = false
-    }
-}
-
-/** Shipper bấm "Nhận đơn" — chỉ 1 shipper nhận được đơn đó. */
-async function handleAccept(job: NearbyJob) {
-    if (acceptingId.value !== null) return
-    acceptingId.value = job.id
-    try {
-        await deliveriesDeliveryApi.accept(job.id)
-        toast.success(`Đã nhận đơn ${job.code}.`)
-        await loadNearbyJobs()
-        await refresh()
-        tab.value = 'assigned'
-        expandedOrderId.value = job.id
-    } catch (e) {
-        const err = e as { response?: { status?: number; data?: { message?: string } } }
-        toast.error(err.response?.data?.message ?? 'Đơn này đã có shipper khác nhận.')
-        await loadNearbyJobs()
-    } finally {
-        acceptingId.value = null
-    }
-}
-
 async function handleArrivedRestaurant(id: number) {
     const updated = await deliveriesStore.arrivedRestaurant(id)
     if (updated) toast.success('Đã xác nhận đến nhà hàng. Vui lòng chờ bàn giao món.')
     else if (error.value) toast.error(error.value)
 }
 
-useStaffLiveRefresh(async () => {
-    await deliveriesStore.fetch(true)
-    if (tab.value === 'nearby') await loadNearbyJobs()
-}, () => !loading.value && busyId.value === null && acceptingId.value === null)
+useStaffLiveRefresh(() => deliveriesStore.fetch(true), () => !loading.value && busyId.value === null)
 </script>
 
 <template>
@@ -370,11 +364,8 @@ useStaffLiveRefresh(async () => {
         </div>
 
         <nav class="tabs" aria-label="Lọc trạng thái đơn">
-            <button type="button" :class="{ active: tab === 'nearby' }" :aria-pressed="tab === 'nearby'" @click="tab = 'nearby'; expandedOrderId = null; void loadNearbyJobs()">
-                Được phân công ({{ nearbyJobs.length }})
-            </button>
-            <button type="button" :class="{ active: tab === 'assigned' }" :aria-pressed="tab === 'assigned'" @click="tab = 'assigned'; expandedOrderId = null">
-                Đơn đã nhận ({{ assigned.length }})
+            <button ref="assignedTab" type="button" :class="{ active: tab === 'assigned' }" :aria-pressed="tab === 'assigned'" @click="tab = 'assigned'; expandedOrderId = null">
+                Được phân công ({{ assigned.length }})
             </button>
             <button type="button" :class="{ active: tab === 'active' }" :aria-pressed="tab === 'active'" @click="tab = 'active'; expandedOrderId = null">
                 Đang giao ({{ active.length }})
@@ -393,39 +384,7 @@ useStaffLiveRefresh(async () => {
         <p v-if="error" class="alert error" role="alert">{{ error }}</p>
         <p v-if="loading && !list.length" class="empty">Đang tải đơn giao hàng…</p>
 
-        <!-- Phase 2 — Danh sách đơn đang chờ shipper nhận, xếp theo khoảng cách -->
-        <div v-if="tab === 'nearby'">
-            <p v-if="nearbyError && nearbyJobs.length" class="sync-note" role="status">Đang hiển thị danh sách đã tải trước đó. <button type="button" @click="loadNearbyJobs">Tải lại</button></p>
-            <p v-if="nearbyLoading" class="empty">Đang tải đơn được phân công…</p>
-            <p v-else-if="nearbyError && !nearbyJobs.length" class="alert error" role="alert">Chưa tải được đơn được phân công. <button type="button" @click="loadNearbyJobs">Thử lại</button></p>
-            <div v-else-if="!nearbyJobs.length" class="empty">
-                <p>Chưa có đơn nào được phân công đang chờ bạn nhận.</p>
-            </div>
-            <ul v-else class="nearby-list">
-                <li v-for="job in nearbyJobs" :key="job.id" class="nearby-item">
-                    <div class="nearby-info">
-                        <strong>{{ job.code }}</strong>
-                        <span>{{ job.recipient_name }} — {{ job.delivery_address }}</span>
-                        <span class="nearby-meta">
-                            {{ formatVND(job.total_amount) }} · {{ job.payment_method === 'COD' ? 'Thu COD' : 'Đã thanh toán' }}
-                            <template v-if="job.distance_km !== null">
-                                · cách bạn {{ job.distance_km.toFixed(2) }} km
-                            </template>
-                        </span>
-                    </div>
-                    <button
-                        class="btn-primary"
-                        type="button"
-                        :disabled="acceptingId !== null"
-                        @click="handleAccept(job)"
-                    >
-                        {{ acceptingId === job.id ? 'Đang nhận…' : job.is_mine ? 'Nhận đơn này' : 'Nhận đơn' }}
-                    </button>
-                </li>
-            </ul>
-        </div>
-
-        <div v-else-if="tab === 'assigned' && !assigned.length" class="empty"><p>Bạn chưa nhận đơn nào đang chờ chế biến hoặc lấy hàng.</p></div>
+        <div v-if="tab === 'assigned' && !assigned.length" class="empty"><p>Chưa có đơn nào được phân công cho bạn.</p></div>
         <div v-else-if="tab === 'active' && !active.length" class="empty">
             <p>Hiện chưa có đơn nào được bàn giao cho bạn. Hãy chờ quản lý / thu ngân phân công.</p>
         </div>
@@ -564,11 +523,12 @@ useStaffLiveRefresh(async () => {
                 </footer>
                 </div>
 
-                <footer v-if="o.order_type === 'ONLINE' && o.status === 'READY_NOTIFY_SHIPPER'" class="actions">
-                    <span v-if="o.shipper_arrived_restaurant_at" class="done-label">Đã đến nhà hàng lúc {{ formatTime(o.shipper_arrived_restaurant_at) }} · Chờ bàn giao món</span>
-                    <button v-else class="btn-primary" type="button" :disabled="busyId === o.id" @click="handleArrivedRestaurant(o.id)">
-                        {{ busyId === o.id ? 'Đang xác nhận…' : 'Tôi đã đến nhà hàng' }}
-                    </button>
+                <footer v-if="o.order_type === 'ONLINE' && assignmentStatuses.includes(o.status)" class="actions">
+                    <button class="btn-ghost" type="button" :disabled="busyId !== null || loading" @click="openDecline(o)">Từ chối đơn</button>
+                    <template v-if="o.status === 'READY_NOTIFY_SHIPPER'">
+                        <span v-if="o.shipper_arrived_restaurant_at" class="done-label">Đã đến nhà hàng lúc {{ formatTime(o.shipper_arrived_restaurant_at) }} · Chờ bàn giao món</span>
+                        <button v-else class="btn-primary" type="button" :disabled="busyId === o.id" @click="handleArrivedRestaurant(o.id)">{{ busyId === o.id ? 'Đang xác nhận…' : 'Tôi đã đến nhà hàng' }}</button>
+                    </template>
                 </footer>
 
                 <!-- Actions: 3 bước -->
@@ -576,7 +536,7 @@ useStaffLiveRefresh(async () => {
                     <span v-if="o.delivery_issue_status === 'OPEN'" class="note-info">Không xác nhận giao thành công khi sự cố chưa được xử lý. Hãy chờ quản lý liên hệ.</span>
                     <!-- Chưa lấy món -->
                     <template v-else-if="!o.picked_up_at">
-                        <button class="btn-ghost" :disabled="busyId === o.id" @click="openIssue(o.id, o.code)">
+                        <button v-if="o.order_type === 'TAKEAWAY'" class="btn-ghost" :disabled="busyId === o.id" @click="openIssue(o.id, o.code)">
                             Báo cáo sự cố
                         </button>
                         <button class="btn-primary" :disabled="busyId === o.id" @click="handlePickup(o.id)">
@@ -586,9 +546,6 @@ useStaffLiveRefresh(async () => {
 
                     <!-- Đã lấy, chưa tới (ONLINE: cần bấm arrived; TAKEAWAY: skip sang complete -->
                     <template v-else-if="o.picked_up_at && !o.arrived_at && o.order_type === 'ONLINE'">
-                        <button class="btn-ghost" :disabled="busyId === o.id" @click="openIssue(o.id, o.code)">
-                            Báo cáo sự cố
-                        </button>
                         <button class="btn-primary" :disabled="busyId === o.id" @click="handleArrived(o.id)">
                             Đã tới điểm giao
                         </button>
@@ -625,6 +582,36 @@ useStaffLiveRefresh(async () => {
         </div>
 
         <Teleport to="body">
+            <dialog
+                ref="declineDialog"
+                class="modal decline-dialog"
+                aria-labelledby="decline-title"
+                @cancel="busyId !== null && $event.preventDefault()"
+                @close="declineOrder = null"
+            >
+                <form v-if="declineOrder" @submit.prevent="submitDecline">
+                    <h3 id="decline-title">Từ chối giao đơn {{ declineOrder.code }}</h3>
+                    <p class="modal-sub">Hệ thống sẽ tìm shipper thay thế hoặc báo quản lý phân công lại.</p>
+                    <fieldset class="issue-options" :disabled="busyId !== null">
+                        <legend>Lý do từ chối</legend>
+                        <label v-for="reason in declineReasons" :key="reason" class="issue-option" :class="{ selected: declineChoice === reason }">
+                            <input v-model="declineChoice" type="radio" name="decline-reason" :value="reason" />{{ reason }}
+                        </label>
+                        <label class="issue-option" :class="{ selected: declineChoice === 'other' }">
+                            <input v-model="declineChoice" type="radio" name="decline-reason" value="other" />Lý do khác
+                        </label>
+                    </fieldset>
+                    <div v-if="declineChoice === 'other'" class="issue-other">
+                        <label for="decline-other">Mô tả lý do khác</label>
+                        <textarea id="decline-other" v-model="declineReason" rows="3" maxlength="500" :disabled="busyId !== null" required />
+                    </div>
+                    <p v-if="declineError" class="alert error" role="alert">{{ declineError }}</p>
+                    <footer class="modal-actions">
+                        <button type="button" class="btn-ghost" :disabled="busyId !== null" @click="declineDialog?.close()">Quay lại</button>
+                        <button type="submit" class="btn-primary" :disabled="busyId !== null || loading">{{ busyId !== null ? 'Đang gửi…' : 'Xác nhận từ chối' }}</button>
+                    </footer>
+                </form>
+            </dialog>
             <div v-if="issueOrder" class="modal-layer" @click.self="issueOrder = null">
                 <form class="modal" @submit.prevent="submitIssue">
                     <h3>Báo cáo sự cố - {{ issueOrder.code }}</h3>
@@ -762,30 +749,8 @@ useStaffLiveRefresh(async () => {
 .location-text { font-size: 13px; color: var(--color-gray-600, #555); }
 .location-text--warn { color: #b45309; }
 
-/* Phase 2 — Danh sách đơn gần nhất */
-.nearby-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
-.nearby-item {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    padding: 16px;
-    border: 1px solid var(--color-gray-200, #eee);
-    border-left: 4px solid var(--color-chili-red, #d71920);
-    border-radius: 12px;
-    background: white;
-}
-.nearby-info { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
-.nearby-info strong { font-size: 15px; }
-.nearby-info span { font-size: 13px; color: var(--color-gray-600, #555); overflow-wrap: anywhere; }
-.nearby-meta { font-size: 12px; color: var(--color-gray-500, #777); }
-.nearby-item .btn-primary { flex: 0 0 auto; min-width: 96px; padding: 10px 14px; border-radius: 8px; font-weight: 600; cursor: pointer; border: 1px solid var(--color-chili-red, #d71920); background: var(--color-chili-red, #d71920); color: white; }
-.nearby-item .btn-primary:disabled { opacity: .6; cursor: not-allowed; }
-
 .alert { padding: 12px 16px; border-radius: 8px; }
 .alert.error { background: #fee2e2; color: #991b1b; border: 1px solid #fecaca; }
-.sync-note { margin: 0 0 10px; color: #755b4b; font-size: 13px; }
-.sync-note button { border: 0; background: transparent; color: #aa1822; font: inherit; font-weight: 700; cursor: pointer; text-decoration: underline; }
 .empty { text-align: center; padding: 48px 24px; color: var(--color-gray-500, #777); }
 
 .orders { display: grid; gap: 10px; }
@@ -878,6 +843,8 @@ useStaffLiveRefresh(async () => {
 .modal-layer { position: fixed; inset: 0; padding: 16px; background: rgba(0, 0, 0, .45); display: flex; align-items: center; justify-content: center; z-index: 1000; }
 .modal { max-height: calc(100dvh - 32px); overflow-y: auto; background: white; border-radius: 12px; padding: 24px; max-width: 480px; width: 90%; }
 .modal h3 { margin: 0 0 8px; }
+.decline-dialog { box-sizing: border-box; border: 0; width: min(480px, calc(100% - 32px)); color: #241a1a; }
+.decline-dialog::backdrop { background: rgba(0, 0, 0, .45); }
 .modal-sub { color: var(--color-gray-600, #555); font-size: 13px; margin: 0 0 12px; }
 .modal textarea { width: 100%; padding: 10px; border-radius: 8px; border: 1px solid var(--color-gray-200, #eee); font: inherit; resize: vertical; box-sizing: border-box; }
 .issue-options { display: grid; gap: 7px; margin: 0; padding: 0; border: 0; }

@@ -134,7 +134,9 @@ class OrderRepository {
       return ConfirmReceiptResult(
         order: OrderDetail.fromJson(data),
         loyaltyPoints: (body['loyalty_points'] as num?)?.toInt() ?? 0,
-        pointsAwarded: (body['points_awarded'] as num?)?.toInt() ?? 0,
+        pointsAwarded: (body['points_awarded'] as num?)?.toInt() ??
+            (data['points_awarded'] as num?)?.toInt() ??
+            0,
       );
     } on DioException catch (e) {
       throw apiExceptionFromDio(e);

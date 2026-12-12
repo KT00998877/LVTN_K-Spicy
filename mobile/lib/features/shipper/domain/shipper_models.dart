@@ -42,38 +42,6 @@ class ShipperStats {
   }
 }
 
-class NearbyJob {
-  const NearbyJob({
-    required this.id,
-    required this.code,
-    this.recipientName,
-    this.deliveryAddress,
-    required this.totalAmount,
-    required this.paymentMethod,
-    this.distanceKm,
-    required this.isMine,
-  });
-  final int id;
-  final String code;
-  final String? recipientName;
-  final String? deliveryAddress;
-  final double totalAmount;
-  final String paymentMethod;
-  final double? distanceKm;
-  final bool isMine;
-
-  factory NearbyJob.fromJson(Map<String, dynamic> json) => NearbyJob(
-    id: (json['id'] as num).toInt(),
-    code: (json['code'] ?? '').toString(),
-    recipientName: _asString(json['recipient_name']),
-    deliveryAddress: _asString(json['delivery_address']),
-    totalAmount: (json['total_amount'] as num?)?.toDouble() ?? 0,
-    paymentMethod: (json['payment_method'] ?? '').toString(),
-    distanceKm: (json['distance_km'] as num?)?.toDouble(),
-    isMine: json['is_mine'] == true,
-  );
-}
-
 /// Đơn của shipper — dùng cho tab list + cards
 class DeliveryOrder {
   DeliveryOrder({
@@ -101,6 +69,7 @@ class DeliveryOrder {
     required this.deliveryReturnedAt,
     required this.payment,
     this.deliveryCashFlow,
+    this.shipperArrivedRestaurantAt,
   });
 
   final int id;
@@ -112,6 +81,7 @@ class DeliveryOrder {
   final List<DeliveryOrderItem> items;
   final DateTime? placedAt;
   final DateTime? handedOverAt;
+  final DateTime? shipperArrivedRestaurantAt;
   final DateTime? pickedUpAt;
   final DateTime? arrivedAt;
   final DateTime? deliveredAt;
@@ -137,6 +107,11 @@ class DeliveryOrder {
 
   bool get isOnline => orderType == OrderType.online;
   bool get isTakeaway => orderType == OrderType.takeaway;
+  bool get isAwaitingHandover => switch (status) {
+    OrderStatus.confirmed || OrderStatus.preparing || OrderStatus.ready ||
+    OrderStatus.readyNotifyShipper => true,
+    _ => false,
+  };
 
   /// Có toạ độ để mở map
   bool get hasCoordinates =>
@@ -164,6 +139,7 @@ class DeliveryOrder {
       items: items,
       placedAt: _parseDate(json['placed_at']),
       handedOverAt: _parseDate(json['handed_over_at']),
+      shipperArrivedRestaurantAt: _parseDate(json['shipper_arrived_restaurant_at']),
       pickedUpAt: _parseDate(json['picked_up_at']),
       arrivedAt: _parseDate(json['arrived_at']),
       deliveredAt: _parseDate(json['delivered_at']),

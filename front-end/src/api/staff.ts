@@ -878,6 +878,8 @@ export interface OrderCancellationRequestInfo {
 
 export type PaymentMethod = 'COD' | 'PREPAID'
 
+export type DeliveryIssueAction = 'RETRY' | 'FAIL' | 'FAIL_CUSTOMER_REFUSED'
+
 export interface DeliveryOrder {
     id: number
     code: string
@@ -928,6 +930,7 @@ export interface DeliveryOrder {
     shipper_name: string | null
     delivery_issue: string | null
     delivery_issue_status: 'OPEN' | 'RESOLVED' | 'FAILED' | null
+    customer_refused_delivery: boolean
     delivery_returned_at: string | null
     payment: {
         invoice_id: number
@@ -939,24 +942,8 @@ export interface DeliveryOrder {
         provider?: 'vnpay' | 'paypal' | null
     } | null
     cancellation_request: OrderCancellationRequestInfo | null
+    refund_pending: boolean
     events: DeliveryEvent[]
-}
-
-/**
- * Đơn ONLINE đang chờ shipper nhận (Phase 2).
- * `distance_km` = khoảng cách từ vị trí hiện tại của shipper tới điểm giao.
- */
-export interface NearbyJob {
-    id: number
-    code: string
-    recipient_name: string | null
-    delivery_address: string | null
-    delivery_latitude: number | null
-    delivery_longitude: number | null
-    total_amount: number
-    payment_method: PaymentMethod
-    distance_km: number | null
-    is_mine: boolean
 }
 
 /**
@@ -1034,9 +1021,16 @@ export const onlineOrders = {
         return res.data.data
     },
 
-    async resolveDeliveryIssue(id: number, action: 'RETRY' | 'FAIL'): Promise<DeliveryOrder> {
+    async resolveDeliveryIssue(id: number, action: DeliveryIssueAction): Promise<DeliveryOrder> {
         const res = await apiClient.post<{ success: boolean; data: DeliveryOrder }>(
             `/staff/online-orders/${id}/delivery-issue/resolve`, { action },
+        )
+        return res.data.data
+    },
+
+    async assignShipper(id: number, shipperId: number): Promise<DeliveryOrder> {
+        const res = await apiClient.post<{ success: boolean; data: DeliveryOrder }>(
+            `/staff/online-orders/${id}/assign-shipper`, { shipper_id: shipperId },
         )
         return res.data.data
     },
@@ -1134,21 +1128,9 @@ export const deliveries = {
         await apiClient.post('/staff/deliveries/location', payload)
     },
 
-    /**
-     * POST /api/staff/deliveries/{id}/accept — shipper xác nhận nhận đơn (Phase 2).
-     * Chỉ 1 shipper nhận được; shipper khác sẽ nhận lỗi 409.
-     */
-    async accept(id: number): Promise<void> {
-        await apiClient.post(`/staff/deliveries/${id}/accept`)
-    },
-
-    /**
-     * GET /api/staff/deliveries/nearby-jobs — các đơn ONLINE đang chờ shipper nhận,
-     * sắp theo khoảng cách từ vị trí hiện tại (Phase 2).
-     */
-    async nearbyJobs(): Promise<NearbyJob[]> {
-        const res = await apiClient.get<{ success: boolean; data: NearbyJob[] }>(
-            '/staff/deliveries/nearby-jobs',
+    async declineAssignment(id: number, reason: string): Promise<{ reassigned: boolean }> {
+        const res = await apiClient.post<{ success: boolean; data: { reassigned: boolean } }>(
+            `/staff/deliveries/${id}/decline-assignment`, { reason },
         )
         return res.data.data
     },

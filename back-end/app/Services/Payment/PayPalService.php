@@ -131,6 +131,7 @@ class PayPalService
                 // Mobile may resume without a browser callback. The authenticated owner
                 // can finish only after PayPal confirms approval of this exact order.
                 $canCapture = $token !== null || ($payment->raw_response['platform'] ?? 'web') === 'mobile';
+                $cancel = $cancel || $order->status === 'CANCELLED';
                 $this->resolvePending($order, $invoice, $payment, $canCapture && !$cancel, $cancel);
             }
 

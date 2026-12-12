@@ -23,7 +23,7 @@ import { storeToRefs } from 'pinia'
 import { useOnlineOrdersStore } from '@/stores/onlineOrders'
 import { useStaffStore } from '@/stores/staff'
 import { onlineOrders } from '@/api/staff'
-import type { DeliveryOrder, NearestShipper } from '@/api/staff'
+import type { DeliveryIssueAction, DeliveryOrder, NearestShipper } from '@/api/staff'
 import { formatVND, formatDateTime, formatTime, useToast } from '@/composables/useStaffUtils'
 import { useAppDialog } from '@/composables/useAppDialog'
 
@@ -35,19 +35,26 @@ const appDialog = useAppDialog()
 const { orders, shippers, loading, busyId, error } = storeToRefs(store)
 const isManager = computed(() => staffStore.hasRole('MANAGER'))
 
-const tab = ref<'pending' | 'preparing' | 'ready' | 'issues' | 'delivering' | 'delivered' | 'done'>('pending')
+type OrderTab = 'pending' | 'preparing' | 'ready' | 'issues' | 'delivering' | 'refunds' | 'done'
+const tab = ref<OrderTab>('pending')
+
+function orderTab(order: DeliveryOrder): OrderTab {
+    if (order.refund_pending) return 'refunds'
+    if (order.status === 'PENDING') return 'pending'
+    if (['CONFIRMED', 'PREPARING', 'READY'].includes(order.status)) return 'preparing'
+    if (order.status === 'READY_NOTIFY_SHIPPER') return 'ready'
+    if (order.delivery_issue_status === 'OPEN') return 'issues'
+    if (order.status === 'DELIVERING') return 'delivering'
+    return 'done'
+}
+
 const route = useNotificationOrderTarget(() => orders.value, order => {
-    if (order.status === 'PENDING') tab.value = 'pending'
-    else if (['CONFIRMED', 'PREPARING', 'READY'].includes(order.status)) tab.value = 'preparing'
-    else if (order.status === 'READY_NOTIFY_SHIPPER') tab.value = 'ready'
-    else if (order.delivery_issue_status === 'OPEN') tab.value = 'issues'
-    else if (order.status === 'DELIVERING') tab.value = 'delivering'
-    else if (order.status === 'DELIVERED') tab.value = 'delivered'
-    else tab.value = 'done'
+    tab.value = orderTab(order)
 })
 
 
 const confirmTarget = ref<DeliveryOrder | null>(null)
+const reassigning = computed(() => confirmTarget.value !== null && confirmTarget.value.status !== 'PENDING')
 /** null = để backend tự gán shipper gần nhất (Phase 2). */
 const confirmShipperId = ref<number | null>(null)
 /** Shipper đang rảnh + khoảng cách từ nhà hàng (Phase 2). */
@@ -61,54 +68,44 @@ function nearestDistance(shipperId: number): number | null {
 const rejectTarget = ref<DeliveryOrder | null>(null)
 const rejectReason = ref('')
 
-async function resolveIssue(o: DeliveryOrder, action: 'RETRY' | 'FAIL') {
+const customerRefusalReason = 'Khách hàng từ chối nhận đơn.'
+
+async function resolveIssue(o: DeliveryOrder, action: DeliveryIssueAction) {
+    const explicitRefusal = action === 'FAIL_CUSTOMER_REFUSED'
+    const customerRefused = explicitRefusal || o.delivery_issue === customerRefusalReason
     const confirmed = await appDialog.confirm({
-        title: action === 'RETRY' ? `Cho phép giao tiếp đơn ${o.code}?` : `Kết thúc giao thất bại đơn ${o.code}?`,
+        title: action === 'RETRY' ? `Cho phép giao tiếp đơn ${o.code}?`
+            : explicitRefusal ? `Xác nhận khách từ chối nhận đơn ${o.code}?` : `Kết thúc giao thất bại đơn ${o.code}?`,
         message: action === 'RETRY'
             ? 'Shipper sẽ được tiếp tục giao đơn này. Hãy xác nhận đã liên hệ khách và shipper trước khi cho giao tiếp.'
-            : o.delivery_issue === 'Khách hàng từ chối nhận đơn.'
-                ? `${o.payment_method === 'COD' ? 'Khách boom đơn COD: khóa COD đến khi quản lý mở, trừ điểm tương ứng đơn và cộng 20.000đ vào đơn đặt tiếp theo.' : 'Khách từ chối đơn đã thanh toán: không hoàn tiền và không phạt thêm.'}${o.picked_up_at ? ' Shipper cần mang hàng về quán.' : ''}`
-            : o.payment_method === 'PREPAID' && !o.payment?.is_simulated
-                ? `Đơn sẽ bị hủy, món đã chế biến không nhập lại kho. Khoản thanh toán thực sẽ chờ xác nhận hoàn tiền riêng.${o.picked_up_at ? ' Yêu cầu shipper mang hàng về quán.' : ''}`
-                : `Đơn sẽ bị hủy, món đã chế biến không nhập lại kho. Khách sẽ được thông báo.${o.picked_up_at ? ' Shipper cần mang hàng về quán.' : ''}`,
-        confirmLabel: action === 'RETRY' ? 'Tiếp tục giao' : 'Xác nhận giao thất bại',
+            : customerRefused
+                ? `${o.payment_method === 'COD' ? ' Xác nhận khách không nhận đơn: khóa COD đến khi quản lý mở, trừ điểm và phạt 20.000đ vào lần đơn đặt tiếp theo.' : 'Khách từ chối đơn thanh toán trực tuyến: không hoàn tiền, khách tự chịu phí đơn hàng.'}${o.picked_up_at ? ' Shipper cần mang hàng về quán.' : ''}`
+                : o.payment_method === 'PREPAID' && !o.payment?.is_simulated
+                    ? `Đơn sẽ bị hủy, món đã chế biến không nhập lại kho. Khoản thanh toán thực sẽ chờ xác nhận hoàn tiền riêng.${o.picked_up_at ? ' Yêu cầu shipper mang hàng về quán.' : ''}`
+                    : '',
+        confirmLabel: action === 'RETRY' ? 'Tiếp tục giao' : explicitRefusal ? 'Xác nhận và khóa COD' : 'Xác nhận giao thất bại',
         cancelLabel: 'Để sau',
-        tone: action === 'FAIL' ? 'danger' : 'default',
+        tone: action === 'RETRY' ? 'default' : 'danger',
     })
     if (!confirmed) return
     const updated = await store.resolveDeliveryIssue(o.id, action)
-    if (updated) toast.success(action === 'RETRY' ? 'Đã cho phép shipper tiếp tục giao.' : 'Đã kết thúc đơn giao thất bại và thông báo cho khách.')
+    if (updated) toast.success(action === 'RETRY' ? 'Đã cho phép shipper tiếp tục giao.'
+        : customerRefused && o.payment_method === 'COD' && o.customer_id ? 'Đã kết thúc giao hàng và khóa COD của khách.'
+            : 'Đã kết thúc đơn giao thất bại và thông báo cho khách.')
     else if (error.value) toast.error(error.value)
 }
 
 const handoverTarget = ref<DeliveryOrder | null>(null)
 const handoverShipperId = ref<number | null>(null)
 
-const visibleOrders = computed<DeliveryOrder[]>(() => {
-    const list = orders.value
-    switch (tab.value) {
-        case 'pending':    return list.filter(o => o.status === 'PENDING')
-        case 'preparing':  return list.filter(o => ['CONFIRMED', 'PREPARING', 'READY'].includes(o.status))
-        case 'ready':      return list.filter(o => o.status === 'READY_NOTIFY_SHIPPER')
-        case 'issues':     return list.filter(o => o.delivery_issue_status === 'OPEN')
-        case 'delivering': return list.filter(o => o.status === 'DELIVERING' && o.delivery_issue_status !== 'OPEN')
-        case 'delivered':  return list.filter(o => o.status === 'DELIVERED')
-        case 'done':       return list.filter(o => ['COMPLETED', 'CANCELLED'].includes(o.status))
+const ordersByTab = computed(() => {
+    const groups: Record<OrderTab, DeliveryOrder[]> = {
+        pending: [], preparing: [], ready: [], issues: [], delivering: [], refunds: [], done: [],
     }
+    for (const order of orders.value) groups[orderTab(order)].push(order)
+    return groups
 })
-
-const counts = computed(() => {
-    const list = orders.value
-    return {
-        pending:    list.filter(o => o.status === 'PENDING').length,
-        preparing:  list.filter(o => ['CONFIRMED', 'PREPARING', 'READY'].includes(o.status)).length,
-        ready:     list.filter(o => o.status === 'READY_NOTIFY_SHIPPER').length,
-        issues:   list.filter(o => o.delivery_issue_status === 'OPEN').length,
-        delivering: list.filter(o => o.status === 'DELIVERING' && o.delivery_issue_status !== 'OPEN').length,
-        delivered: list.filter(o => o.status === 'DELIVERED').length,
-        done:      list.filter(o => ['COMPLETED', 'CANCELLED'].includes(o.status)).length,
-    }
-})
+const visibleOrders = computed(() => ordersByTab.value[tab.value])
 
 
 
@@ -136,7 +133,7 @@ async function handleConfirm(o: DeliveryOrder) {
 async function approveCancellation(o: DeliveryOrder) {
     const confirmed = await appDialog.confirm({
         title: `Duyệt hủy đơn ${o.code}?`,
-        message: o.payment_method === 'PREPAID' && !o.payment?.is_simulated
+        message: o.refund_pending
             ? 'Đơn sẽ chuyển sang Đã hủy. Sau đó bạn cần xử lý hoàn tiền qua cổng đã thanh toán.'
             : 'Đơn sẽ chuyển sang Đã hủy và khách hàng sẽ được thông báo.',
         confirmLabel: 'Duyệt hủy đơn',
@@ -146,7 +143,7 @@ async function approveCancellation(o: DeliveryOrder) {
     if (!confirmed) return
 
     const updated = await store.approveCancellation(o.id)
-    if (updated) toast.success(updated.cancellation_request?.status === 'APPROVED'
+    if (updated) toast.success(updated.refund_pending
         ? `Đã duyệt hủy đơn ${updated.code}. Vui lòng xác nhận hoàn tiền.`
         : `Đã hủy đơn ${updated.code}.`)
     else if (error.value) toast.error(error.value)
@@ -180,6 +177,15 @@ async function loadNearestShippers() {
 
 async function submitConfirm() {
     if (!confirmTarget.value || busyId.value !== null) return
+    if (reassigning.value) {
+        if (confirmShipperId.value === null) return
+        const order = await store.assignShipper(confirmTarget.value.id, confirmShipperId.value)
+        if (order) {
+            toast.success(`Đã phân công lại đơn ${order.code}.`)
+            confirmTarget.value = null
+        } else if (error.value) toast.error(error.value)
+        return
+    }
     // confirmShipperId === null → backend tự gán shipper gần nhất.
     const shipperId = confirmShipperId.value ?? undefined
     const ok = await store.confirm(confirmTarget.value.id, shipperId)
@@ -191,6 +197,17 @@ async function submitConfirm() {
         )
         confirmTarget.value = null
     } else if (error.value) toast.error(error.value)
+}
+
+function needsShipper(order: DeliveryOrder): boolean {
+    return order.order_type === 'ONLINE' && !order.shipper_id &&
+        ['CONFIRMED', 'PREPARING', 'READY', 'READY_NOTIFY_SHIPPER'].includes(order.status)
+}
+
+function openReassign(order: DeliveryOrder) {
+    confirmTarget.value = order
+    confirmShipperId.value = null
+    void loadNearestShippers()
 }
 
 function openReject(o: DeliveryOrder) {
@@ -206,7 +223,7 @@ async function submitReject() {
     }
     const ok = await store.reject(rejectTarget.value.id, rejectReason.value.trim())
     if (ok) {
-        toast.success('�ã từ chối đơn.')
+        toast.success('Đã từ chối đơn.')
         rejectTarget.value = null
     } else if (error.value) {
         toast.error(error.value)
@@ -231,15 +248,15 @@ async function submitHandover() {
 
 function pillFor(o: DeliveryOrder): { label: string; cls: string } {
     switch (o.status) {
-        case 'PENDING':    return { label: 'Chờ xác nhận', cls: 'pill pill-amber' }
-        case 'CONFIRMED':  return { label: 'Đã xác nhận', cls: 'pill pill-blue' }
-        case 'PREPARING':  return { label: 'Đang chế biến', cls: 'pill pill-orange' }
+        case 'PENDING': return { label: 'Chờ xác nhận', cls: 'pill pill-amber' }
+        case 'CONFIRMED': return { label: 'Đã xác nhận', cls: 'pill pill-blue' }
+        case 'PREPARING': return { label: 'Đang chế biến', cls: 'pill pill-orange' }
         case 'READY_NOTIFY_SHIPPER': return { label: 'Sẵn sàng giao', cls: 'pill pill-cyan' }
         case 'DELIVERING': return { label: 'Đang giao', cls: 'pill pill-blue' }
-        case 'DELIVERED':  return { label: 'Chờ khách xác nhận', cls: 'pill pill-cyan' }
-        case 'COMPLETED':  return { label: 'Hoàn thành', cls: 'pill pill-green' }
-        case 'CANCELLED':  return { label: 'Đã hủy', cls: 'pill pill-red' }
-        default:           return { label: o.status, cls: 'pill pill-gray' }
+        case 'DELIVERED': return { label: 'Chờ khách xác nhận', cls: 'pill pill-cyan' }
+        case 'COMPLETED': return { label: 'Hoàn thành', cls: 'pill pill-green' }
+        case 'CANCELLED': return { label: o.customer_refused_delivery ? 'Bom hàng' : 'Đã hủy', cls: 'pill pill-red' }
+        default: return { label: o.status, cls: 'pill pill-gray' }
     }
 }
 
@@ -284,27 +301,27 @@ useStaffLiveRefresh(() => Promise.all([store.fetchOrders(undefined, true), store
         </header>
 
 
-        <nav class="tabs">
+        <nav class="tabs" aria-label="Danh sách đơn theo trạng thái">
             <button :class="{ active: tab === 'pending' }" @click="tab = 'pending'">
-                Chờ xác nhận ({{ counts.pending }})
+                Chờ xác nhận ({{ ordersByTab.pending.length }})
             </button>
             <button :class="{ active: tab === 'preparing' }" @click="tab = 'preparing'">
-                Đã xác nhận / Chế biến ({{ counts.preparing }})
+                Đã xác nhận / Chế biến ({{ ordersByTab.preparing.length }})
             </button>
             <button :class="{ active: tab === 'ready' }" @click="tab = 'ready'">
-                Sẵn sàng giao ({{ counts.ready }})
+                Sẵn sàng giao ({{ ordersByTab.ready.length }})
             </button>
             <button :class="{ active: tab === 'delivering' }" @click="tab = 'delivering'">
-                Đang giao ({{ counts.delivering }})
+                Đang giao ({{ ordersByTab.delivering.length }})
             </button>
             <button :class="{ active: tab === 'issues' }" @click="tab = 'issues'">
-                Cần xử lý sự cố ({{ counts.issues }})
+                Cần xử lý sự cố ({{ ordersByTab.issues.length }})
             </button>
-            <button :class="{ active: tab === 'delivered' }" @click="tab = 'delivered'">
-                Chờ khách xác nhận ({{ counts.delivered }})
+            <button :class="{ active: tab === 'refunds' }" @click="tab = 'refunds'">
+                Giải quyết hoàn tiền ({{ ordersByTab.refunds.length }})
             </button>
             <button :class="{ active: tab === 'done' }" @click="tab = 'done'">
-                Hoàn tất / Đã hủy ({{ counts.done }})
+                Lịch sử đơn ({{ ordersByTab.done.length }})
             </button>
         </nav>
 
@@ -312,11 +329,12 @@ useStaffLiveRefresh(() => Promise.all([store.fetchOrders(undefined, true), store
         <p v-if="loading && !orders.length" class="empty">Đang tải danh sách đơn giao hàng…</p>
 
         <div v-else-if="!visibleOrders.length" class="empty">
-            <p>Chưa có đơn nào trong tab này.</p>
+            <p>{{ tab === 'refunds' ? 'Không có đơn cần xử lý hoàn tiền.' : 'Chưa có đơn nào trong tab này.' }}</p>
         </div>
 
         <div v-else class="orders">
-            <article v-for="o in visibleOrders" :key="o.id" class="order-card" :id="`staff-order-${o.id}`" tabindex="-1" :class="{ linked: Number(route.query.order_id) === o.id }">
+            <article v-for="o in visibleOrders" :key="o.id" class="order-card" :id="`staff-order-${o.id}`" tabindex="-1"
+                :class="{ linked: Number(route.query.order_id) === o.id }">
                 <header class="order-head">
                     <div class="left">
                         <span class="order-code">{{ o.code }}</span>
@@ -325,10 +343,7 @@ useStaffLiveRefresh(() => Promise.all([store.fetchOrders(undefined, true), store
                         <span class="pill" :class="o.payment_method === 'COD' ? 'pill-orange' : 'pill-blue'">
                             {{ paymentMethodLabel(o.payment_method) }}
                         </span>
-                        <span
-                            class="pill"
-                            :class="o.payment?.status === 'PAID' ? 'pill-green' : 'pill-amber'"
-                        >
+                        <span class="pill" :class="o.payment?.status === 'PAID' ? 'pill-green' : 'pill-amber'">
                             {{ paymentLabel(o) }}
                         </span>
                     </div>
@@ -353,43 +368,57 @@ useStaffLiveRefresh(() => Promise.all([store.fetchOrders(undefined, true), store
                     <div>
                         <strong>Shipper báo giao không thành công · Chờ quản lý quyết định</strong>
                         <p>{{ o.delivery_issue }}</p>
-                        <p>Liên hệ khách và shipper để xác minh trước khi chọn bước tiếp theo. Shipper đang tạm dừng giao.</p>
+                        <p>Liên hệ khách và shipper để xác minh trước khi chọn bước tiếp theo. Shipper đang tạm dừng
+                            giao.</p>
                     </div>
                 </section>
-                <section v-else-if="o.delivery_issue_status === 'FAILED'" class="cancellation-flow is-approved" role="status">
+                <section v-else-if="o.delivery_issue_status === 'FAILED'" class="cancellation-flow is-approved"
+                    role="status">
                     <div>
-                        <strong>Giao thất bại · {{ !o.picked_up_at ? 'Chưa lấy hàng từ quán' : o.delivery_returned_at ? 'Shipper đã xác nhận trả hàng' : 'Chờ shipper trả hàng về quán' }}</strong>
+                        <strong>Giao thất bại · {{ !o.picked_up_at ? 'Chưa lấy hàng từ quán' : o.delivery_returned_at ?
+                            'Shipper đã xác nhận trả hàng' : 'Chờ shipper trả hàng về quán' }}</strong>
                         <p>{{ o.delivery_issue }}</p>
-                        <p>Quản lý cần đối soát hàng và tiền với shipper{{ o.cancellation_request?.status === 'APPROVED' ? ', sau đó xác nhận hoàn tiền cho khách' : '' }}.</p>
+                        <p>Quản lý cần đối soát hàng và tiền với shipper{{ o.cancellation_request?.status === 'APPROVED'
+                            ? ', sau đó xác nhận hoàn tiền cho khách' : '' }}.</p>
                     </div>
                 </section>
                 <section v-if="o.delivery_cash_flow" class="info-grid" aria-label="Tiền bàn giao shipper">
-                    <div v-if="o.payment_method === 'COD'"><span>Shipper trả quán</span><strong>{{ formatVND(o.delivery_cash_flow.pay_to_restaurant) }}</strong></div>
-                    <div v-else><span>Trả shipper</span><strong>{{ formatVND(o.delivery_cash_flow.collect_from_restaurant) }}</strong></div>
-                    <div v-if="o.payment_method === 'COD'"><span>Shipper thu khách</span><strong>{{ formatVND(o.delivery_cash_flow.collect_from_customer) }}</strong></div>
-                    <div v-if="o.payment_method === 'COD' && o.delivery_cash_flow.collect_from_restaurant > 0"><span>Trả shipper</span><strong>{{ formatVND(o.delivery_cash_flow.collect_from_restaurant) }}</strong></div>
+                    <div v-if="o.payment_method === 'COD'"><span>Shipper trả quán</span><strong>{{
+                        formatVND(o.delivery_cash_flow.pay_to_restaurant) }}</strong></div>
+                    <div v-else><span>Trả shipper</span><strong>{{
+                        formatVND(o.delivery_cash_flow.collect_from_restaurant) }}</strong></div>
+                    <div v-if="o.payment_method === 'COD'"><span>Shipper thu khách</span><strong>{{
+                        formatVND(o.delivery_cash_flow.collect_from_customer) }}</strong></div>
+                    <div v-if="o.payment_method === 'COD' && o.delivery_cash_flow.collect_from_restaurant > 0"><span>Trả
+                            shipper</span><strong>{{ formatVND(o.delivery_cash_flow.collect_from_restaurant) }}</strong>
+                    </div>
                 </section>
 
-                <section
-                    v-if="o.cancellation_request"
-                    class="cancellation-flow"
+                <section v-if="o.cancellation_request" class="cancellation-flow"
                     :class="`is-${o.cancellation_request.status.toLowerCase()}`"
-                    aria-label="Trạng thái yêu cầu hủy đơn"
-                >
+                    aria-label="Trạng thái yêu cầu hủy đơn">
                     <div>
                         <strong>
-                            <template v-if="o.cancellation_request.status === 'PENDING'">Khách yêu cầu hủy đơn</template>
-                            <template v-else-if="o.cancellation_request.status === 'APPROVED'">{{ o.payment_method === 'PREPAID' && !o.payment?.is_simulated ? 'Đã duyệt hủy · Chờ hoàn tiền' : 'Đã duyệt hủy đơn' }}</template>
+                            <template v-if="o.cancellation_request.status === 'PENDING'">Khách yêu cầu hủy
+                                đơn</template>
+                            <template v-else-if="o.cancellation_request.status === 'APPROVED'">
+                                {{ o.refund_pending
+                                    ? 'Đã duyệt hủy · Chờ hoàn tiền' : 'Đã duyệt hủy đơn' }}
+                            </template>
                             <template v-else>Đã hủy và hoàn tiền</template>
                         </strong>
                         <p>{{ o.cancellation_request.reason }}</p>
+                        <p v-if="o.refund_pending">
+                            {{ o.payment?.provider === 'paypal' ? 'PayPal Sandbox' : 'VNPay Sandbox' }} · {{ formatVND(o.payment?.paid ?? 0) }}
+                        </p>
                     </div>
                     <span class="cancellation-step">
-                        {{ o.cancellation_request.status === 'PENDING' ? 'Bước 1/2' : o.cancellation_request.status === 'APPROVED' ? 'Bước 2/2' : 'Hoàn tất' }}
+                        {{ o.cancellation_request.status === 'PENDING' ? 'Bước 1/2' : o.cancellation_request.status ===
+                            'APPROVED' ? 'Bước 2/2' : 'Hoàn tất' }}
                     </span>
                 </section>
 
-                <section class="items">
+                <section v-if="tab !== 'refunds'" class="items">
                     <h3>Món ({{ o.items.length }})</h3>
                     <ul>
                         <li v-for="it in o.items.filter(i => i.status !== 'CANCELLED')" :key="it.id">
@@ -404,49 +433,61 @@ useStaffLiveRefresh(() => Promise.all([store.fetchOrders(undefined, true), store
 
                 <footer class="actions">
                     <template v-if="o.cancellation_request?.status === 'PENDING'">
-                        <button v-if="isManager" class="btn-danger-solid" :disabled="busyId === o.id" @click="approveCancellation(o)">
+                        <button v-if="isManager" class="btn-danger-solid" :disabled="busyId === o.id"
+                            @click="approveCancellation(o)">
                             {{ busyId === o.id ? 'Đang duyệt…' : 'Duyệt hủy đơn' }}
                         </button>
                         <span v-else class="note-info">Yêu cầu đang chờ quản lý duyệt.</span>
                     </template>
                     <template v-else-if="o.cancellation_request?.status === 'APPROVED'">
-                        <button v-if="isManager && o.payment_method === 'PREPAID' && !o.payment?.is_simulated" class="btn-primary" :disabled="busyId === o.id" @click="confirmRefund(o)">
+                        <button v-if="isManager && o.refund_pending"
+                            class="btn-primary" :disabled="busyId === o.id" @click="confirmRefund(o)">
                             {{ busyId === o.id ? 'Đang xác nhận…' : 'Xác nhận hoàn tiền' }}
                         </button>
-                        <span v-else-if="o.payment_method === 'PREPAID' && !o.payment?.is_simulated" class="note-info">Quản lý đang xử lý hoàn tiền.</span>
+                        <span v-else-if="o.refund_pending"
+                            class="note-info">Quản lý đang xử lý hoàn tiền.</span>
                         <span v-else class="note-info note-info--success">Đã duyệt hủy đơn.</span>
                     </template>
                     <template v-else-if="o.cancellation_request?.status === 'REFUNDED'">
                         <span class="note-info note-info--success">Đã hủy đơn và thông báo cho khách hàng.</span>
                     </template>
                     <template v-else-if="o.delivery_issue_status === 'OPEN'">
-                        <button v-if="isManager" class="btn-primary" :disabled="busyId === o.id" @click="resolveIssue(o, 'RETRY')">Tiếp tục giao</button>
-                        <button v-if="isManager" class="btn-danger-solid" :disabled="busyId === o.id" @click="resolveIssue(o, 'FAIL')">Kết thúc giao thất bại</button>
+                        <button v-if="isManager" class="btn-primary" :disabled="busyId === o.id"
+                            @click="resolveIssue(o, 'RETRY')">Tiếp tục giao</button>
+                        <button v-if="isManager" class="btn-danger-solid" :disabled="busyId === o.id"
+                            @click="resolveIssue(o, 'FAIL')">Kết thúc giao thất bại</button>
                         <span v-else class="note-info">Chờ quản lý xử lý sự cố giao hàng.</span>
+                        <button
+                            v-if="isManager && o.order_type === 'ONLINE' && o.payment_method === 'COD' && o.customer_id && o.delivery_issue !== customerRefusalReason"
+                            type="button" class="btn-ghost danger" :disabled="busyId === o.id"
+                            @click="resolveIssue(o, 'FAIL_CUSTOMER_REFUSED')">Xác nhận khách từ chối nhận đơn</button>
                     </template>
                     <template v-else-if="o.status === 'PENDING'">
                         <button class="btn-ghost danger" :disabled="busyId === o.id" @click="openReject(o)">
                             Từ chối
                         </button>
-                        <button
-                            class="btn-primary"
-                            :disabled="busyId === o.id"
-                            @click="handleConfirm(o)"
-                        >
+                        <button class="btn-primary" :disabled="busyId === o.id" @click="handleConfirm(o)">
                             Xác nhận đơn
                         </button>
                     </template>
+                    <template v-else-if="needsShipper(o)">
+                        <span class="note-info">Đơn đang chờ phân công shipper.</span>
+                        <button v-if="isManager" class="btn-primary" type="button" :disabled="busyId !== null"
+                            @click="openReassign(o)">Phân công lại</button>
+                    </template>
                     <template v-else-if="o.status === 'READY_NOTIFY_SHIPPER'">
-                        <span v-if="o.order_type === 'ONLINE' && !o.shipper_arrived_restaurant_at" class="note-info">Chờ shipper xác nhận đã đến nhà hàng.</span>
-                        <button class="btn-primary" :disabled="busyId === o.id || (o.order_type === 'ONLINE' && !o.shipper_arrived_restaurant_at)" @click="openHandover(o)">
+                        <span v-if="o.order_type === 'ONLINE' && !o.shipper_arrived_restaurant_at" class="note-info">Chờ
+                            shipper xác nhận đã đến nhà hàng.</span>
+                        <button class="btn-primary"
+                            :disabled="busyId === o.id || (o.order_type === 'ONLINE' && !o.shipper_arrived_restaurant_at)"
+                            @click="openHandover(o)">
                             Bàn giao shipper
                         </button>
                     </template>
                     <template v-else>
                         <span class="note-info">
                             <template v-if="o.status === 'DELIVERED'">
-                                Shipper đã giao — đang chờ khách xác nhận đã nhận hàng.
-                                <span v-if="o.points_awarded > 0">Đã cộng {{ o.points_awarded }} điểm.</span>
+                                Shipper đã giao. Đơn tự hoàn tất sau 24 giờ nếu khách chưa xác nhận.
                             </template>
                             <template v-else>
                                 {{ o.delivery_issue ? 'Sự cố: ' + o.delivery_issue : 'Đơn đang vận hành bình thường.' }}
@@ -461,14 +502,9 @@ useStaffLiveRefresh(() => Promise.all([store.fetchOrders(undefined, true), store
             <div v-if="rejectTarget" class="modal-layer" @click.self="rejectTarget = null">
                 <form class="modal" @submit.prevent="submitReject">
                     <h3>Từ chối đơn {{ rejectTarget.code }}</h3>
-                    <p class="modal-sub">Lý do sẽ được lưu lại trong lịch sử đơn và đơn được chuyển sang CANCELLED.</p>
-                    <textarea
-                        v-model="rejectReason"
-                        rows="3"
-                        maxlength="500"
-                        placeholder="VD: Sai địa chỉ, khách đổi ý, thiếu thông tin…"
-                        required
-                    />
+
+                    <textarea v-model="rejectReason" rows="3" maxlength="500"
+                        placeholder="VD: Sai địa chỉ, khách đổi ý, thiếu thông tin…" required />
                     <p class="counter">{{ rejectReason.length }}/500</p>
                     <footer class="modal-actions">
                         <button type="button" class="btn-ghost" @click="rejectTarget = null">Hủy</button>
@@ -479,12 +515,12 @@ useStaffLiveRefresh(() => Promise.all([store.fetchOrders(undefined, true), store
 
             <div v-if="confirmTarget" class="modal-layer" @click.self="busyId === null && (confirmTarget = null)">
                 <form class="modal" @submit.prevent="submitConfirm">
-                    <h3>Duyệt đơn {{ confirmTarget.code }}</h3>
+                    <h3>{{ reassigning ? 'Phân công lại đơn' : 'Duyệt đơn' }} {{ confirmTarget.code }}</h3>
                     <fieldset class="shipper-list" :disabled="busyId !== null">
-                        <legend>Chọn shipper nhận đơn</legend>
+                        <legend>Chọn shipper giao đơn</legend>
 
                         <!-- Phase 2 — Tự động gán shipper gần nhất (theo vị trí GPS) -->
-                        <label class="shipper-option shipper-option--auto">
+                        <label v-if="!reassigning" class="shipper-option shipper-option--auto">
                             <input type="radio" name="confirm-shipper" :value="null" v-model="confirmShipperId" />
                             <span>
                                 <strong>Tự động gán shipper gần nhất</strong>
@@ -503,11 +539,16 @@ useStaffLiveRefresh(() => Promise.all([store.fetchOrders(undefined, true), store
                         </label>
                         <p v-if="!shippers.length" class="empty small">Chưa có shipper đang hoạt động để phân công.</p>
                     </fieldset>
-                    <p class="modal-sub">Đơn sẽ chuyển vào bếp sau khi duyệt. Bàn giao hàng thực hiện khi chế biến xong.</p>
+                    <p class="modal-sub">{{ reassigning ? 'Shipper được chọn sẽ nhận thông báo phân công ngay.'
+                        : 'Đơn sẽ chuyển vào bếp sau khi duyệt. Shipper được phân công sẽ nhận thông báo ngay.' }}</p>
                     <footer class="modal-actions">
-                        <button type="button" class="btn-ghost" :disabled="busyId !== null" @click="confirmTarget = null">Hủy</button>
-                        <button type="submit" class="btn-primary" :disabled="busyId !== null">
-                            {{ busyId !== null ? 'Đang duyệt…' : confirmShipperId === null ? 'Duyệt & tự gán shipper' : 'Duyệt và phân công' }}
+                        <button type="button" class="btn-ghost" :disabled="busyId !== null"
+                            @click="confirmTarget = null">Hủy</button>
+                        <button type="submit" class="btn-primary"
+                            :disabled="busyId !== null || (reassigning && confirmShipperId === null)">
+                            {{ busyId !== null ? 'Đang xử lý…' : reassigning ? 'Phân công shipper' : confirmShipperId
+                                === null ?
+                            'Duyệt & tự gán shipper' : 'Duyệt và phân công' }}
                         </button>
                     </footer>
                 </form>
@@ -517,8 +558,10 @@ useStaffLiveRefresh(() => Promise.all([store.fetchOrders(undefined, true), store
                 <form class="modal" @submit.prevent="submitHandover">
                     <h3>Bàn giao đơn {{ handoverTarget.code }}</h3>
                     <p class="modal-sub">
-                        {{ handoverTarget.order_type === 'ONLINE' && handoverTarget.shipper_id ? 'Bàn giao cho shipper đã được phân công.' : 'Chọn shipper để nhận đơn.' }}
-                        Sau khi bàn giao, shipper sẽ tự đến bếp lấy món và {{ handoverTarget.order_type === 'TAKEAWAY' ? 'chờ khách đến nhận' : 'giao đến địa chỉ khách' }}.
+                        {{ handoverTarget.order_type === 'ONLINE' && handoverTarget.shipper_id
+                            ? 'Bàn giao cho shipper đã được phân công.' : 'Chọn shipper để nhận đơn.' }}
+                        Sau khi bàn giao, shipper sẽ tự đến bếp lấy món và {{ handoverTarget.order_type === 'TAKEAWAY' ?
+                            'chờ khách đến nhận' : 'giao đến địa chỉ khách' }}.
                     </p>
                     <p v-if="handoverTarget.order_type === 'ONLINE' && handoverTarget.shipper_id" class="modal-sub">
                         Shipper: {{ handoverTarget.shipper_name || handoverTarget.shipper_id }}
@@ -532,11 +575,14 @@ useStaffLiveRefresh(() => Promise.all([store.fetchOrders(undefined, true), store
                     <p v-else class="empty small">Chưa có shipper khả dụng.</p>
                     <p v-if="handoverTarget.delivery_cash_flow" class="modal-sub">
                         {{ handoverTarget.payment_method === 'COD' ? 'Shipper trả quán' : 'Quán trả shipper' }}:
-                        <strong>{{ formatVND(handoverTarget.payment_method === 'COD' ? handoverTarget.delivery_cash_flow.pay_to_restaurant : handoverTarget.delivery_cash_flow.collect_from_restaurant) }}</strong>
+                        <strong>{{ formatVND(handoverTarget.payment_method === 'COD' ?
+                            handoverTarget.delivery_cash_flow.pay_to_restaurant :
+                            handoverTarget.delivery_cash_flow.collect_from_restaurant) }}</strong>
                     </p>
                     <footer class="modal-actions">
                         <button type="button" class="btn-ghost" @click="handoverTarget = null">Hủy</button>
-                        <button type="submit" class="btn-primary" :disabled="!handoverShipperId || busyId !== null">Bàn giao</button>
+                        <button type="submit" class="btn-primary" :disabled="!handoverShipperId || busyId !== null">Bàn
+                            giao</button>
                     </footer>
                 </form>
             </div>
@@ -545,94 +591,497 @@ useStaffLiveRefresh(() => Promise.all([store.fetchOrders(undefined, true), store
 </template>
 
 <style scoped>
-.order-card.linked { outline: 3px solid var(--color-spicy-2, #ff7a00); outline-offset: 3px; }
-.online-orders { padding: 24px; max-width: 1400px; margin: 0 auto; }
-.page-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; margin-bottom: 16px; flex-wrap: wrap; }
-.page-head h1 { margin: 4px 0; font-size: 26px; color: var(--color-charcoal-black, #222); }
-.eyebrow { display: inline-block; font-size: 11px; letter-spacing: .12em; color: var(--color-chili-red, #d71920); font-weight: 700; }
-.subtitle { margin: 0; color: var(--color-gray-600, #555); font-size: 14px; }
+.order-card.linked {
+    outline: 3px solid var(--color-spicy-2, #ff7a00);
+    outline-offset: 3px;
+}
+
+.online-orders {
+    padding: 24px;
+    max-width: 1400px;
+    margin: 0 auto;
+}
+
+.page-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 16px;
+    margin-bottom: 16px;
+    flex-wrap: wrap;
+}
+
+.page-head h1 {
+    margin: 4px 0;
+    font-size: 26px;
+    color: var(--color-charcoal-black, #222);
+}
+
+.eyebrow {
+    display: inline-block;
+    font-size: 11px;
+    letter-spacing: .12em;
+    color: var(--color-chili-red, #d71920);
+    font-weight: 700;
+}
+
+.subtitle {
+    margin: 0;
+    color: var(--color-gray-600, #555);
+    font-size: 14px;
+}
 
 
-.tabs { display: flex; gap: 4px; margin-bottom: 16px; border-bottom: 2px solid var(--color-gray-200, #eee); overflow-x: auto; }
-.tabs button { padding: 12px 18px; border: none; background: none; cursor: pointer; font-weight: 600; color: var(--color-gray-600, #555); border-bottom: 3px solid transparent; margin-bottom: -2px; white-space: nowrap; }
-.tabs button.active { color: var(--color-chili-red, #d71920); border-bottom-color: var(--color-chili-red, #d71920); }
+.tabs {
+    display: flex;
+    gap: 4px;
+    margin-bottom: 16px;
+    border-bottom: 2px solid var(--color-gray-200, #eee);
+    overflow-x: auto;
+}
 
-.alert { padding: 12px 16px; border-radius: 8px; }
-.alert.error { background: #fee2e2; color: #991b1b; border: 1px solid #fecaca; }
-.empty { text-align: center; padding: 48px 24px; color: var(--color-gray-500, #777); }
-.empty.small { padding: 16px; text-align: left; }
+.tabs button {
+    padding: 12px 18px;
+    border: none;
+    background: none;
+    cursor: pointer;
+    font-weight: 600;
+    color: var(--color-gray-600, #555);
+    border-bottom: 3px solid transparent;
+    margin-bottom: -2px;
+    white-space: nowrap;
+}
 
-.orders { display: grid; grid-template-columns: repeat(auto-fill, minmax(420px, 1fr)); gap: 16px; }
-.order-card { background: white; border-radius: 12px; padding: 18px; border: 1px solid var(--color-gray-200, #eee); display: flex; flex-direction: column; gap: 14px; }
-.order-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
-.order-head .left { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
-.order-code { font-weight: 700; font-size: 15px; }
-.amount { font-size: 18px; font-weight: 700; color: var(--color-chili-red, #d71920); }
+.tabs button.active {
+    color: var(--color-chili-red, #d71920);
+    border-bottom-color: var(--color-chili-red, #d71920);
+}
 
-.pill { display: inline-block; padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; }
-.pill-blue { background: #dbeafe; color: #1e40af; }
-.pill-cyan { background: #cffafe; color: #155e75; }
-.pill-green { background: #d1fae5; color: #065f46; }
-.pill-red { background: #fee2e2; color: #991b1b; }
-.pill-amber { background: #fef3c7; color: #92400e; }
-.pill-orange { background: #ffedd5; color: #9a3412; }
-.pill-gray { background: var(--color-gray-200, #eee); color: var(--color-gray-600, #555); }
+.alert {
+    padding: 12px 16px;
+    border-radius: 8px;
+}
 
-.recipient p { margin: 4px 0; font-size: 14px; }
-.recipient .address { color: var(--color-gray-700, #333); }
-.recipient .note { background: #fffbeb; padding: 6px 10px; border-radius: 6px; font-size: 13px; color: #78350f; }
+.alert.error {
+    background: #fee2e2;
+    color: #991b1b;
+    border: 1px solid #fecaca;
+}
 
-.info-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; padding: 12px; background: #f9fafb; border-radius: 8px; }
-.info-grid > div { display: flex; flex-direction: column; gap: 2px; }
-.info-grid span { font-size: 11px; color: var(--color-gray-500, #777); text-transform: uppercase; letter-spacing: .04em; }
-.info-grid strong { font-size: 13px; color: var(--color-charcoal-black, #222); }
+.empty {
+    text-align: center;
+    padding: 48px 24px;
+    color: var(--color-gray-500, #777);
+}
 
-.cancellation-flow { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; padding: 14px 16px; border-radius: 10px; background: #fff4e5; color: #713f12; }
-.cancellation-flow.is-approved { background: #fff1f2; color: #881337; }
-.cancellation-flow.is-refunded { background: #ecfdf3; color: #166534; }
-.cancellation-flow strong { display: block; font-size: 14px; }
-.cancellation-flow p { margin: 4px 0 0; color: inherit; font-size: 13px; line-height: 1.5; }
-.cancellation-step { flex: 0 0 auto; padding: 4px 9px; border-radius: 999px; background: rgba(255,255,255,.72); color: inherit; font-size: 12px; font-weight: 700; }
+.empty.small {
+    padding: 16px;
+    text-align: left;
+}
 
-.items h3 { margin: 0 0 8px; font-size: 13px; color: var(--color-gray-600, #555); text-transform: uppercase; letter-spacing: .08em; }
-.items ul { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 4px; }
-.items li { display: flex; justify-content: space-between; padding: 4px 0; font-size: 14px; border-bottom: 1px dashed var(--color-gray-200, #eee); }
-.items li:last-child { border-bottom: none; }
-.spicy { background: #fee2e2; color: #991b1b; padding: 1px 6px; border-radius: 4px; font-size: 11px; margin-left: 4px; }
+.orders {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(420px, 1fr));
+    gap: 16px;
+}
 
-.actions { display: flex; gap: 8px; }
-.note-info { font-size: 13px; color: var(--color-gray-600, #555); padding: 8px 0; }
-.btn-ghost, .btn-primary, .btn-danger-solid { flex: 1; min-height: 44px; padding: 10px 16px; border-radius: 8px; font-weight: 700; cursor: pointer; border: 1px solid var(--color-gray-200, #eee); background: white; transition: background-color .15s ease, border-color .15s ease, transform .15s ease; }
-.btn-primary { background: var(--color-chili-red, #d71920); color: white; border-color: var(--color-chili-red, #d71920); }
-.btn-ghost.danger { color: #991b1b; border-color: #fecaca; }
-.btn-danger-solid { background: #a4131d; border-color: #a4131d; color: white; }
-.btn-primary:hover:not(:disabled), .btn-danger-solid:hover:not(:disabled) { filter: brightness(.92); transform: translateY(-1px); }
-.btn-ghost:hover:not(:disabled) { background: #f8fafc; border-color: #cbd5e1; }
-.btn-primary:active:not(:disabled), .btn-danger-solid:active:not(:disabled), .btn-ghost:active:not(:disabled) { transform: translateY(0); }
-.btn-primary:focus-visible, .btn-danger-solid:focus-visible, .btn-ghost:focus-visible { outline: 3px solid var(--color-chili-red, #d71920); outline-offset: 2px; }
-.btn-primary:disabled, .btn-ghost:disabled, .btn-danger-solid:disabled { opacity: .6; cursor: not-allowed; }
-.note-info--success { width: 100%; padding: 12px 14px; border-radius: 8px; background: #ecfdf3; color: #166534; font-weight: 700; }
+.order-card {
+    background: white;
+    border-radius: 12px;
+    padding: 18px;
+    border: 1px solid var(--color-gray-200, #eee);
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+}
 
-.modal-layer { position: fixed; inset: 0; background: rgba(0, 0, 0, .45); display: flex; align-items: center; justify-content: center; z-index: 1000; }
-.modal { background: white; border-radius: 12px; padding: 24px; max-width: 480px; width: 90%; }
-.modal h3 { margin: 0 0 8px; }
-.modal-sub { color: var(--color-gray-600, #555); font-size: 13px; margin: 0 0 12px; }
-.modal textarea { width: 100%; padding: 10px; border-radius: 8px; border: 1px solid var(--color-gray-200, #eee); font: inherit; resize: vertical; box-sizing: border-box; }
-.counter { text-align: right; font-size: 12px; color: var(--color-gray-500, #888); margin: 4px 0 0; }
-.modal-actions { display: flex; gap: 8px; margin-top: 16px; justify-content: flex-end; }
+.order-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 12px;
+    flex-wrap: wrap;
+}
 
-.shipper-list { display: flex; flex-direction: column; gap: 8px; max-height: 200px; overflow-y: auto; margin: 8px 0 12px; }
-.shipper-option { display: flex; gap: 8px; align-items: center; padding: 8px 12px; border: 1px solid var(--color-gray-200, #eee); border-radius: 8px; cursor: pointer; }
-.shipper-option input { margin: 0; }
-.shipper-option > span { display: flex; flex-direction: column; gap: 2px; }
-.shipper-option--auto { border-color: var(--color-chili-red, #d71920); background: #fff5f5; }
-.shipper-option--auto strong { color: var(--color-chili-red, #d71920); font-size: 14px; }
-.shipper-option small { font-size: 12px; color: var(--color-gray-500, #777); }
-.shipper-distance { color: var(--color-gray-500, #777); }
+.order-head .left {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    align-items: center;
+}
+
+.order-code {
+    font-weight: 700;
+    font-size: 15px;
+}
+
+.amount {
+    font-size: 18px;
+    font-weight: 700;
+    color: var(--color-chili-red, #d71920);
+}
+
+.pill {
+    display: inline-block;
+    padding: 3px 10px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 600;
+}
+
+.pill-blue {
+    background: #dbeafe;
+    color: #1e40af;
+}
+
+.pill-cyan {
+    background: #cffafe;
+    color: #155e75;
+}
+
+.pill-green {
+    background: #d1fae5;
+    color: #065f46;
+}
+
+.pill-red {
+    background: #fee2e2;
+    color: #991b1b;
+}
+
+.pill-amber {
+    background: #fef3c7;
+    color: #92400e;
+}
+
+.pill-orange {
+    background: #ffedd5;
+    color: #9a3412;
+}
+
+.pill-gray {
+    background: var(--color-gray-200, #eee);
+    color: var(--color-gray-600, #555);
+}
+
+.recipient p {
+    margin: 4px 0;
+    font-size: 14px;
+}
+
+.recipient .address {
+    color: var(--color-gray-700, #333);
+}
+
+.recipient .note {
+    background: #fffbeb;
+    padding: 6px 10px;
+    border-radius: 6px;
+    font-size: 13px;
+    color: #78350f;
+}
+
+.info-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+    gap: 10px;
+    padding: 12px;
+    background: #f9fafb;
+    border-radius: 8px;
+}
+
+.info-grid>div {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.info-grid span {
+    font-size: 11px;
+    color: var(--color-gray-500, #777);
+    text-transform: uppercase;
+    letter-spacing: .04em;
+}
+
+.info-grid strong {
+    font-size: 13px;
+    color: var(--color-charcoal-black, #222);
+}
+
+.cancellation-flow {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 14px;
+    padding: 14px 16px;
+    border-radius: 10px;
+    background: #fff4e5;
+    color: #713f12;
+}
+
+.cancellation-flow.is-approved {
+    background: #fff1f2;
+    color: #881337;
+}
+
+.cancellation-flow.is-refunded {
+    background: #ecfdf3;
+    color: #166534;
+}
+
+.cancellation-flow strong {
+    display: block;
+    font-size: 14px;
+}
+
+.cancellation-flow p {
+    margin: 4px 0 0;
+    color: inherit;
+    font-size: 13px;
+    line-height: 1.5;
+}
+
+.cancellation-step {
+    flex: 0 0 auto;
+    padding: 4px 9px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, .72);
+    color: inherit;
+    font-size: 12px;
+    font-weight: 700;
+}
+
+.items h3 {
+    margin: 0 0 8px;
+    font-size: 13px;
+    color: var(--color-gray-600, #555);
+    text-transform: uppercase;
+    letter-spacing: .08em;
+}
+
+.items ul {
+    list-style: none;
+    padding: 0;
+    margin: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.items li {
+    display: flex;
+    justify-content: space-between;
+    padding: 4px 0;
+    font-size: 14px;
+    border-bottom: 1px dashed var(--color-gray-200, #eee);
+}
+
+.items li:last-child {
+    border-bottom: none;
+}
+
+.spicy {
+    background: #fee2e2;
+    color: #991b1b;
+    padding: 1px 6px;
+    border-radius: 4px;
+    font-size: 11px;
+    margin-left: 4px;
+}
+
+.actions {
+    display: flex;
+    gap: 8px;
+}
+
+.note-info {
+    font-size: 13px;
+    color: var(--color-gray-600, #555);
+    padding: 8px 0;
+}
+
+.btn-ghost,
+.btn-primary,
+.btn-danger-solid {
+    flex: 1;
+    min-height: 44px;
+    padding: 10px 16px;
+    border-radius: 8px;
+    font-weight: 700;
+    cursor: pointer;
+    border: 1px solid var(--color-gray-200, #eee);
+    background: white;
+    transition: background-color .15s ease, border-color .15s ease, transform .15s ease;
+}
+
+.btn-primary {
+    background: var(--color-chili-red, #d71920);
+    color: white;
+    border-color: var(--color-chili-red, #d71920);
+}
+
+.btn-ghost.danger {
+    color: #991b1b;
+    border-color: #fecaca;
+}
+
+.btn-danger-solid {
+    background: #a4131d;
+    border-color: #a4131d;
+    color: white;
+}
+
+.btn-primary:hover:not(:disabled),
+.btn-danger-solid:hover:not(:disabled) {
+    filter: brightness(.92);
+    transform: translateY(-1px);
+}
+
+.btn-ghost:hover:not(:disabled) {
+    background: #f8fafc;
+    border-color: #cbd5e1;
+}
+
+.btn-primary:active:not(:disabled),
+.btn-danger-solid:active:not(:disabled),
+.btn-ghost:active:not(:disabled) {
+    transform: translateY(0);
+}
+
+.btn-primary:focus-visible,
+.btn-danger-solid:focus-visible,
+.btn-ghost:focus-visible {
+    outline: 3px solid var(--color-chili-red, #d71920);
+    outline-offset: 2px;
+}
+
+.btn-primary:disabled,
+.btn-ghost:disabled,
+.btn-danger-solid:disabled {
+    opacity: .6;
+    cursor: not-allowed;
+}
+
+.note-info--success {
+    width: 100%;
+    padding: 12px 14px;
+    border-radius: 8px;
+    background: #ecfdf3;
+    color: #166534;
+    font-weight: 700;
+}
+
+.modal-layer {
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, .45);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 1000;
+}
+
+.modal {
+    background: white;
+    border-radius: 12px;
+    padding: 24px;
+    max-width: 480px;
+    width: 90%;
+}
+
+.modal h3 {
+    margin: 0 0 8px;
+}
+
+.modal-sub {
+    color: var(--color-gray-600, #555);
+    font-size: 13px;
+    margin: 0 0 12px;
+}
+
+.modal textarea {
+    width: 100%;
+    padding: 10px;
+    border-radius: 8px;
+    border: 1px solid var(--color-gray-200, #eee);
+    font: inherit;
+    resize: vertical;
+    box-sizing: border-box;
+}
+
+.counter {
+    text-align: right;
+    font-size: 12px;
+    color: var(--color-gray-500, #888);
+    margin: 4px 0 0;
+}
+
+.modal-actions {
+    display: flex;
+    gap: 8px;
+    margin-top: 16px;
+    justify-content: flex-end;
+}
+
+.shipper-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    max-height: 200px;
+    overflow-y: auto;
+    margin: 8px 0 12px;
+}
+
+.shipper-option {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    padding: 8px 12px;
+    border: 1px solid var(--color-gray-200, #eee);
+    border-radius: 8px;
+    cursor: pointer;
+}
+
+.shipper-option input {
+    margin: 0;
+}
+
+.shipper-option>span {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.shipper-option--auto {
+    border-color: var(--color-chili-red, #d71920);
+    background: #fff5f5;
+}
+
+.shipper-option--auto strong {
+    color: var(--color-chili-red, #d71920);
+    font-size: 14px;
+}
+
+.shipper-option small {
+    font-size: 12px;
+    color: var(--color-gray-500, #777);
+}
+
+.shipper-distance {
+    color: var(--color-gray-500, #777);
+}
 
 @media (max-width: 640px) {
-    .online-orders { padding: 16px; }
-    .orders { grid-template-columns: 1fr; }
-    .cancellation-flow { flex-direction: column; }
+    .online-orders {
+        padding: 16px;
+    }
+
+    .orders {
+        grid-template-columns: 1fr;
+    }
+
+    .cancellation-flow {
+        flex-direction: column;
+    }
 }
 </style>

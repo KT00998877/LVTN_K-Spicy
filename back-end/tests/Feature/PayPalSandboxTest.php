@@ -6,7 +6,7 @@ use App\Models\{Order, Payment, User};
 use App\Services\OnlineOrderService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
-use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\{DB, Http};
 use Tests\TestCase;
 
 class PayPalSandboxTest extends TestCase
@@ -58,10 +58,60 @@ class PayPalSandboxTest extends TestCase
         $manager = User::factory()->create();
         $orders = app(OnlineOrderService::class);
         $orders->approveCancellation($manager, $order->id);
+        $this->assertDatabaseHas('notifications', [
+            'notifiable_id' => $owner->id,
+            'deduplication_key' => "ORDER_CANCELLED_REFUND_PENDING:{$order->id}:{$owner->id}",
+        ]);
+        $completed = DB::table('notifications')->where('deduplication_key', "ORDER_REFUND_COMPLETED:{$order->id}:{$owner->id}");
+        $this->assertFalse($completed->exists());
+
         $orders->confirmSandboxRefund($manager, $order->id);
         $orders->confirmSandboxRefund($manager, $order->id);
         $this->assertSame(1, $refunds);
         $this->assertDatabaseHas('invoices', ['order_id' => $order->id, 'status' => 'REFUNDED', 'paid_amount' => 0]);
+        $this->assertSame(1, $completed->count());
+        $message = json_decode($completed->value('data'), true)['message'];
+        $this->assertStringContainsString("Đơn hàng {$order->code} đã bị hủy.", $message);
+        $this->assertStringContainsString('Tiền đã được hoàn về tài khoản thanh toán ban đầu.', $message);
+        $this->assertStringContainsString('xin lỗi vì sự bất tiện này và cảm ơn quý khách', $message);
+    }
+
+    public function test_rejecting_a_paid_order_notifies_the_owner_that_refund_is_pending(): void
+    {
+        $owner = User::factory()->create();
+        $order = $this->createOrder($owner);
+        $this->gateway('APPROVED', fn () => [
+            'id' => 'SANDBOX-CAPTURE', 'status' => 'COMPLETED', 'amount' => ['currency_code' => 'USD', 'value' => '2.00'],
+        ]);
+        $code = $this->actingAs($owner)->postJson('/api/payments/paypal/create', ['order_id' => $order->id])
+            ->assertOk()->json('payment_code');
+        $this->postJson("/api/payments/paypal/{$code}/resolve", ['token' => 'SANDBOX-ORDER'])
+            ->assertOk()->assertJsonPath('status', 'paid');
+
+        app(OnlineOrderService::class)->reject(User::factory()->create(), $order->id, 'Nhà hàng hết món.');
+
+        $this->assertSame('CANCELLED', $order->fresh()->status);
+        $this->assertDatabaseHas('invoices', ['order_id' => $order->id, 'status' => 'PAID', 'paid_amount' => 50000]);
+        $this->assertDatabaseHas('notifications', [
+            'notifiable_id' => $owner->id,
+            'deduplication_key' => "ORDER_CANCELLED_REFUND_PENDING:{$order->id}:{$owner->id}",
+        ]);
+        $this->assertDatabaseMissing('notifications', ['deduplication_key' => "ORDER_REFUND_COMPLETED:{$order->id}:{$owner->id}"]);
+    }
+
+    public function test_approved_payment_is_not_captured_after_manager_rejects_the_order(): void
+    {
+        $owner = User::factory()->create();
+        $order = $this->createOrder($owner);
+        $this->gateway('APPROVED', fn () => $this->fail('A rejected order must not capture payment.'));
+        $code = $this->actingAs($owner)->postJson('/api/payments/paypal/create', ['order_id' => $order->id])
+            ->assertOk()->json('payment_code');
+
+        app(OnlineOrderService::class)->reject(User::factory()->create(), $order->id, 'Nhà hàng hết món.');
+
+        $this->postJson("/api/payments/paypal/{$code}/resolve", ['token' => 'SANDBOX-ORDER'])->assertOk()
+            ->assertJsonPath('status', 'pending')->assertJsonPath('order_status', 'CANCELLED');
+        $this->assertDatabaseHas('invoices', ['order_id' => $order->id, 'status' => 'UNPAID', 'paid_amount' => 0]);
     }
 
     public function test_unapproved_payment_can_be_cancelled_and_retried(): void

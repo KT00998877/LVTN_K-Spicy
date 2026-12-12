@@ -18,13 +18,11 @@ import '../domain/shipper_models.dart';
 ///   - auto-refresh định kỳ 30s (mềm, không ép UI reload)
 /// ============================================================
 
-enum ShipperTab { nearby, assigned, delivering, awaiting, failed, completed }
+enum ShipperTab { assigned, delivering, awaiting, failed, completed }
 
 class ShipperHomeState {
   ShipperHomeState({
     this.orders = const [],
-    this.nearbyJobs = const [],
-    this.nearbyLoaded = false,
     this.stats,
     this.isLoading = false,
     this.busyId,
@@ -34,8 +32,6 @@ class ShipperHomeState {
   });
 
   final List<DeliveryOrder> orders;
-  final List<NearbyJob> nearbyJobs;
-  final bool nearbyLoaded;
   final ShipperStats? stats;
   final bool isLoading;
 
@@ -49,16 +45,8 @@ class ShipperHomeState {
   List<DeliveryOrder> get deliveringOrders =>
       orders.where((o) => o.status == OrderStatus.delivering).toList();
 
-  List<DeliveryOrder> get assignedOrders => orders
-      .where(
-        (o) => [
-          OrderStatus.confirmed,
-          OrderStatus.preparing,
-          OrderStatus.ready,
-          OrderStatus.readyNotifyShipper,
-        ].contains(o.status),
-      )
-      .toList();
+  List<DeliveryOrder> get assignedOrders =>
+      orders.where((o) => o.isAwaitingHandover).toList();
 
   List<DeliveryOrder> get awaitingOrders =>
       orders.where((o) => o.status == OrderStatus.delivered).toList();
@@ -72,8 +60,6 @@ class ShipperHomeState {
 
   ShipperHomeState copyWith({
     List<DeliveryOrder>? orders,
-    List<NearbyJob>? nearbyJobs,
-    bool? nearbyLoaded,
     ShipperStats? stats,
     bool? isLoading,
     int? busyId,
@@ -85,8 +71,6 @@ class ShipperHomeState {
   }) {
     return ShipperHomeState(
       orders: orders ?? this.orders,
-      nearbyJobs: nearbyJobs ?? this.nearbyJobs,
-      nearbyLoaded: nearbyLoaded ?? this.nearbyLoaded,
       stats: stats ?? this.stats,
       isLoading: isLoading ?? this.isLoading,
       busyId: clearBusy ? null : (busyId ?? this.busyId),
@@ -157,47 +141,32 @@ class ShipperHomeController extends StateNotifier<ShipperHomeState> {
       }
     }
 
-    Future<void> loadNearby() async {
-      try {
-        final nearby = await _repo.fetchNearbyJobs();
-        if (current()) {
-          state = state.copyWith(nearbyJobs: nearby, nearbyLoaded: true);
-        }
-      } catch (e) {
-        if (current()) {
-          state = state.copyWith(
-            nearbyLoaded: true,
-            errorMessage: e is ApiException
-                ? e.message
-                : 'Không tải được đơn gần bạn.',
-          );
-        }
-      }
-    }
-
     unawaited(loadStats());
-    unawaited(loadNearby());
     await loadOrders();
   }
 
-  Future<bool> accept(int orderId) async {
-    if (state.busyId != null) return false;
+  Future<bool?> declineAssignment(int orderId, String reason) async {
+    if (state.busyId != null) return null;
     state = state.copyWith(busyId: orderId, clearError: true);
     try {
-      await _repo.accept(orderId);
-      if (!mounted) return false;
-      state = state.copyWith(clearBusy: true);
-      await refresh(quiet: true);
-      return true;
+      final reassigned = await _repo.declineAssignment(orderId, reason);
+      if (!mounted) return null;
+      _revision++;
+      state = state.copyWith(
+        orders: state.orders.where((order) => order.id != orderId).toList(),
+        clearBusy: true,
+        isLoading: false,
+      );
+      return reassigned;
     } catch (e) {
-      if (!mounted) return false;
+      if (!mounted) return null;
       state = state.copyWith(
         clearBusy: true,
         errorMessage: e is ApiException
             ? e.message
-            : 'Không nhận được đơn. Vui lòng thử lại.',
+            : 'Chưa thể từ chối đơn. Vui lòng thử lại.',
       );
-      return false;
+      return null;
     }
   }
 
@@ -236,6 +205,9 @@ class ShipperHomeController extends StateNotifier<ShipperHomeState> {
 
   Future<bool> pickup(int orderId) =>
       _runAction(() => _repo.pickup(orderId), orderId);
+
+  Future<bool> arrivedRestaurant(int orderId) =>
+      _runAction(() => _repo.arrivedRestaurant(orderId), orderId);
 
   Future<bool> arrived(int orderId) =>
       _runAction(() => _repo.arrived(orderId), orderId);

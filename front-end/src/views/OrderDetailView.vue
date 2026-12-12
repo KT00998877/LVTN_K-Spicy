@@ -463,6 +463,7 @@ const eventLabels: Record<string, string> = {
     DELIVERY_RETURNED: 'Shipper đã trả hàng về nhà hàng',
     REJECTED: 'Cửa hàng từ chối',
     CUSTOMER_RECEIVED: 'Khách xác nhận đã nhận hàng',
+    RECEIPT_AUTO_COMPLETED: 'Hệ thống tự hoàn tất đơn',
     POINTS_AWARDED: 'Cộng điểm thưởng',
     COD_COLLECTED: 'Shipper thu tiền COD',
     PICKED_UP: 'Shipper đã lấy món',
@@ -704,7 +705,7 @@ useRealtimeRefresh(() => orderStore.fetchDetail(orderId.value, true), () => !!or
                             Bấm <em>"Tôi đã nhận hàng"</em> để hoàn tất đơn
                             và nhận <strong>{{ estimatedPoints }}</strong> điểm thưởng.
                         </span>
-                        <small>Nếu không bấm, đơn vẫn được tính là đã giao nhưng không được tích điểm.</small>
+                        <small>Sau 24 giờ kể từ lúc giao hàng, đơn sẽ tự hoàn tất và không cộng điểm.</small>
                     </div>
                     <button
                         class="au-btn au-btn-primary"
@@ -1020,10 +1021,11 @@ useRealtimeRefresh(() => orderStore.fetchDetail(orderId.value, true), () => !!or
                     <div class="receipt-toast-icon">✓</div>
                     <div>
                         <strong>Đã ghi nhận đơn hoàn tất</strong>
-                        <span>
+                        <span v-if="lastReceiptSummary.pointsAwarded > 0">
                             Bạn vừa nhận <strong>+{{ lastReceiptSummary.pointsAwarded }} điểm</strong>.
                             Tổng điểm hiện tại: <strong>{{ lastReceiptSummary.totalPoints }}</strong>.
                         </span>
+                        <span v-else-if="!current?.customer_received_at">Đơn đã tự hoàn tất sau 24 giờ và không được cộng điểm.</span>
                     </div>
                     <button class="receipt-toast-close" aria-label="Đóng" @click="lastReceiptSummary = null">×</button>
                 </div>
