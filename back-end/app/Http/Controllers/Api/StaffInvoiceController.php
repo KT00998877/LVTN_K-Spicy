@@ -239,10 +239,11 @@ class StaffInvoiceController extends Controller
             ];
 
             if ($newStatus === 'PAID') {
-                // Thu công: set paid = total, paid_at = now()
-                $update['paid_amount'] = $invoice->total_amount;
-                $update['paid_at'] = $now;
-                $update['cashier_id'] = $request->user()->id;
+                // Đã có payment SUCCESS thì đã bị chặn ở trên. Chuyển PAID thủ công
+                // bắt buộc ghi nhận tiền, nếu không đối soát sẽ thiếu khoản thu này.
+                throw ValidationException::withMessages([
+                    'status' => ['Hãy thu tiền bằng chức năng Thu tiền để ghi nhận phương thức thanh toán.'],
+                ]);
             } elseif (in_array($newStatus, ['REFUNDED', 'FAILED'], true)) {
                 // Đánh dấu refund/failed: paid_amount về 0 (giữ lịch sử payment)
                 $update['paid_amount'] = 0;

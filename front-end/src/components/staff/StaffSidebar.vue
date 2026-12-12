@@ -188,11 +188,10 @@ const menuByRole: Record<StaffRole, MenuItem[]> = {
         { path: '/staff/kitchen/daily-stock', label: 'Sổ kho hằng ngày', roles: ['KITCHEN'] },
     ],
     CASHIER: [
-        { path: '/staff/cashier/tables', label: 'Lịch bàn', roles: ['CASHIER'] },
+        
         { path: '/staff/cashier/invoices',      label: 'Hóa đơn',            roles: ['CASHIER'] },
-        { path: '/staff/cashier/online-orders', label: 'Đơn giao hàng',      roles: ['CASHIER'] },
-        { path: '/staff/cashier/reservations',  label: 'Đặt bàn',            roles: ['CASHIER'] },
-        { path: '/staff/cashier/revenue',       label: 'Đối soát cuối ngày',  roles: ['CASHIER'] },
+        { path: '/staff/cashier/reconciliation', label: 'Đối soát giao dịch', roles: ['CASHIER'] },
+        
     ],
     SHIPPER: [
         { path: '/staff/shipper', label: 'Giao hàng', roles: ['SHIPPER'] },

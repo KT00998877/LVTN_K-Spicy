@@ -320,8 +320,9 @@ const ONLINE_TRANSITIONS: Record<string, string[]> = {
     PREPARING: ['READY', 'CANCELLED'],
 }
 const INVOICE_TRANSITIONS: Record<string, string[]> = {
-    UNPAID: ['PENDING', 'PAID'],
-    PENDING: ['UNPAID', 'PAID'],
+    // PAID chỉ đạt được qua chức năng thu tiền (để luôn có payment cho đối soát).
+    UNPAID: ['PENDING'],
+    PENDING: ['UNPAID'],
     PAID: ['REFUNDED', 'FAILED'],
     FAILED: ['UNPAID'],
 }

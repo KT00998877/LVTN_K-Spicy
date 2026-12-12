@@ -330,6 +330,7 @@ Route::prefix('staff')->group(function () {
         // ----- Đơn tại quầy + đối soát giao dịch (thu ngân) -----
         Route::get('/customers/lookup',                                [\App\Http\Controllers\Api\CounterOrderController::class, 'lookupCustomer'])->middleware('staff:CASHIER,MANAGER');
         Route::post('/counter-orders',                                 [\App\Http\Controllers\Api\CounterOrderController::class, 'store'])->middleware('staff:CASHIER,MANAGER');
+        Route::get('/payments/summary',                                 [\App\Http\Controllers\Api\PaymentReportController::class, 'summary'])->middleware('staff:CASHIER,MANAGER');
 
         Route::middleware('staff:MANAGER')->prefix('dashboard')->group(function () {
             Route::get('/accounts', [\App\Http\Controllers\Api\ManagerAccountController::class, 'index']);

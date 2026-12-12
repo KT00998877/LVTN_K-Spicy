@@ -219,6 +219,7 @@ const router = createRouter({
                 { path: '', redirect: '/staff/cashier/invoices' },
                 { path: 'tables', name: 'cashier-table-schedule', component: StaffTableScheduleView, meta: { title: 'Lịch bàn' } },
                 { path: 'invoices',     name: 'cashier-invoices',     component: CashierInvoicesView,     meta: { title: 'Quản lý hóa đơn',  subtitle: 'Hóa đơn cần thanh toán và đã thanh toán' } },
+                { path: 'reconciliation', name: 'cashier-reconciliation', component: () => import('../views/staff/cashier/CashierReconciliationView.vue'), meta: { title: 'Đối soát giao dịch', subtitle: 'Thống kê tiền mặt và chuyển khoản theo khoảng thời gian' } },
                 { path: 'online-orders',name: 'cashier-online-orders',component: () => import('../views/staff/manager/ManagerOnlineOrdersView.vue'), meta: { title: 'Đơn giao hàng', subtitle: 'Xác nhận, từ chối, bàn giao shipper' } },
                 { path: 'reservations', name: 'cashier-reservations', component: CashierReservationsView, meta: { title: 'Đặt bàn trước',    subtitle: 'Xác nhận đặt bàn' } },
                 { path: 'revenue',      name: 'cashier-revenue',      component: CashierRevenueView,      meta: { title: 'Đối soát cuối ngày', subtitle: 'Kiểm đếm két và chốt bàn giao' } },

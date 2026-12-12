@@ -660,6 +660,54 @@ export const staffCounterOrders = {
     },
 }
 
+export interface PaymentMethodSummary {
+    code: string
+    label: string
+    amount: number
+    payment_count: number
+    invoice_count: number
+}
+
+export interface PaymentSummary {
+    from: string
+    to: string
+    totals: { amount: number; payment_count: number; invoice_count: number }
+    by_method: PaymentMethodSummary[]
+    by_day: Array<{ date: string; total: number; methods: Record<string, number> }>
+    refunded: { amount: number; payment_count: number }
+    payments: Array<{
+        id: number
+        invoice_code: string
+        order_code: string
+        order_type: string
+        method: string
+        amount: number
+        collector: string | null
+        transaction_ref: string | null
+        processed_at: string
+    }>
+    meta: { current_page: number; last_page: number; per_page: number; total: number }
+}
+
+export const staffPayments = {
+    /** GET /api/staff/payments/summary */
+    async summary(params: {
+        from: string
+        to: string
+        methods?: string[]
+        collector_id?: number
+        order_type?: string
+        page?: number
+        per_page?: number
+    }): Promise<PaymentSummary> {
+        const res = await apiClient.get<{ success: boolean; data: PaymentSummary }>(
+            '/staff/payments/summary',
+            { params }
+        )
+        return res.data.data
+    },
+}
+
 /* ============================================================
  *  Dashboard (quản lý)
  * ========================================================== */
