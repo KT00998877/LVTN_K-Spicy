@@ -347,6 +347,7 @@ Route::prefix('staff')->group(function () {
             });
             Route::get('/inventory-transactions', [\App\Http\Controllers\Api\ManagerInventoryController::class, 'history']);
             Route::post('/inventory-transactions', [\App\Http\Controllers\Api\ManagerInventoryController::class, 'transact']);
+            Route::post('/menu-items/description-suggestion', [\App\Http\Controllers\Api\ManagerMenuController::class, 'suggestDescription']);
             Route::post('/menu-items', [\App\Http\Controllers\Api\ManagerMenuController::class, 'save']);
             Route::post('/menu-images', [\App\Http\Controllers\Api\ManagerMenuController::class, 'upload']);
             Route::get('/categories', [\App\Http\Controllers\Api\ManagerMenuController::class, 'categories']);
