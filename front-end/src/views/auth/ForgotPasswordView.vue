@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { ref, reactive, computed } from 'vue'
 import { useRouter } from 'vue-router'
-import { storeToRefs } from 'pinia'
 import { useAuthStore } from '@/stores/auth'
 
 import AuthLayout from '@/components/auth/AuthLayout.vue'
@@ -9,7 +8,7 @@ import { forgotPassword as apiForgot } from '@/api/auth'
 
 const router = useRouter()
 const authStore = useAuthStore()
-const { loading } = storeToRefs(authStore)
+const loading = ref(false)
 
 const form = reactive({ email: '' })
 const errorMsg = ref<string | null>(null)
@@ -21,14 +20,19 @@ const emailErr = computed(() => {
 })
 
 async function onSubmit() {
+    if (loading.value) return
+    loading.value = true
     errorMsg.value = null
     successMsg.value = null
     try {
         successMsg.value = await apiForgot({ email: form.email.trim() })
         authStore.validationErrors = {}
+        await router.push({ name: 'reset-password', query: { email: form.email.trim() } })
     } catch (err) {
         const e = err as { response?: { data?: { message?: string } } }
         errorMsg.value = e.response?.data?.message ?? 'Có lỗi xảy ra, vui lòng thử lại.'
+    } finally {
+        loading.value = false
     }
 }
 </script>
@@ -36,9 +40,9 @@ async function onSubmit() {
 <template>
     <AuthLayout
         title="Quên mật khẩu?"
-        subtitle="Nhập email đã đăng ký, chúng tôi sẽ gửi link đặt lại mật khẩu cho bạn."
+        subtitle="Nhập email đã đăng ký để nhận mã khôi phục mật khẩu."
         :bullets="[
-            'Link đặt lại có hiệu lực trong 60 phút',
+            'Mã khôi phục có hiệu lực trong 60 phút',
             'Chỉ dùng được 1 lần',
             'Có thể yêu cầu lại nếu chưa nhận được',
         ]"
@@ -76,7 +80,7 @@ async function onSubmit() {
 
             <button type="submit" class="au-btn au-btn-primary" :disabled="loading">
                 <span v-if="loading" class="au-spinner"></span>
-                {{ loading ? 'Đang gửi...' : 'Gửi link đặt lại' }}
+                {{ loading ? 'Đang gửi...' : 'Gửi mã khôi phục' }}
             </button>
         </form>
 

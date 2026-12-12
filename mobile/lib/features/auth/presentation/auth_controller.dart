@@ -191,6 +191,7 @@ class AuthController extends StateNotifier<AuthState> {
   });
 
   Future<void> registerCustomer({
+    required String emailCode,
     required String name,
     required String passwordConfirmation,
     required String email,
@@ -198,6 +199,7 @@ class AuthController extends StateNotifier<AuthState> {
     String? phone,
   }) => _run(() async {
     final result = await _repo.registerCustomer(
+      emailCode: emailCode,
       name: name,
       passwordConfirmation: passwordConfirmation,
       email: email,

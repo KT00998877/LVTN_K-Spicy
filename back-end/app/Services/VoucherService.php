@@ -32,6 +32,9 @@ use Illuminate\Validation\ValidationException;
  */
 class VoucherService
 {
+    /** Mã tặng sẵn cho khách khi mở tài khoản mới. */
+    public const STARTER_VOUCHER_CODES = ['FREESHIP', 'WELCOME10'];
+
     /**
      * Preview cho FE — không ghi DB.
      *
@@ -102,6 +105,22 @@ class VoucherService
             'voucher_id' => $voucher->id,
             'saved_at' => now(),
         ]);
+    }
+
+    /**
+     * Tặng voucher khởi đầu (Freeship + Chào khách mới) cho tài khoản mới.
+     * Mã nào không tồn tại hoặc đang tắt thì bỏ qua.
+     */
+    public function grantStarterVouchers(User $user): void
+    {
+        $vouchers = Voucher::query()
+            ->whereIn('code', self::STARTER_VOUCHER_CODES)
+            ->where('is_active', true)
+            ->get();
+
+        foreach ($vouchers as $voucher) {
+            $this->saveFor($user, $voucher);
+        }
     }
 
     /**

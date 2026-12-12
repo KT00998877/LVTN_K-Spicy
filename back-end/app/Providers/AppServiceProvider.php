@@ -107,6 +107,10 @@ class AppServiceProvider extends ServiceProvider
                 ], 429));
         });
 
+        RateLimiter::for('auth-email-code', function (Request $request) {
+            return Limit::perMinutes(5, 10)->by($request->ip());
+        });
+
         RateLimiter::for('auth-forgot', function (Request $request) {
             return Limit::perMinutes(5, 3)->by($request->ip() . '|' . $request->input('email', ''))
                 ->response(fn () => response()->json([

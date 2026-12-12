@@ -13,6 +13,23 @@ class VoucherDistributionTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_new_customer_receives_starter_vouchers_in_wallet(): void
+    {
+        foreach (['FREESHIP', 'WELCOME10'] as $code) {
+            Voucher::create(['code' => $code, 'name' => $code, 'type' => 'FIXED', 'value' => 15000, 'is_active' => true]);
+        }
+        $customer = $this->userWithRole('CUSTOMER');
+
+        app(\App\Services\VoucherService::class)->grantStarterVouchers($customer);
+
+        $this->assertDatabaseCount('saved_vouchers', 2);
+        Sanctum::actingAs($customer);
+        $this->getJson('/api/vouchers/me')->assertOk()
+            ->assertJsonCount(2, 'data')
+            ->assertJsonFragment(['voucher_code' => 'FREESHIP'])
+            ->assertJsonFragment(['voucher_code' => 'WELCOME10']);
+    }
+
     public function test_manager_sends_to_one_or_all_active_customers_without_duplicate_notifications(): void
     {
         Event::fake([CustomerPromoNotificationCreated::class]);

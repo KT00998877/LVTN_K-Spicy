@@ -42,8 +42,8 @@ async function onSubmit() {
         // Sau 2s chuyển về trang đăng nhập
         setTimeout(() => router.replace('/dang-nhap'), 2000)
     } catch (err) {
-        const e = err as { response?: { data?: { message?: string } } }
-        errorMsg.value = e.response?.data?.message ?? 'Link không hợp lệ hoặc đã hết hạn.'
+        const data = (err as { response?: { data?: { message?: string; errors?: Record<string, string[]> } } }).response?.data
+        errorMsg.value = Object.values(data?.errors ?? {}).flat()[0] ?? data?.message ?? 'Mã không hợp lệ hoặc đã hết hạn.'
     } finally {
         loading.value = false
     }
@@ -76,6 +76,14 @@ async function onSubmit() {
         </div>
 
         <form class="au-form" @submit.prevent="onSubmit" novalidate>
+            <div class="au-field">
+                <label for="recovery-email" class="au-label">Email tài khoản</label>
+                <input id="recovery-email" v-model="form.email" class="au-input" type="email" autocomplete="email" required />
+            </div>
+            <div class="au-field">
+                <label for="recovery-code" class="au-label">Mã khôi phục từ email</label>
+                <input id="recovery-code" v-model="form.token" class="au-input" inputmode="numeric" autocomplete="one-time-code" required />
+            </div>
             <div class="au-field">
                 <label for="new-password" class="au-label">Mật khẩu mới</label>
                 <div class="au-input-wrap">

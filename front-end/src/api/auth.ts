@@ -40,6 +40,11 @@ export async function register(payload: RegisterPayload): Promise<AuthResponse> 
     }
 }
 
+export async function sendRegistrationCode(email: string): Promise<string> {
+    const { data } = await apiClient.post<{ message: string }>('/auth/register/email-code', { email })
+    return data.message
+}
+
 export async function login(payload: LoginPayload): Promise<LoginResponse> {
     try {
         const { data } = await apiClient.post<{ success: boolean; data: LoginResponse }>(

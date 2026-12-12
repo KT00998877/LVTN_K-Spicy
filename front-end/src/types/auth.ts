@@ -71,6 +71,7 @@ export type LoginResponse = AuthResponse | TwoFactorChallengeResponse
 
 /** Payload đăng ký */
 export interface RegisterPayload {
+    email_code: string
     name: string
     full_name?: string
     email: string

@@ -34,6 +34,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   final _nameCtrl = TextEditingController();
   final _phoneCtrl = TextEditingController();
   final _confirmationCtrl = TextEditingController();
+  final _emailCodeCtrl = TextEditingController();
+  bool _sendingCode = false;
+  String? _codeMessage;
   Map<String, List<String>> _fieldErrors = {};
   final _emailCtrl = TextEditingController();
   final _passwordCtrl = TextEditingController();
@@ -124,6 +127,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     _nameCtrl.dispose();
     _phoneCtrl.dispose();
     _confirmationCtrl.dispose();
+    _emailCodeCtrl.dispose();
     _emailCtrl.dispose();
     _passwordCtrl.dispose();
     _obscureCtrl.dispose();
@@ -143,6 +147,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       final controller = ref.read(authControllerProvider.notifier);
       if (widget.register) {
         await controller.registerCustomer(
+          emailCode: _emailCodeCtrl.text.trim(),
           name: _nameCtrl.text.trim(),
           email: _emailCtrl.text.trim(),
           password: _passwordCtrl.text,
@@ -190,6 +195,29 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                     const _BrandHeader(),
                     const SizedBox(height: AppSpacing.lg),
                     if (widget.register) ...[
+                      TextFormField(
+                        controller: _emailCodeCtrl,
+                        keyboardType: TextInputType.number,
+                        autofillHints: const [AutofillHints.oneTimeCode],
+                        maxLength: 6,
+                        decoration: InputDecoration(labelText: 'Mã xác thực email', errorText: _fieldErrors['email_code']?.join('\n')),
+                        validator: (value) => RegExp(r'^\d{6}$').hasMatch(value ?? '') ? null : 'Nhập mã 6 chữ số gửi qua email',
+                      ),
+                      TextButton(
+                        onPressed: _sendingCode || _isLoading ? null : () async {
+                          setState(() { _sendingCode = true; _codeMessage = null; });
+                          try {
+                            await ref.read(authRepositoryProvider).sendRegistrationCode(_emailCtrl.text);
+                            if (mounted) setState(() => _codeMessage = 'Đã gửi mã. Kiểm tra email, kể cả thư rác. Mã hết hạn sau 10 phút.');
+                          } on ApiException catch (error) {
+                            if (mounted) setState(() => _errorMessage = error.errors?['email']?.first ?? error.message);
+                          } finally {
+                            if (mounted) setState(() => _sendingCode = false);
+                          }
+                        },
+                        child: Text(_sendingCode ? 'Đang gửi…' : 'Gửi mã đến email đã nhập'),
+                      ),
+                      if (_codeMessage != null) Semantics(liveRegion: true, child: Text(_codeMessage!)),
                       TextFormField(
                         controller: _nameCtrl,
                         enabled: !_isLoading,

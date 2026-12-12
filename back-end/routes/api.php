@@ -186,6 +186,7 @@ Route::prefix('auth')->group(function () {
     Route::middleware('throttle:auth-register')->group(function () {
         Route::post('/register', [AuthController::class, 'register']);
     });
+    Route::post('/register/email-code', [AuthController::class, 'sendRegistrationCode'])->middleware('throttle:auth-email-code');
     Route::middleware('throttle:auth-login')->group(function () {
         Route::post('/login', [AuthController::class, 'login']);
         Route::post('/two-factor-challenge', [AuthController::class, 'verifyTwoFactor']);

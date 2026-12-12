@@ -3,6 +3,7 @@ import { ref, reactive, computed } from 'vue'
 import { useRouter } from 'vue-router'
 import { storeToRefs } from 'pinia'
 import { useAuthStore } from '@/stores/auth'
+import { sendRegistrationCode } from '@/api/auth'
 
 import AuthLayout from '@/components/auth/AuthLayout.vue'
 import PasswordStrength from '@/components/auth/PasswordStrength.vue'
@@ -20,10 +21,29 @@ const form = reactive({
     password: '',
     password_confirmation: '',
     agree: false,
+    email_code: '',
 })
 
 const showPassword = ref(false)
 const showConfirm = ref(false)
+const sendingCode = ref(false)
+const codeMessage = ref('')
+const codeError = ref('')
+
+async function sendCode() {
+    if (sendingCode.value || !form.email.trim()) return
+    sendingCode.value = true
+    codeMessage.value = ''
+    codeError.value = ''
+    try {
+        codeMessage.value = await sendRegistrationCode(form.email.trim())
+    } catch (error) {
+        const response = (error as { response?: { data?: { message?: string; errors?: Record<string, string[]> } } }).response?.data
+        codeError.value = response?.errors?.email?.[0] ?? response?.message ?? 'Chưa gửi được mã. Vui lòng thử lại.'
+    } finally {
+        sendingCode.value = false
+    }
+}
 
 const nameErr     = computed(() => validationErrors.value.name?.[0])
 const emailErr    = computed(() => validationErrors.value.email?.[0])
@@ -36,11 +56,13 @@ const canSubmit = computed(() => {
         && form.password.length >= 8
         && form.password === form.password_confirmation
         && form.agree
+        && /^\d{6}$/.test(form.email_code)
 })
 
 async function onSubmit() {
     if (!canSubmit.value) return
     const ok = await authStore.register({
+        email_code: form.email_code,
         name: form.name.trim(),
         full_name: form.full_name.trim() || form.name.trim(),
         email: form.email.trim(),
@@ -103,6 +125,14 @@ async function onSubmit() {
                     required
                 />
                 <span v-if="emailErr" class="au-error-msg">{{ emailErr }}</span>
+            </div>
+
+            <div class="au-field">
+                <label for="email-code" class="au-label">Mã xác thực email</label>
+                <input id="email-code" v-model="form.email_code" class="au-input" inputmode="numeric" autocomplete="one-time-code" maxlength="6" aria-describedby="email-code-status" />
+                <button type="button" class="au-btn" :disabled="sendingCode || !form.email.trim()" @click="sendCode">{{ sendingCode ? 'Đang gửi…' : 'Gửi mã đến email đã nhập' }}</button>
+                <p id="email-code-status" role="status">{{ codeMessage }}</p>
+                <p v-if="codeError || validationErrors.email_code?.[0]" class="au-error-msg" role="alert">{{ codeError || validationErrors.email_code?.[0] }}</p>
             </div>
 
             <div class="au-field">

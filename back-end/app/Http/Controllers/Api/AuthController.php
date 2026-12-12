@@ -104,6 +104,7 @@ class AuthController extends Controller
                 ]);
                 $user->forceFill(['google_id' => $googleId, 'email_verified_at' => now()])->save();
                 $user->roles()->attach($role->id, ['assigned_at' => now()]);
+                app(\App\Services\VoucherService::class)->grantStarterVouchers($user);
                 return $user;
             });
             if (!$user) return redirect()->away($frontend . '?error=account_unavailable');
@@ -148,6 +149,7 @@ class AuthController extends Controller
     public function register(Request $request): JsonResponse
     {
         $data = $request->validate([
+            'email_code' => ['required', 'digits:6'],
             'name'     => ['required', 'string', 'min:2', 'max:100'],
             'full_name' => ['nullable', 'string', 'max:100'],
             'email'    => ['required', 'string', 'email:rfc', 'max:191', 'unique:users,email'],
@@ -174,7 +176,7 @@ class AuthController extends Controller
             'password.min' => 'Mật khẩu phải có ít nhất 8 ký tự.',
         ]);
 
-        $result = $this->authService->register($data, $request);
+        $result = app(\App\Services\RegistrationVerificationService::class)->register($data, $request);
 
         return response()->json([
             'success' => true,
@@ -482,6 +484,13 @@ class AuthController extends Controller
      * POST /api/auth/forgot-password
      * Luôn trả generic response để tránh user enumeration.
      */
+    public function sendRegistrationCode(Request $request): JsonResponse
+    {
+        $data = $request->validate(['email' => ['required', 'email:rfc', 'max:191', 'unique:users,email']]);
+        app(\App\Services\RegistrationVerificationService::class)->send($data['email']);
+        return response()->json(['success' => true, 'message' => 'Đã gửi mã xác thực. Mã có hiệu lực trong 10 phút.']);
+    }
+
     public function forgotPassword(Request $request): JsonResponse
     {
         $data = $request->validate([

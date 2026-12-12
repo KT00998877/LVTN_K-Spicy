@@ -75,6 +75,9 @@ class AuthService
 
             $user->roles()->attach($role->id, ['assigned_at' => now()]);
 
+            // Tặng sẵn Freeship 15k + Chào khách mới cho tài khoản mới.
+            app(VoucherService::class)->grantStarterVouchers($user);
+
             return $user;
         });
 
@@ -335,26 +338,26 @@ class AuthService
     }
 
     /**
-     * Gửi link reset mật khẩu qua email (dùng Laravel password broker).
+     * Gửi mã khôi phục qua email (dùng Laravel password broker).
      * Trả về trạng thái gửi (luôn trả SUCCESS để tránh user enumeration).
      */
     public function sendPasswordResetLink(string $email, Request $request): string
     {
-        $status = Password::sendResetLink(['email' => $email]);
-
-        // Log (kể cả khi email không tồn tại, vẫn log để audit)
         $user = User::where('email', $email)->first();
-        $this->log(
-            $user,
-            'password_reset_requested',
-            $email,
-            $request,
-            $status === Password::RESET_LINK_SENT,
-            ['broker_status' => $status],
-        );
-
-        // Luôn trả OK để không lộ email có tồn tại hay không
-        return 'Nếu email tồn tại trong hệ thống, chúng tôi đã gửi link đặt lại mật khẩu.';
+        if ($user) {
+            Cache::lock('password-recovery:'.$user->id, 30)->block(5, function () use ($user) {
+                if (Password::broker()->getRepository()->recentlyCreatedToken($user)) return;
+                $code = (string) random_int(100000, 999999);
+                DB::transaction(function () use ($user, $code) {
+                    Password::createToken($user);
+                    DB::table(config('auth.passwords.users.table', 'password_reset_tokens'))
+                        ->where('email', $user->email)->update(['token' => Hash::make($code)]);
+                    $user->notify(new \App\Notifications\PasswordRecoveryCodeNotification($code));
+                });
+            });
+        }
+        $this->log($user, 'password_reset_requested', $email, $request, true);
+        return 'Nếu email tồn tại trong hệ thống, mã khôi phục đã được gửi đến hộp thư của bạn.';
     }
 
     /**
@@ -362,6 +365,17 @@ class AuthService
      */
     public function resetPassword(string $email, string $token, string $newPassword, Request $request): string
     {
+        return Cache::lock('password-reset:'.hash('sha256', strtolower($email)), 30)->block(5,
+            fn () => $this->completePasswordReset($email, $token, $newPassword, $request));
+    }
+
+    private function completePasswordReset(string $email, string $token, string $newPassword, Request $request): string
+    {
+        $attemptKey = 'password-reset-attempts:'.hash('sha256', strtolower($email));
+        if (\Illuminate\Support\Facades\RateLimiter::tooManyAttempts($attemptKey, 5)) {
+            throw ValidationException::withMessages(['token' => 'Bạn đã nhập sai quá nhiều lần. Vui lòng thử lại sau 10 phút.']);
+        }
+        \Illuminate\Support\Facades\RateLimiter::hit($attemptKey, 600);
         $status = Password::reset(
             ['email' => $email, 'password' => $newPassword, 'password_confirmation' => $newPassword, 'token' => $token],
             function (User $user, string $password) {
@@ -389,10 +403,11 @@ class AuthService
 
         if ($status !== Password::PASSWORD_RESET) {
             throw ValidationException::withMessages([
-                'token' => ['Link đặt lại mật khẩu không hợp lệ hoặc đã hết hạn.'],
+                'token' => ['Mã khôi phục không hợp lệ hoặc đã hết hạn.'],
             ]);
         }
 
+        \Illuminate\Support\Facades\RateLimiter::clear($attemptKey);
         return 'Mật khẩu đã được đặt lại thành công. Vui lòng đăng nhập lại.';
     }
 

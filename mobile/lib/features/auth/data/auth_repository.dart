@@ -38,6 +38,24 @@ class AuthRepository {
   }
 
   // ────────────────── Customer ─────────────────────────────
+  Future<void> sendRegistrationCode(String email) async {
+    try {
+      await _dio.publicPost<void>('${AppConfig.customerAuthPath}/register/email-code', data: {'email': email.trim()});
+    } on DioException catch (e) {
+      throw e.error is ApiException ? e.error! : apiExceptionFromDio(e);
+    }
+  }
+
+  Future<String> resetPassword(String email, String code, String password, String confirmation) async {
+    try {
+      final res = await _dio.publicPost<Map<String, dynamic>>('${AppConfig.customerAuthPath}/reset-password', data: {
+        'email': email.trim(), 'token': code.trim(), 'password': password, 'password_confirmation': confirmation,
+      });
+      return res.data?['message'] as String? ?? 'Đã đặt lại mật khẩu. Vui lòng đăng nhập.';
+    } on DioException catch (e) {
+      throw e.error is ApiException ? e.error! : apiExceptionFromDio(e);
+    }
+  }
   Future<String> requestPasswordReset(String email) async {
     try {
       final res = await _dio.publicPost<Map<String, dynamic>>(
@@ -45,7 +63,7 @@ class AuthRepository {
         data: {'email': email.trim()},
       );
       return res.data?['message'] as String? ??
-          'Nếu email tồn tại, bạn sẽ nhận được liên kết đặt lại mật khẩu.';
+          'Nếu email tồn tại, bạn sẽ nhận được mã khôi phục mật khẩu.';
     } on DioException catch (e) {
       throw e.error is ApiException ? e.error! : apiExceptionFromDio(e);
     }
@@ -67,6 +85,7 @@ class AuthRepository {
   }
 
   Future<AuthResult> registerCustomer({
+    required String emailCode,
     required String name,
     required String passwordConfirmation,
     required String email,
@@ -78,6 +97,7 @@ class AuthRepository {
         '${AppConfig.customerAuthPath}/register',
         data: {
           'name': name,
+          'email_code': emailCode,
           'email': email,
           'password': password,
           'password_confirmation': passwordConfirmation,

@@ -57,6 +57,14 @@ return Application::configure(basePath: dirname(__DIR__))
             // Web routes: redirect về /staff/login
             return response()->redirectTo('/staff/login');
         });
+        $exceptions->render(function (\Symfony\Component\Mailer\Exception\TransportExceptionInterface $e, Request $request) {
+            if (!$request->is('api/auth/forgot-password', 'api/auth/register/email-code')) return null;
+
+            return response()->json([
+                'success' => false,
+                'message' => 'Hiện chưa gửi được email xác thực. Vui lòng thử lại sau hoặc liên hệ nhà hàng.',
+            ], 503);
+        });
         // Thiếu nguyên liệu khi bếp bắt đầu nấu: đây là quyết định nghiệp vụ cần bếp
         // hành động (tiếp tục nấu hoặc hủy món), không phải lỗi hệ thống.
         $exceptions->render(function (\App\Exceptions\ShortageDetectedException $e, Request $request) {

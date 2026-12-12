@@ -60,3 +60,4 @@ Thumbs.db
 !/tests/Feature/ReportExportTest.php
 !/tests/Feature/ReservationNotificationsTest.php
 !/tests/Feature/ManagerReviewReplyTest.php
+!/tests/Feature/EmailAuthenticationTest.php
