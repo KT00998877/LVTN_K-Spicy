@@ -108,6 +108,8 @@ export interface PublicComboOffer {
     combo_price_formatted: string
     original_price: number
     saving: number
+    starts_at: string | null
+    ends_at: string | null
     main_item: { id: number; name: string; slug: string; image_url: string | null }
     suggested_item: { id: number; name: string; image_url: string | null }
 }

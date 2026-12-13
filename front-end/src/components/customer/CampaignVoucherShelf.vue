@@ -6,6 +6,7 @@ import { fetchMyVouchers } from '@/api/promotions'
 import { useAuthStore } from '@/stores/auth'
 import type { PublicVoucherOffer } from '@/types/campaign'
 import OfferListRow from '@/components/customer/OfferListRow.vue'
+import { offerScheduleHours } from '@/utils/offerSchedule'
 
 const auth = useAuthStore()
 const route = useRoute()
@@ -66,7 +67,10 @@ onMounted(load)
         <p v-if="loading" class="offer-state" role="status">Đang tải ưu đãi…</p>
         <p v-else-if="loadError" class="offer-state" role="alert">{{ loadError }} <button type="button" @click="load">Thử lại</button></p>
         <p v-else-if="!offers.length" class="offer-state">Các mã giảm giá mới sẽ được cập nhật tại đây.</p>
-        <OfferListRow v-for="offer in offers" v-else :key="offer.id" :title="offer.campaign_name || offer.name" :image="offer.cover_image_url" logo-fallback :description="offer.description" :starts-at="offer.starts_at" :ends-at="offer.ends_at" :hours="offer.application_hours" :to="{ name: 'campaign-detail', params: { slug: offer.campaign_slug } }">
+        <OfferListRow v-for="offer in offers" v-else :key="offer.id" :title="offer.campaign_name || offer.name"
+            :image="offer.cover_image_url" logo-fallback :description="offer.description"
+            :starts-at="offer.starts_at" :ends-at="offer.ends_at" :hours="offerScheduleHours(offer.starts_at, offer.ends_at)"
+            :to="{ name: 'campaign-detail', params: { slug: offer.campaign_slug } }">
             <div class="save-row">
                 <code>{{ offer.code }}</code>
                 <RouterLink v-if="!auth.isAuthenticated" :to="{ name: 'login', query: { redirect: route.fullPath } }" class="save-button" :aria-label="`Đăng nhập để lưu mã ${offer.code}`">Lưu mã</RouterLink>

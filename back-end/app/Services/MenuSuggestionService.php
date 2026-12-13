@@ -202,6 +202,8 @@ class MenuSuggestionService
             'message'     => $row->message,
             'combo_price' => $comboPrice,
             'combo_price_formatted' => $comboPrice === null ? null : $this->formatPrice($comboPrice),
+            'starts_at' => $row->starts_at?->toIso8601String(),
+            'ends_at' => $row->ends_at?->toIso8601String(),
             'original_price' => $original,
             'original_price_formatted' => $this->formatPrice($original),
             'saving'      => $saving,

@@ -7,6 +7,7 @@ import { usePublicCampaignsStore } from '@/stores/publicCampaigns'
 import OfferListRow from '@/components/customer/OfferListRow.vue'
 import { listPublicComboOffers } from '@/api/campaign'
 import type { PublicComboOffer } from '@/types/campaign'
+import { offerScheduleHours } from '@/utils/offerSchedule'
 
 const store = usePublicCampaignsStore()
 const combos = ref<PublicComboOffer[]>([])
@@ -53,7 +54,12 @@ onMounted(() => { reload(); void loadCombos() })
                 <p v-if="combosLoading" role="status">Đang tải combo…</p>
                 <p v-else-if="combosError" role="alert">{{ combosError }} <button type="button" class="page-button" @click="loadCombos">Thử lại</button></p>
                 <p v-else-if="!combos.length">Chưa có combo ưu đãi đang áp dụng.</p>
-                <OfferListRow v-for="combo in combos" v-else :key="combo.id" :title="`${combo.title} · ${combo.combo_price_formatted}`" :image="combo.main_item.image_url || combo.suggested_item.image_url" :description="combo.message" :to="{ name: 'menu-item-detail', params: { slug: combo.main_item.slug }, query: { combo: combo.id } }" />
+                <OfferListRow v-for="combo in combos" v-else :key="combo.id"
+                    :title="`${combo.title} · ${combo.combo_price_formatted}`"
+                    :image="combo.main_item.image_url || combo.suggested_item.image_url"
+                    :description="combo.message" :hours="offerScheduleHours(combo.starts_at, combo.ends_at)"
+                    :starts-at="combo.starts_at" :ends-at="combo.ends_at"
+                    :to="{ name: 'menu-item-detail', params: { slug: combo.main_item.slug }, query: { combo: combo.id } }" />
             </section>
         </div>
     </main>

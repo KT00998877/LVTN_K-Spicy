@@ -60,7 +60,7 @@
                         </dl>
                         <h5>Thời gian sử dụng mã</h5>
                         <dl class="review-facts">
-                            <div><dt>Giờ áp dụng</dt><dd>Không giới hạn khung giờ</dd></div>
+                            <div><dt>Giờ hiệu lực của mã</dt><dd>{{ offerScheduleHours(voucherDetails.starts_at, voucherDetails.ends_at).join(' · ') || 'Không giới hạn khung giờ' }}</dd></div>
                             <div><dt>Hiệu lực từ</dt><dd>{{ dateLabel(voucherDetails.starts_at, 'Không giới hạn ngày bắt đầu') }}</dd></div>
                             <div><dt>Hiệu lực đến</dt><dd>{{ dateLabel(voucherDetails.ends_at, 'Không giới hạn ngày kết thúc') }}</dd></div>
                             <div><dt>Ngày đăng sớm nhất</dt><dd>{{ dateLabel(effectiveStart, 'Ngay khi đăng') }}</dd></div>
@@ -78,6 +78,7 @@
     </dialog>
 </template>
 <script setup lang="ts">
+import { offerScheduleHours } from '@/utils/offerSchedule'
 import { computed, reactive, ref, watch } from 'vue'
 import { getManagerVoucher, listManagerVouchers, type ManagerVoucher } from '@/api/managerVoucher'
 import type { CampaignPayload, ManagerCampaignDetail } from '@/types/campaign'

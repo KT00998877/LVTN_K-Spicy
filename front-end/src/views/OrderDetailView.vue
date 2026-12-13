@@ -201,6 +201,7 @@ const hasCancellationRequest = computed(() => !!current.value?.cancellation_requ
 const isPaidGatewayOrder = computed(() => current.value?.payment_method === 'PREPAID'
     && current.value?.payment?.status === 'PAID'
     && !current.value?.payment?.is_simulated)
+const isRefundConfirmed = computed(() => current.value?.cancellation_request?.status === 'REFUNDED')
 const cancelError = ref('')
 
 async function cancelOrder(): Promise<void> {
@@ -592,11 +593,15 @@ useRealtimeRefresh(() => orderStore.fetchDetail(orderId.value, true), () => !!or
                         <h2 id="refund-progress-title">
                             <template v-if="current.cancellation_request.status === 'PENDING'">Đang chờ quản lý duyệt</template>
                             <template v-else-if="current.cancellation_request.status === 'APPROVED'">{{ isPaidGatewayOrder ? 'Đã duyệt hủy, đang chờ hoàn tiền' : 'Đã duyệt hủy đơn' }}</template>
+                            <template v-else-if="isRefundConfirmed">Đã hủy đơn và hoàn tiền</template>
                             <template v-else>Đã hủy đơn</template>
                         </h2>
                         <p>
                             <template v-if="current.cancellation_request.status === 'PENDING'">Nhà hàng đã nhận yêu cầu và sẽ phản hồi ngay trên tài khoản của bạn.</template>
                             <template v-else-if="current.cancellation_request.status === 'APPROVED'">{{ isPaidGatewayOrder ? 'Quản lý đã hủy đơn và đang xử lý hoàn tiền qua cổng đã thanh toán.' : 'Quản lý đã hủy đơn theo yêu cầu của bạn.' }}</template>
+                            <template v-else-if="isRefundConfirmed">
+                                Yêu cầu hoàn tiền đã được xác nhận<template v-if="current.cancellation_request.refunded_at"> lúc {{ formatDate(current.cancellation_request.refunded_at) }}</template>.
+                            </template>
                             <template v-else>Yêu cầu hủy đã được quản lý xử lý.</template>
                         </p>
                         <p class="refund-reason"><strong>Lý do:</strong> {{ current.cancellation_request.reason }}</p>
@@ -604,7 +609,7 @@ useRealtimeRefresh(() => orderStore.fetchDetail(orderId.value, true), () => !!or
                     <ol class="refund-steps" aria-label="Tiến trình hủy đơn">
                         <li class="done"><span>1</span>Đã gửi yêu cầu</li>
                         <li :class="{ done: current.cancellation_request.status !== 'PENDING' }"><span>2</span>Quản lý duyệt hủy</li>
-                        <li v-if="isPaidGatewayOrder" :class="{ done: current.cancellation_request.status === 'REFUNDED' }"><span>3</span>Hoàn tiền</li>
+                        <li v-if="isPaidGatewayOrder || isRefundConfirmed" :class="{ done: isRefundConfirmed }"><span>3</span>{{ isRefundConfirmed ? 'Đã hoàn tiền' : 'Hoàn tiền' }}</li>
                     </ol>
                 </section>
 
@@ -1458,9 +1463,9 @@ useRealtimeRefresh(() => orderStore.fetchDetail(orderId.value, true), () => !!or
 .cancel-order-card p { margin: 4px 0 0; color: var(--hp-muted); font-size: 14px; }
 .cancel-order-card .cancel-order-error { color: var(--status-error-text); }
 
-.refund-progress { display: grid; grid-template-columns: minmax(0, 1fr) minmax(260px, .8fr); gap: 24px; margin-bottom: 16px; padding: 22px; border-radius: 14px; background: #fff4e5; color: #713f12; box-shadow: 0 8px 24px rgba(113, 63, 18, .08); }
-.refund-progress.is-approved { background: #fff1f2; color: #881337; }
-.refund-progress.is-refunded { background: #ecfdf3; color: #166534; }
+.refund-progress { --refund-text: #713f12; display: grid; grid-template-columns: minmax(0, 1fr) minmax(260px, .8fr); gap: 24px; margin-bottom: 16px; padding: 22px; border-radius: 14px; background: #fff4e5; color: var(--refund-text); box-shadow: 0 8px 24px rgba(113, 63, 18, .08); }
+.refund-progress.is-approved { --refund-text: #881337; background: #fff1f2; }
+.refund-progress.is-refunded { --refund-text: #166534; background: #ecfdf3; }
 .refund-kicker { display: block; margin-bottom: 6px; font-size: 12px; font-weight: 800; letter-spacing: .09em; }
 .refund-progress h2 { margin: 0; color: inherit; font-size: 20px; }
 .refund-progress p { margin: 7px 0 0; color: inherit; line-height: 1.55; }
@@ -1469,7 +1474,7 @@ useRealtimeRefresh(() => orderStore.fetchDetail(orderId.value, true), () => !!or
 .refund-steps li { display: flex; align-items: center; gap: 10px; min-height: 38px; color: rgba(51, 33, 30, .62); font-size: 14px; font-weight: 700; }
 .refund-steps li span { display: grid; place-items: center; width: 28px; height: 28px; flex: 0 0 auto; border-radius: 50%; background: rgba(255,255,255,.72); box-shadow: inset 0 0 0 1px rgba(83, 52, 45, .14); }
 .refund-steps li.done { color: inherit; }
-.refund-steps li.done span { background: currentColor; color: white; box-shadow: none; }
+.refund-steps li.done span { background: var(--refund-text); color: white; box-shadow: none; }
 
 .detail-actions { display: flex; gap: 12px; justify-content: space-between; margin-top: 24px; }
 

@@ -42,7 +42,6 @@
                     </td>
                     <td class="actions-col">
                         <div class="row-actions">
-                            <RouterLink v-if="c.is_live" :to="{ name: 'campaign-detail', params: { slug: c.slug } }" class="btn xs ghost">Xem trang đăng</RouterLink>
                             <button class="btn xs ghost" @click="$emit('edit', c)">Sửa</button>
                             <button
                                 class="btn xs ghost danger"

@@ -22,7 +22,7 @@
                 <div class="hero-body">
                     <h1>{{ store.detail.name }}</h1>
                     <p v-if="store.detail.description" class="lead">{{ store.detail.description }}</p>
-                    <div class="lead"><strong>Khung giờ áp dụng</strong><p v-for="hours in store.detail.application_hours" :key="hours">{{ hours }}</p><p v-if="!store.detail.application_hours?.length">Không giới hạn khung giờ</p></div>
+                    <div class="lead"><strong>Khung giờ áp dụng</strong><p v-for="hours in applicationHours" :key="hours">{{ hours }}</p><p v-if="!applicationHours.length">Không giới hạn khung giờ</p></div>
                     <p class="lead">Thời gian áp dụng: {{ store.detail.starts_at ? formatDate(store.detail.starts_at) : 'Không giới hạn ngày bắt đầu' }} – {{ store.detail.ends_at ? formatDate(store.detail.ends_at) : 'Đến khi có thông báo mới' }}</p>
                 </div>
             </section>
@@ -85,7 +85,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 import NavbarHome from '@/components/home/NavbarHome.vue'
 import FooterHome from '@/components/home/FooterHome.vue'
@@ -96,9 +96,16 @@ import { savePublicCampaignVoucher } from '@/api/campaign'
 import { fetchMyVouchers } from '@/api/promotions'
 import type { PublicCampaignVoucher } from '@/types/campaign'
 import { imageUrl } from '@/utils/image'
+import { offerScheduleHours } from '@/utils/offerSchedule'
 
 const route = useRoute()
 const store = usePublicCampaignsStore()
+const applicationHours = computed(() => {
+    const detail = store.detail
+    if (!detail) return []
+    const voucherHours = detail.vouchers.length ? offerScheduleHours(detail.starts_at, detail.ends_at) : []
+    return [...voucherHours, ...(detail.application_hours ?? [])]
+})
 const auth = useAuthStore()
 const coverFailed = ref(false)
 const saving = ref(false)

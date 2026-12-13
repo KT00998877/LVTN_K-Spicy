@@ -261,7 +261,9 @@ class MenuSuggestionTest extends TestCase
         $this->getJson('/api/campaigns/combos')->assertOk()->assertJsonCount(0, 'data');
         $this->assertSame(0, $service->comboDiscountForCart($quantities)['discount_vnd']);
         $this->travel(1)->minute();
-        $this->getJson('/api/campaigns/combos')->assertOk()->assertJsonCount(1, 'data');
+        $this->getJson('/api/campaigns/combos')->assertOk()->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.starts_at', '2026-12-13T04:00:00+00:00')
+            ->assertJsonPath('data.0.ends_at', '2026-12-13T07:00:00+00:00');
         $this->assertSame(10000, $service->comboDiscountForCart($quantities)['discount_vnd']);
         $this->travel(3)->hours();
         $this->getJson('/api/campaigns/combos')->assertOk()->assertJsonCount(0, 'data');
