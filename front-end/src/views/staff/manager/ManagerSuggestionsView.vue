@@ -69,8 +69,10 @@
               </td>
               <td>
                 <span class="status" :class="{ muted: !row.is_active }">
-                  {{ row.is_active ? 'Đang hiển thị' : 'Đang ẩn' }}
+                  {{ row.is_active ? (row.starts_at || row.ends_at ? 'Đã bật theo lịch' : 'Đang hiển thị') : 'Đang ẩn' }}
                 </span>
+                <small v-if="row.starts_at">Từ {{ displaySchedule(row.starts_at) }}</small>
+                <small v-if="row.ends_at">Đến {{ displaySchedule(row.ends_at) }}</small>
                 <span v-if="row.sold_out_items.length" class="status sold-out">Đã hết: {{ row.sold_out_items.join(', ') }}</span>
               </td>
               <td class="actions">
@@ -94,25 +96,8 @@
           <div class="combo-fields">
           <p v-if="formError" class="manager-notice error" role="alert">{{ formError }}</p>
 
-          <label>
-            Món chính
-            <select v-model.number="form.menu_item_id" required :disabled="saving">
-              <option :value="0" disabled>Chọn món chính</option>
-              <option v-for="item in mainOptions" :key="item.id" :value="item.id" :disabled="!item.is_available">
-                {{ item.name }} — {{ item.price_formatted }}{{ item.is_available ? '' : ' (đã hết)' }}
-              </option>
-            </select>
-          </label>
-
-          <label>
-            Món đi kèm
-            <select v-model.number="form.suggested_item_id" required :disabled="saving">
-              <option :value="0" disabled>Chọn món gợi ý</option>
-              <option v-for="item in sideOptions" :key="item.id" :value="item.id" :disabled="!item.is_available">
-                {{ item.name }} — {{ item.price_formatted }}{{ item.is_available ? '' : ' (đã hết)' }}
-              </option>
-            </select>
-          </label>
+          <ComboDishSelect id="combo-main" v-model="form.menu_item_id" label="Món chính" :options="mainOptions" :disabled="saving" />
+          <ComboDishSelect id="combo-side" v-model="form.suggested_item_id" label="Món đi kèm" :options="sideOptions" :disabled="saving" />
           <p v-if="form.menu_item_id && form.suggested_item_id && form.menu_item_id === form.suggested_item_id" class="manager-notice error">
             Món gợi ý phải khác món chính.
           </p>
@@ -151,6 +136,17 @@
             <input v-model="form.message" maxlength="255" :disabled="saving" placeholder="VD: Thêm trà đào chỉ thêm 10.000đ" />
           </label>
 
+          <fieldset class="combo-schedule" aria-describedby="combo-schedule-help">
+            <legend>Thời gian áp dụng</legend>
+            <div class="form-grid">
+              <label>Bắt đầu <input v-model="form.starts_at" type="datetime-local" :disabled="saving" /></label>
+              <label>Kết thúc <input v-model="form.ends_at" type="datetime-local" :disabled="saving"
+                :aria-invalid="!!scheduleError" :aria-describedby="scheduleError ? 'combo-schedule-error' : undefined" /></label>
+            </div>
+            <small id="combo-schedule-help">Giờ Việt Nam. Bỏ trống mốc nào nếu không giới hạn mốc đó.</small>
+            <p v-if="scheduleError" id="combo-schedule-error" class="manager-notice error" role="alert">{{ scheduleError }}</p>
+          </fieldset>
+
           <label class="check">
             <input v-model="form.is_active" type="checkbox" :disabled="saving" />
             Hiển thị gợi ý cho khách
@@ -179,7 +175,7 @@
           <button type="button" class="manager-button" :disabled="saving" @click="close">Hủy</button>
           <button
             class="manager-button primary"
-            :disabled="saving || !!priceError || !!soldOutError || !form.menu_item_id || !form.suggested_item_id || form.menu_item_id === form.suggested_item_id"
+            :disabled="saving || !!priceError || !!soldOutError || !!scheduleError || !form.menu_item_id || !form.suggested_item_id || form.menu_item_id === form.suggested_item_id"
           >
             {{ saving ? 'Đang lưu…' : editingId ? 'Lưu thay đổi' : 'Tạo combo' }}
           </button>
@@ -192,6 +188,7 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useAppDialog } from '@/composables/useAppDialog'
+import ComboDishSelect from '@/components/manager/promotions/ComboDishSelect.vue'
 import {
   createMenuSuggestion,
   deleteMenuSuggestion,
@@ -223,12 +220,18 @@ const defaults = () => ({
   title: '',
   message: '',
   combo_price: null as number | null,
+  starts_at: '',
+  ends_at: '',
   is_active: true,
   sort_order: 0,
 })
 const form = reactive(defaults())
 
 const money = (n: number) => n.toLocaleString('vi-VN') + ' đ'
+const displaySchedule = (value: string) => `${value.slice(11, 16)} ${value.slice(0, 10).split('-').reverse().join('/')}`
+const scheduleError = computed(() => form.starts_at && form.ends_at && form.ends_at <= form.starts_at
+  ? 'Thời điểm kết thúc phải sau thời điểm bắt đầu.'
+  : '')
 
 const activeCount = computed(() => rows.value.filter((r) => r.is_active).length)
 const totalSaving = computed(() => rows.value.reduce((sum, r) => sum + (r.is_active ? r.saving : 0), 0))
@@ -325,6 +328,8 @@ function openEdit(row: ManagerMenuSuggestion) {
     title: row.title ?? '',
     message: row.message ?? '',
     combo_price: row.combo_price,
+    starts_at: row.starts_at ?? '',
+    ends_at: row.ends_at ?? '',
     is_active: row.is_active,
     sort_order: row.sort_order,
   })
@@ -345,7 +350,8 @@ function onBackdrop(e: MouseEvent) {
 }
 
 async function save() {
-  if (saving.value || priceError.value || soldOutError.value) return
+  if (saving.value || priceError.value || soldOutError.value || scheduleError.value ||
+      !form.menu_item_id || !form.suggested_item_id || form.menu_item_id === form.suggested_item_id) return
   saving.value = true
   formError.value = ''
   try {
@@ -355,6 +361,8 @@ async function save() {
       title: form.title.trim() || null,
       message: form.message.trim() || null,
       combo_price: hasComboPrice.value ? Number(form.combo_price) : null,
+      starts_at: form.starts_at || null,
+      ends_at: form.ends_at || null,
       is_active: form.is_active,
       sort_order: form.sort_order,
     }
@@ -520,6 +528,9 @@ dialog button { cursor: pointer; min-height: 44px; }
 .form-body label { display: flex; flex-direction: column; gap: 8px; font-weight: 600; }
 .form-body :is(input:not([type='checkbox']), select) { width: 100%; min-height: 46px; background: var(--color-surface); color: var(--color-text); font-weight: 400; border-radius: 10px; }
 .form-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; }
+.combo-schedule { min-width: 0; margin: 0; padding: 12px; border: 1px solid var(--color-border-strong); border-radius: 10px; }
+.combo-schedule legend { padding: 0 4px; font-weight: 600; }
+.combo-schedule small { display: block; margin-top: 8px; color: var(--color-text-muted); }
 .form-body .check { flex-direction: row; align-items: center; gap: 10px; }
 .check input { width: 18px; height: 18px; accent-color: var(--color-brand-action); }
 .help { margin: 0; color: var(--color-text-muted); font-size: 13px; line-height: 1.65; }

@@ -418,7 +418,6 @@
 <script setup lang="ts">
 import { beginRead } from "@/utils/realtime";
 const liveReads = {};
-import { useRealtimeRefresh } from "@/composables/useRealtimeRefresh";
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from "vue";
 import { RouterLink, useRoute } from "vue-router";
 import apiClient from "@/api/client";
@@ -789,10 +788,6 @@ onUnmounted(() => {
   requestId++;
   clearFile();
 });
-useRealtimeRefresh(
-  () => load(true),
-  () => !loading.value && !saving.value,
-);
 </script>
 <style scoped>
 .catalog {

@@ -5,7 +5,7 @@ from unittest.mock import AsyncMock, Mock
 import pytest
 import api.chat as chat_api
 from core.gemini_provider import FunctionCallResult
-from core.intent_classifier import IntentResult, IntentType
+from core.intent_classifier import IntentType
 from core.laravel_client import ToolRegistry, ToolResult
 from schemas import ChatRequest
 from services.chat_request import named_menu_query
@@ -214,7 +214,7 @@ async def test_non_spicy_recommendations_stay_within_budget(monkeypatch, message
     assert ("Mandu" in result["reply"]) is include_limit
     assert all(item["name"] not in result["reply"] for item in menu[:-2])
     assert [call.kwargs["arguments"]["page"] for call in executor.execute.await_args_list] == [1, 2]
-    gemini.generate_with_functions.assert_not_called()
+    gemini.generate_with_functions.assert_called_once()
 
 
 async def test_non_spicy_recommendations_report_when_no_dish_matches():
@@ -264,8 +264,6 @@ async def test_incomplete_cart_request_clarifies_before_gemini_or_laravel():
 
 
 async def test_natural_food_requests_ask_for_type_or_quantity(monkeypatch):
-    classifier = Mock(classify=AsyncMock(side_effect=AssertionError("Natural order should be routed directly")))
-    monkeypatch.setattr(chat_api, "get_intent_classifier", lambda: classifier)
     executor = Mock(execute=AsyncMock(side_effect=AssertionError("Incomplete order should not call Laravel")))
     monkeypatch.setattr(chat_api, "business_tool_service", BusinessToolService(
         gemini=object(), tool_registry=ToolRegistry(), tool_executor=executor,
@@ -302,27 +300,10 @@ async def test_booking_offers_form_without_claiming_a_booking(message):
 ])
 async def test_unavailable_actions_give_a_specific_next_step(monkeypatch, message, reply):
     tools = AsyncMock()
-    classifier = Mock(classify=AsyncMock())
-    monkeypatch.setattr(chat_api, "get_intent_classifier", lambda: classifier)
     monkeypatch.setattr(chat_api.business_tool_service, "process_with_tools", tools)
     result = await chat_api._process_chat(ChatRequest(session_id="test", message=message, use_tools=True))
     assert result["intent"] == IntentType.UNSUPPORTED
     assert result["reply"] == reply
-    classifier.classify.assert_not_awaited()
-    tools.assert_not_awaited()
-
-
-async def test_out_of_scope_request_names_supported_tasks(monkeypatch):
-    classifier = Mock(classify=AsyncMock(return_value=IntentResult(
-        intent=IntentType.UNSUPPORTED, confidence=0.99, route="fallback",
-    )))
-    tools = AsyncMock()
-    monkeypatch.setattr(chat_api, "get_intent_classifier", lambda: classifier)
-    monkeypatch.setattr(chat_api.business_tool_service, "process_with_tools", tools)
-    result = await chat_api._process_chat(ChatRequest(
-        session_id="test", message="Viết giúp mình một bài văn", use_tools=True,
-    ))
-    assert result["reply"] == chat_api._UNSUPPORTED_REPLY
     tools.assert_not_awaited()
 
 
@@ -370,12 +351,8 @@ async def test_cart_context_tracks_dish_spice_quantity_and_size_across_turns(mon
 
 
 async def test_cancelled_or_finished_cart_history_does_not_start_another_write(monkeypatch):
-    tools = AsyncMock()
+    tools = AsyncMock(return_value={"intent": "unknown", "reply": "Bạn muốn thêm món nào?"})
     monkeypatch.setattr(chat_api.business_tool_service, "process_with_tools", tools)
-    classifier = Mock(classify=AsyncMock(return_value=IntentResult(
-        intent=IntentType.BUSINESS_WRITE, confidence=0.9, route="confirmation",
-    )))
-    monkeypatch.setattr(chat_api, "get_intent_classifier", lambda: classifier)
     history = [
         {"role": "user", "content": "Thêm mì cay gà lớn vào giỏ"},
         {"role": "assistant", "content": "Bạn muốn thêm bao nhiêu phần?"},
@@ -384,13 +361,13 @@ async def test_cancelled_or_finished_cart_history_does_not_start_another_write(m
         session_id="test", message="Bỏ qua", use_tools=True, messages=history,
     ))
     assert result["reply"] == "Mình sẽ không thêm món nào vào giỏ."
-    classifier.classify.assert_not_awaited()
+    tools.assert_not_awaited()
     for reply in (result["reply"], "Bạn bấm Xác nhận để thêm món vào giỏ nhé."):
         await chat_api._process_chat(ChatRequest(
             session_id="test", message="2 phần", use_tools=True,
             messages=[history[0], {"role": "assistant", "content": reply}],
         ))
-    tools.assert_not_awaited()
+    assert [call.kwargs["message"] for call in tools.await_args_list] == ["2 phần", "2 phần"]
 
 
 async def test_short_price_question_uses_last_named_dish_and_live_price(monkeypatch):
@@ -445,42 +422,54 @@ async def test_no_write_tool_offered_for_incomplete_compound_request():
     assert result["confirmation_required"] is False
 
 
-async def test_ambiguous_write_from_classifier_only_asks_clarification(monkeypatch):
-    classifier = type("Classifier", (), {})()
-    classifier.classify = AsyncMock(return_value=IntentResult(
-        intent=IntentType.BUSINESS_WRITE, confidence=0.9, route="confirmation"
-    ))
-    monkeypatch.setattr(chat_api, "get_intent_classifier", lambda: classifier)
-    monkeypatch.setattr(chat_api.business_tool_service, "process_with_tools", AsyncMock())
-    result = await chat_api._process_chat(ChatRequest(session_id="test", message="order", use_tools=True))
-    assert result["intent"] == "unknown"
-    chat_api.business_tool_service.process_with_tools.assert_not_awaited()
-
-
 async def test_negated_cart_request_is_acknowledged_without_model_or_tools(monkeypatch):
-    classifier = AsyncMock()
     tools = AsyncMock()
-    monkeypatch.setattr(chat_api, "get_intent_classifier", lambda: classifier)
     monkeypatch.setattr(chat_api.business_tool_service, "process_with_tools", tools)
     result = await chat_api._process_chat(ChatRequest(session_id="test", message="Không thêm vào giỏ", use_tools=True))
     assert "không thêm" in result["reply"]
-    classifier.assert_not_awaited()
     tools.assert_not_awaited()
 
 
-async def test_unknown_knowledge_question_can_use_gemini_routing_to_rag(monkeypatch):
-    classifier = type("Classifier", (), {})()
-    classifier.classify = AsyncMock(return_value=IntentResult(
-        intent=IntentType.KNOWLEDGE_QUESTION, confidence=0.82, route="rag"
+@pytest.mark.parametrize("message, history, reply", [
+    (
+        "nhưng mà tôi không ăn tỏi được",
+        [
+            {"role": "user", "content": "mì cay bò có tỏi không"},
+            {"role": "assistant", "content": "Cả hai phần mì cay bò đều có tỏi."},
+        ],
+        "Cả hai phần mì cay bò đều có tỏi trong công thức.",
+    ),
+    ("Viết giúp mình một bài văn", [], "Mình có thể giúp bạn xem thực đơn của quán."),
+    ("order", [], "Bạn muốn xem thực đơn hay thêm món vào giỏ?"),
+])
+async def test_unknown_message_reaches_gemini_with_read_only_tools(monkeypatch, message, history, reply):
+    gemini = Mock(is_configured=True)
+    gemini.generate_with_functions.side_effect = [
+        FunctionCallResult(model="mock", function_calls=[{
+            "name": "cart_add_item", "args": {"menu_item_id": 12, "quantity": 1},
+        }]),
+        FunctionCallResult(model="mock", text=reply),
+    ]
+    executor = Mock(execute=AsyncMock())
+    service = BusinessToolService(gemini=gemini, tool_registry=ToolRegistry(), tool_executor=executor)
+    rag = AsyncMock(return_value="Thông tin nhà hàng")
+    monkeypatch.setattr(service, "_build_rag_context", rag)
+    monkeypatch.setattr(chat_api, "business_tool_service", service)
+
+    result = await chat_api._process_chat(ChatRequest(
+        session_id="test", message=message, use_tools=True, user_token="test", messages=history,
     ))
-    rag = AsyncMock(return_value={"intent": "unknown", "reply": "Thông tin FAQ", "model": "mock"})
-    tools = AsyncMock()
-    monkeypatch.setattr(chat_api, "get_intent_classifier", lambda: classifier)
-    monkeypatch.setattr(chat_api.chat_service, "process_message", rag)
-    monkeypatch.setattr(chat_api.business_tool_service, "process_with_tools", tools)
-    await chat_api._process_chat(ChatRequest(session_id="test", message="quán có bãi xe không", use_tools=True))
-    rag.assert_awaited_once()
-    tools.assert_not_awaited()
+
+    assert result["reply"] == reply
+    assert result["tool_calls"][0]["error_code"] == "TOOL_NOT_OFFERED"
+    assert not result["confirmation_required"]
+    executor.execute.assert_not_awaited()
+    rag.assert_awaited_once_with(message)
+    call = gemini.generate_with_functions.call_args_list[0].kwargs
+    assert call["history"] == history
+    assert {tool["name"] for tool in call["tools"]} >= {"menu_lookup", "menu_item_detail"}
+    assert "cart_add_item" not in {tool["name"] for tool in call["tools"]}
+    assert "Chỉ hỗ trợ nội dung liên quan đến nhà hàng K-Spicy" in call["system_instruction"]
 
 
 async def test_mixed_static_and_price_question_gets_rag_and_tools(monkeypatch):
@@ -488,6 +477,58 @@ async def test_mixed_static_and_price_question_gets_rag_and_tools(monkeypatch):
     monkeypatch.setattr(chat_api.business_tool_service, "process_with_tools", tool_path)
     await chat_api._process_chat(ChatRequest(session_id="test", message="Địa chỉ quán và giá mì cay bò nhỏ", use_tools=True))
     assert tool_path.await_args.kwargs["use_rag"] is True
+
+
+@pytest.mark.parametrize("message, calls", [
+    ("mì cay bò có hành và tỏi không", [
+        {"name": "menu_lookup", "args": {"search": "mì cay bò"}},
+    ]),
+    ("Gợi ý món không cay dưới 50.000đ", [
+        {"name": "menu_lookup", "args": {"max_price": 50000}},
+    ]),
+    ("Mình thích ăn cay nhiều, quán có món gì hợp?", [
+        {"name": "menu_lookup", "args": {"category": "mi-cay-han-quoc"}},
+    ]),
+    ("Mì cay bò giá bao nhiêu và có khuyến mãi gì?", [
+        {"name": "menu_lookup", "args": {"search": "mì cay bò"}},
+        {"name": "promotion_list", "args": {}},
+    ]),
+    ("Đặt bàn 4 người ngày 20/12 lúc 19h", [
+        {"name": "reservation_availability", "args": {"date": "2099-12-20", "guest_count": 4}},
+    ]),
+])
+async def test_selected_read_requests_use_gemini_and_live_tools(message, calls):
+    gemini = Mock(is_configured=True)
+    gemini.generate_with_functions.side_effect = [
+        FunctionCallResult(model="mock", function_calls=calls),
+        FunctionCallResult(model="mock", text="Thông tin đã tra từ nhà hàng."),
+    ]
+    ingredients_query = message == "mì cay bò có hành và tỏi không"
+    data = [
+        {"name": "Mì cay bò nhỏ", "ingredients": [{"name": "Tỏi"}]},
+        {"name": "Mì cay bò lớn", "ingredients": [{"name": "Hành"}, {"name": "Tỏi"}]},
+    ] if ingredients_query else []
+    executor = Mock(execute=AsyncMock(return_value=ToolResult(
+        tool="read", success=True, data={"data": data},
+    )))
+    service = BusinessToolService(gemini=gemini, tool_registry=ToolRegistry(), tool_executor=executor)
+
+    result = await service.process_with_tools(message)
+
+    assert result["reply"] == "Thông tin đã tra từ nhà hàng."
+    assert not result["confirmation_required"]
+    assert [call.kwargs["tool_name"] for call in executor.execute.await_args_list] == [
+        call["name"] for call in calls
+    ]
+    first_call, final_call = gemini.generate_with_functions.call_args_list
+    assert "cart_add_item" not in {tool["name"] for tool in first_call.kwargs["tools"]}
+    assert message in final_call.kwargs["history"][-1]["content"]
+    if ingredients_query:
+        response_part = final_call.kwargs["tool_history"][-1]["parts"][0]
+        assert response_part["function_response"]["response"]["data"] == data
+    if calls[0]["name"] == "reservation_availability":
+        assert result["quick_action"]["type"] == "reservation_form"
+        assert result["quick_action"]["prefill"] == calls[0]["args"]
 
 
 async def test_valid_write_remains_pending_until_confirmation():

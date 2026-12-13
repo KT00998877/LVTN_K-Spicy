@@ -594,7 +594,7 @@ useRealtimeRefresh(async () => { toppings.value = await fetchToppings() }, () =>
                             <div v-else class="sticky-footer">
                                 <p v-if="error" class="qty-error" role="alert">{{ error }}</p>
                                 <p v-if="showQuantityError" :id="quantityErrorId" class="qty-error" role="alert">
-                                    Nhập số nguyên từ {{ MIN_QUANTITY }} đến {{ MAX_QUANTITY }}.
+                                    Số lượng không hợp lệ. Số hợp lệ chỉ từ {{ MIN_QUANTITY }} đến {{ MAX_QUANTITY }}.
                                 </p>
                                 <!-- Quantity -->
                                 <div class="qty-control">

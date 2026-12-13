@@ -42,6 +42,7 @@
         <label class="select-field"><span class="sr-only">Vai trò</span><select v-model="filter.role"><option value="">Tất cả vai trò</option><option v-for="role in roles" :key="role.code" :value="role.code">{{ role.name }}</option></select></label>
         <label class="select-field"><span class="sr-only">Trạng thái</span><select v-model="filter.active"><option value="">Tất cả trạng thái</option><option value="1">Đang hoạt động</option><option value="0">Đã khóa</option></select></label>
         <button class="manager-button" type="submit" :disabled="loading">Áp dụng</button>
+        <button class="manager-button" type="button" :disabled="loading || saving" @click="load(page)">{{ loading ? 'Đang tải…' : 'Làm mới' }}</button>
       </form>
 
       <div v-if="permissionsMode" class="role-strip" aria-label="Lọc nhanh theo vai trò">
@@ -134,7 +135,6 @@ import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useStaffStore } from '@/stores/staff'
 import { beginRead } from '@/utils/realtime'
-import { useRealtimeRefresh } from '@/composables/useRealtimeRefresh'
 import api from '@/api/client'
 
 interface Account { id: number; name: string; email: string; phone: string | null; roles: string[]; is_active: boolean; cod_blocked: boolean; cod_penalty_pending: boolean; can_edit_daily_stock: boolean; can_close_daily_stock: boolean; can_report_sold_out: boolean }
@@ -232,7 +232,6 @@ async function save() {
 watch(() => route.path, () => { dialog.value?.close(); resetFilters(); success.value = '' })
 watch(() => route.query.staff, () => { filter.staff = route.query.staff === '1' ? '1' : ''; void load(1) })
 onMounted(() => load())
-useRealtimeRefresh(() => load(page.value, true), () => !loading.value && !saving.value)
 </script>
 
 <style scoped>

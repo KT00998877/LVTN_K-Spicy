@@ -114,6 +114,7 @@ class MenuSuggestionTest extends TestCase
             $table->timestamps();
             $table->unique(['menu_item_id', 'suggested_item_id']);
         });
+        (require database_path('migrations/2026_12_13_000001_add_schedule_to_menu_item_suggestions.php'))->up();
 
         Schema::create('carts', function (Blueprint $table) {
             $table->id();
@@ -234,6 +235,41 @@ class MenuSuggestionTest extends TestCase
             'suggested_item_id' => $drink->id,
             'combo_price' => 55000,
         ]);
+    }
+
+    public function test_combo_schedule_controls_public_visibility_and_cart_discount(): void
+    {
+        $this->travelTo(\Carbon\Carbon::parse('2026-12-13 10:59:00', 'Asia/Ho_Chi_Minh'));
+        Sanctum::actingAs($this->manager());
+        $main = $this->menuItem('Mì cay', 45000);
+        $side = $this->menuItem('Trà đào', 20000);
+        $payload = [
+            'menu_item_id' => $main->id,
+            'suggested_item_id' => $side->id,
+            'combo_price' => 55000,
+            'starts_at' => '2026-12-13T11:00',
+            'ends_at' => '2026-12-13T14:00',
+        ];
+        $this->postJson('/api/staff/manager/menu-suggestions', [...$payload, 'ends_at' => $payload['starts_at']])
+            ->assertUnprocessable()->assertJsonValidationErrors('ends_at');
+        $id = $this->postJson('/api/staff/manager/menu-suggestions', $payload)->assertCreated()
+            ->assertJsonPath('data.starts_at', $payload['starts_at'])->assertJsonPath('data.ends_at', $payload['ends_at'])
+            ->json('data.id');
+
+        $service = app(MenuSuggestionService::class);
+        $quantities = [$main->id => 1, $side->id => 1];
+        $this->getJson('/api/campaigns/combos')->assertOk()->assertJsonCount(0, 'data');
+        $this->assertSame(0, $service->comboDiscountForCart($quantities)['discount_vnd']);
+        $this->travel(1)->minute();
+        $this->getJson('/api/campaigns/combos')->assertOk()->assertJsonCount(1, 'data');
+        $this->assertSame(10000, $service->comboDiscountForCart($quantities)['discount_vnd']);
+        $this->travel(3)->hours();
+        $this->getJson('/api/campaigns/combos')->assertOk()->assertJsonCount(0, 'data');
+        $this->assertSame(0, $service->comboDiscountForCart($quantities)['discount_vnd']);
+
+        $this->patchJson('/api/staff/manager/menu-suggestions/'.$id, [...$payload, 'ends_at' => null])
+            ->assertOk()->assertJsonPath('data.ends_at', null);
+        $this->getJson('/api/campaigns/combos')->assertOk()->assertJsonCount(1, 'data');
     }
 
     public function test_combo_duoc_quang_ba_va_thong_bao_mot_lan_cho_khach(): void

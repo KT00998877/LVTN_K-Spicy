@@ -6,6 +6,14 @@
             </div>
             <div class="head-cta">
                 <button
+                    type="button"
+                    class="btn secondary"
+                    :disabled="store.loading || store.saving || store.campaignLoading || store.campaignSaving"
+                    @click="activeTab === 'voucher' ? store.loadList() : store.loadCampaigns()"
+                >
+                    {{ store.loading || store.campaignLoading ? 'Đang tải…' : 'Làm mới' }}
+                </button>
+                <button
                     v-if="activeTab === 'voucher'"
                     class="btn primary"
                     :disabled="store.saving"
@@ -312,7 +320,6 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { useRealtimeRefresh } from '@/composables/useRealtimeRefresh'
 import { useAppDialog } from '@/composables/useAppDialog'
 import { useManagerPromotionsStore } from '@/stores/managerPromotions'
 import type { CampaignPayload, ManagerCampaign, ManagerCampaignDetail } from '@/types/campaign'
@@ -564,10 +571,6 @@ watch(activeTab, (tab) => {
     if (tab === 'voucher') void store.loadList()
     else void store.loadCampaigns()
 }, { immediate: true })
-useRealtimeRefresh(
-    () => activeTab.value === 'voucher' ? store.loadList(true) : store.loadCampaigns(true),
-    () => !store.loading && !store.saving && !store.campaignLoading && !store.campaignSaving,
-)
 </script>
 
 <style scoped>

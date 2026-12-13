@@ -115,6 +115,7 @@
                     </b>
                 </span>
                 <button :disabled="busy" @click="dialog?.close()">Đóng</button>
+                <button class="manager-button" :disabled="busy || !selected" @click="refreshSelected(false)">{{ busy ? 'Đang tải…' : 'Làm mới' }}</button>
                 <template v-if="canExportInvoice">
                     <button class="manager-button" :disabled="busy" @click="exportInvoice()">In</button>
                     <button class="manager-button primary" :disabled="busy" @click="exportInvoice('pdf')">Tải PDF</button>
@@ -243,7 +244,6 @@
 <script setup lang="ts">
 import { beginRead } from '@/utils/realtime'
 const liveReads = {} as Record<string, unknown>
-import { useRealtimeRefresh } from '@/composables/useRealtimeRefresh'
 import { computed, nextTick, onMounted, onUnmounted, reactive, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import api from '@/api/client'
@@ -494,11 +494,15 @@ async function collectPayment() {
     }
 }
 
-async function refreshSelected() {
-    if (!selected.value) return
+async function refreshSelected(quiet = true) {
+    if (!selected.value || (!quiet && busy.value)) return
     const id = selected.value.id
     const invoice = detailInvoice.value
     const revision = detailId
+    if (!quiet) {
+        busy.value = true
+        detailError.value = ''
+    }
     try {
         const r = await api.get<{ data: SalesDetail }>(
             (invoice ? '/staff/invoices/' : '/staff/dashboard/orders/') + id
@@ -508,7 +512,9 @@ async function refreshSelected() {
             selected.value = r.data.data
         }
     } catch {
-        /* ignore */
+        if (!quiet && revision === detailId) detailError.value = 'Không tải được chi tiết. Vui lòng thử lại.'
+    } finally {
+        if (!quiet && revision === detailId) busy.value = false
     }
 }
 
@@ -630,11 +636,6 @@ onUnmounted(() => {
     detailId++
 })
 
-useRealtimeRefresh(() => load(page.value, true), () => !loading.value && !busy.value)
-
-useRealtimeRefresh(async () => {
-    await refreshSelected()
-}, () => !!dialog.value?.open && !!selected.value && !busy.value)
 </script>
 
 <style scoped>

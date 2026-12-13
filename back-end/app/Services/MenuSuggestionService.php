@@ -177,12 +177,16 @@ class MenuSuggestionService
      */
     private function format(MenuItemSuggestion $row, ?CarbonInterface $at = null): ?array
     {
+        $at ??= now();
+        if (($row->starts_at && $at->lt($row->starts_at)) || ($row->ends_at && $at->gte($row->ends_at))) {
+            return null;
+        }
+
         $main = $row->menuItem;
         $side = $row->suggestedItem;
         if (!$main || !$side) return null;
 
         $sales = app(FlashSaleService::class);
-        $at ??= now();
         $sideAvailable = $this->isOrderable($side);
         $sidePrice = $sales->priceFor($side, $at);
         $original = $sales->priceFor($main, $at) + $sidePrice;

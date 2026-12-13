@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\MenuItem;
 use App\Models\MenuItemSuggestion;
 use App\Services\MenuSuggestionService;
+use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
@@ -24,6 +25,8 @@ use Illuminate\Validation\ValidationException;
  */
 class ManagerMenuSuggestionController extends Controller
 {
+    private const SCHEDULE_TIMEZONE = 'Asia/Ho_Chi_Minh';
+
     public function __construct(private readonly MenuSuggestionService $suggestions) {}
 
     /* ============================================================ */
@@ -152,13 +155,29 @@ class ManagerMenuSuggestionController extends Controller
             'title'    => ['nullable', 'string', 'max:150'],
             'message'  => ['nullable', 'string', 'max:255'],
             'combo_price' => ['nullable', 'numeric', 'min:0', 'max:9999999999.99'],
+            'starts_at' => ['sometimes', 'nullable', 'date_format:Y-m-d\TH:i'],
+            'ends_at' => ['sometimes', 'nullable', 'date_format:Y-m-d\TH:i'],
             'is_active' => ['sometimes', 'boolean'],
             'sort_order' => ['sometimes', 'integer', 'min:0', 'max:65535'],
         ], [
             'menu_item_id.required'     => 'Vui lòng chọn món chính.',
             'suggested_item_id.required' => 'Vui lòng chọn món gợi ý.',
             'combo_price.min'           => 'Giá combo không được âm.',
+            'starts_at.date_format'    => 'Vui lòng chọn ngày và giờ bắt đầu hợp lệ.',
+            'ends_at.date_format'      => 'Vui lòng chọn ngày và giờ kết thúc hợp lệ.',
         ]);
+
+        foreach (['starts_at', 'ends_at'] as $field) {
+            if (isset($data[$field])) {
+                $data[$field] = CarbonImmutable::createFromFormat('!Y-m-d\TH:i', $data[$field], self::SCHEDULE_TIMEZONE)
+                    ->setTimezone(config('app.timezone'));
+            }
+        }
+        $startsAt = array_key_exists('starts_at', $data) ? $data['starts_at'] : $suggestion?->starts_at;
+        $endsAt = array_key_exists('ends_at', $data) ? $data['ends_at'] : $suggestion?->ends_at;
+        if ($startsAt && $endsAt && $endsAt->lte($startsAt)) {
+            throw ValidationException::withMessages(['ends_at' => 'Thời điểm kết thúc phải sau thời điểm bắt đầu.']);
+        }
 
         if ((int) $data['menu_item_id'] === (int) $data['suggested_item_id']) {
             throw ValidationException::withMessages([
@@ -242,6 +261,8 @@ class ManagerMenuSuggestionController extends Controller
             'suggested_item' => $side ? ['id' => (int) $side->id, 'name' => $side->name, 'price' => (float) $side->price] : null,
             'sold_out_items' => $soldOut,
             'combo_price' => $comboPrice,
+            'starts_at' => $s->starts_at?->setTimezone(self::SCHEDULE_TIMEZONE)->format('Y-m-d\TH:i'),
+            'ends_at' => $s->ends_at?->setTimezone(self::SCHEDULE_TIMEZONE)->format('Y-m-d\TH:i'),
             'combo_price_formatted' => $comboPrice === null ? null : number_format($comboPrice, 0, ',', '.') . ' đ',
             'original_price' => $original,
             'saving'      => $comboPrice === null ? 0 : max(0, $original - $comboPrice),

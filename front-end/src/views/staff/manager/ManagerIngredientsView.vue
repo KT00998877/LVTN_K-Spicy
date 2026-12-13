@@ -317,7 +317,6 @@
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import apiClient from '@/api/client'
 import { useIngredientsStore } from '@/stores/managerIngredients'
-import { useRealtimeRefresh } from '@/composables/useRealtimeRefresh'
 import { ALLOWED_UNITS, ingredientsApi, type Ingredient, type IngredientCategory, type IngredientPayload } from '@/api/ingredients'
 import IngredientBalancePanel from '@/components/manager/IngredientBalancePanel.vue'
 
@@ -550,7 +549,6 @@ onMounted(() => {
     loadCategories()
 })
 
-useRealtimeRefresh(() => refresh(true), () => !refreshing.value && !store.saving)
 
 function formatVND(value: number): string {
     if (!value) return '0 đ'

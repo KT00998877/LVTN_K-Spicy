@@ -21,6 +21,8 @@ class MenuItemSuggestion extends Model
         'title',
         'message',
         'combo_price',
+        'starts_at',
+        'ends_at',
         'is_active',
         'sort_order',
     ];
@@ -29,6 +31,8 @@ class MenuItemSuggestion extends Model
     {
         return [
             'combo_price' => 'decimal:2',
+            'starts_at' => 'immutable_datetime',
+            'ends_at' => 'immutable_datetime',
             'is_active'   => 'boolean',
             'sort_order'  => 'integer',
         ];

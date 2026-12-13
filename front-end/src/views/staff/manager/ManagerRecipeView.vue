@@ -275,7 +275,6 @@
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import apiClient from '@/api/client'
 import { useIngredientsStore } from '@/stores/managerIngredients'
-import { useRealtimeRefresh } from '@/composables/useRealtimeRefresh'
 import { ALLOWED_UNITS, ingredientsApi, type Ingredient, type RecipeLine, type RecipeResponse } from '@/api/ingredients'
 
 const store = useIngredientsStore()
@@ -640,7 +639,6 @@ watch(() => picker.q, () => {
 
 onMounted(() => loadMenus())
 
-useRealtimeRefresh(() => loadMenus(true), () => !loadingMenus.value && !store.saving)
 
 function formatVND(value: number): string {
     return Number(value).toLocaleString('vi-VN') + ' đ'

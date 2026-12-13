@@ -6,6 +6,9 @@
         <p>Lập yêu cầu và kiểm nhận hàng để cập nhật tồn kho.</p>
       </div>
       <div class="purchase-order-actions">
+        <button class="purchase-order-button" type="button" :disabled="loading || busyId !== null" @click="fetchOrders()">
+          {{ loading ? 'Đang tải…' : 'Làm mới' }}
+        </button>
         <button class="purchase-order-button" type="button" :disabled="ingredientsLoading || !ingredients.length" @click="openSuggested">
           Gợi ý từ tồn thấp
         </button>
@@ -114,7 +117,6 @@ import {
   type PurchaseOrderStatus,
 } from '@/api/purchaseOrders'
 import { useAppDialog } from '@/composables/useAppDialog'
-import { useRealtimeRefresh } from '@/composables/useRealtimeRefresh'
 import PurchaseOrderDetailDialog from '@/components/manager/purchase-orders/PurchaseOrderDetailDialog.vue'
 import PurchaseOrderFormDialog from '@/components/manager/purchase-orders/PurchaseOrderFormDialog.vue'
 import '@/assets/purchase-orders.css'
@@ -293,5 +295,4 @@ function formatDateTime(value: string | null) {
 onMounted(() => {
   void Promise.all([fetchOrders(), loadIngredients()])
 })
-useRealtimeRefresh(() => fetchOrders(true), () => !loading.value && busyId.value === null)
 </script>

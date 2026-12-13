@@ -14,7 +14,7 @@ from fastapi import APIRouter, HTTPException, status
 from api.dependencies import InternalToken
 from core import config
 from core.chat_metrics import chat_metrics
-from core.intent_classifier import IntentType, get_intent_classifier
+from core.intent_classifier import IntentType
 from core.gemini_provider import request_deadline as gemini_request_deadline
 from loguru import logger
 from schemas import (
@@ -26,7 +26,6 @@ from schemas import (
 )
 from services.chat_service import chat_service, business_tool_service, detect_intents, is_negated_cart_request
 from services.chat_request import (
-    CartDraft,
     active_cart_draft,
     draft_to_metadata,
     named_menu_query,
@@ -42,10 +41,6 @@ from services.reservation_chat import is_reservation_followup
 
 router = APIRouter(prefix="/chat", tags=["Chat"])
 
-_UNSUPPORTED_REPLY = (
-    "Mình xin lỗi, chatbot chưa hỗ trợ yêu cầu này. "
-    "Mình có thể giúp bạn xem thực đơn hoặc thêm món vào giỏ."
-)
 _PLACE_ORDER_REQUEST = re.compile(r"(?:dat|chot|xac nhan)\s+(?:luon\s+)?don(?: hang)?(?:\s+(?:giup|ho)(?:\s+(?:minh|toi|em))?)?")
 _PAY_FOR_CUSTOMER_REQUEST = re.compile(r"(?:thanh toan|tra tien)\s+(?:giup|ho)(?:\s+(?:minh|toi|em))?(?:\s+don(?: hang)?(?:\s+\w+)?)?")
 
@@ -165,22 +160,6 @@ async def chat(
         raise HTTPException(503, detail={"code": "AI_UNAVAILABLE", "message": "Dịch vụ trả lời tạm thời gián đoạn. Vui lòng thử lại."})
 
 
-def _next_draft_question(draft: CartDraft) -> str:
-    """Ask only for the details still missing from the current draft."""
-    missing = []
-    if draft.name in {"", "mi cay"} or draft.name.endswith("?"):
-        missing.append("loại mì cay")
-    elif draft.name.startswith("mi cay ") and not draft.name.endswith((" nho", " lon")):
-        missing.append("tô nhỏ hay lớn")
-    if draft.quantity is None:
-        missing.append("số lượng")
-    if draft.spicy_level is None:
-        missing.append("cấp cay (0–7)")
-    if not missing:
-        return "Mình đã có đủ thông tin. Bạn kiểm tra lại thẻ xác nhận bên dưới nhé."
-    return "Bạn cho mình thêm " + ", ".join(missing) + " nhé?"
-
-
 async def _process_chat(request: ChatRequest) -> dict:
     return await _process_chat_inner(request)
 
@@ -222,38 +201,6 @@ async def _process_chat_inner(request: ChatRequest) -> dict:
     booking_followup = request.use_tools and is_reservation_followup(message, history)
     route_to_rag = intents == ["get_info"] and not booking_followup
 
-    if request.use_tools and not intents and not booking_followup:
-        decision = await get_intent_classifier().classify(message)
-        # While an order is half-filled, never refuse: ask for the missing
-        # details instead. The draft above tells us a size/quantity/spice
-        # answer is expected, so an unrecognized reply is not "unsupported".
-        if draft is not None and decision.intent == IntentType.UNSUPPORTED:
-            decision.intent = IntentType.BUSINESS_WRITE
-            decision.needs_clarification = True
-            decision.proposed_tool = "cart_add_item"
-        if decision.intent == IntentType.UNSUPPORTED:
-            return {"intent": IntentType.UNSUPPORTED, "reply": _UNSUPPORTED_REPLY, "model": "intent-router"}
-        if decision.intent == IntentType.BUSINESS_WRITE or decision.needs_clarification or (
-            decision.intent == IntentType.BUSINESS_READ and decision.confidence < 0.75
-        ):
-            if draft is not None:
-                return {
-                    "intent": "unknown",
-                    "reply": _next_draft_question(draft),
-                    "model": "intent-router",
-                    "latency_ms": 0,
-                    "pending_draft": draft_to_metadata(draft),
-                }
-            return {
-                "intent": "unknown",
-                "reply": "Bạn muốn thêm món nào và bao nhiêu phần?"
-                if decision.proposed_tool == "cart_add_item"
-                else "Bạn nói rõ hơn điều bạn muốn hỏi nhé.",
-                "model": "intent-router",
-                "latency_ms": 0,
-            }
-        route_to_rag = decision.route == "rag"
-
     if request.use_tools and not route_to_rag:
         # Tool-calling path: the model can reach live Laravel data
         # (menu availability, cart, orders, reservations).
@@ -262,9 +209,11 @@ async def _process_chat_inner(request: ChatRequest) -> dict:
             user_id=request.user_id,
             user_token=request.user_token,
             session_id=request.session_id,
-            use_rag="get_info" in intents,
+            use_rag=not intents or "get_info" in intents,
             messages=history,
         )
+        if not intents and not booking_followup and draft is not None:
+            result.setdefault("pending_draft", draft_to_metadata(draft))
     else:
         # RAG-only path (default): cheaper and enough for FAQ / static info.
         result = await chat_service.process_message(

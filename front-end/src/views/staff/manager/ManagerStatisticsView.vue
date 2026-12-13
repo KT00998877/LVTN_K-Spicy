@@ -532,7 +532,6 @@
  *  - KHÔNG mock data.
  *  - Mỗi widget có loading / error / empty / retry.
  *  - Filter thay đổi → refetch toàn bộ widget song song.
- *  - Realtime: tự refresh khi có write event (qua useRealtimeRefresh).
  */
 import { computed, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
@@ -548,7 +547,6 @@ import StatsDoughnutChart from '@/components/staff/StatsDoughnutChart.vue'
 import GrowthPill from '@/components/staff/GrowthPill.vue'
 import WidgetState from '@/components/staff/WidgetState.vue'
 
-import { useRealtimeRefresh } from '@/composables/useRealtimeRefresh'
 import { formatVND } from '@/composables/useStaffUtils'
 
 const statsStore = useManagerStatisticsStore()
@@ -672,11 +670,6 @@ onMounted(() => {
     onApply()
 })
 
-// Realtime refresh: khi có write event → fetchAll(quiet=true) không flash loading.
-useRealtimeRefresh(
-    () => statsStore.fetchAll(true),
-    () => !statsStore.isAnyLoading
-)
 </script>
 
 <style scoped>

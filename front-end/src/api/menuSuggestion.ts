@@ -22,6 +22,8 @@ export interface ManagerMenuSuggestion {
     sold_out_items: string[]
     combo_price: number | null
     combo_price_formatted: string | null
+    starts_at: string | null
+    ends_at: string | null
     original_price: number
     saving: number
     is_active: boolean
@@ -48,6 +50,8 @@ export interface MenuSuggestionPayload {
     title?: string | null
     message?: string | null
     combo_price?: number | null
+    starts_at?: string | null
+    ends_at?: string | null
     is_active?: boolean
     sort_order?: number
 }

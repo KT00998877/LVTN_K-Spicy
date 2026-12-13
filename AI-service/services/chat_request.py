@@ -214,7 +214,10 @@ def _apply_cart_followups(draft: CartDraft, messages: list[str]) -> CartDraft | 
     for message in messages:
         if current is None:
             return None
-        current = _apply_cart_followup(current, message)
+        updated = _apply_cart_followup(current, message)
+        if updated is not None and updated.spicy_level is not None and updated.spicy_level > 7:
+            continue
+        current = updated
     return current
 
 
@@ -302,8 +305,6 @@ def _apply_cart_followup(draft: CartDraft, message: str) -> CartDraft | None:
     if not touched:
         return None
     if quantity is not None and not 1 <= quantity <= 99:
-        return None
-    if spice is not None and not 0 <= spice <= 7:
         return None
     return CartDraft(_fix_noodle_typo(name), quantity, spice)
 

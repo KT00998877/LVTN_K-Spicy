@@ -401,13 +401,12 @@
         <p class="mgr-footnote">
             Doanh thu tính theo giao dịch <strong>thành công</strong>, múi giờ Việt Nam.
             Món bán chạy chỉ tính trên đơn <strong>đã hoàn tất</strong>.
-            Dashboard tự động cập nhật — bấm <strong>Làm mới</strong> để lấy số liệu mới nhất.
+            Bấm <strong>Làm mới</strong> để lấy số liệu mới nhất.
         </p>
     </div>
 </template>
 
 <script setup lang="ts">
-import { useRealtimeRefresh } from '@/composables/useRealtimeRefresh'
 import { computed, onMounted, ref } from 'vue'
 import { useDashboardStore } from '@/stores/staffDashboard'
 import {
@@ -657,7 +656,6 @@ function avatarStyle(name: string): Record<string, string> {
     const color = palette[Math.abs(hash) % palette.length] ?? fallback
     return { backgroundColor: color }
 }
-useRealtimeRefresh(() => refresh(true), () => !refreshing.value)
 </script>
 
 <style scoped>
