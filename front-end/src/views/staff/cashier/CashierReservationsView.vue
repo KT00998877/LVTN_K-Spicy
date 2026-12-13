@@ -1,6 +1,7 @@
 <template>
     <div class="cashier-reservations">
         <div class="toolbar">
+            <button type="button" class="btn btn-create" @click="reservationDialog?.open()">Tạo lịch đặt bàn</button>
             <input v-model="searchQuery" type="text" class="search-input" placeholder="🔍 Tìm theo tên, SĐT, bàn..." />
             <div class="filter-tabs">
                 <button
@@ -36,6 +37,12 @@
                 <div v-if="r.note" class="card-note">📝 {{ r.note }}</div>
 
                 <div class="card-actions">
+                    <button
+                        v-if="r.status === 'PENDING' || r.status === 'CONFIRMED'"
+                        type="button"
+                        class="btn btn-edit"
+                        @click="reservationDialog?.open(r)"
+                    >Chỉnh sửa</button>
                     <button
                         v-if="r.status === 'PENDING'"
                         class="btn btn-confirm"
@@ -73,6 +80,7 @@
             <div class="empty-icon">📅</div>
             <div>Không có đặt bàn nào</div>
         </div>
+        <StaffReservationDialog ref="reservationDialog" :timezone="reservationsStore.timezone" @saved="onReservationSaved" />
     </div>
 </template>
 
@@ -83,12 +91,14 @@ import { useRoute } from 'vue-router'
 import { storeToRefs } from 'pinia'
 import { useReservationsStore } from '@/stores/staffReservations'
 import { useToast, formatDate } from '@/composables/useStaffUtils'
-import type { Reservation } from '@/types/staff'
+import type { Reservation } from '@/api/staff'
+import StaffReservationDialog from '@/components/staff/StaffReservationDialog.vue'
 
 const reservationsStore = useReservationsStore()
 const { reservations } = storeToRefs(reservationsStore)
 const toast = useToast()
 const route = useRoute()
+const reservationDialog = ref<InstanceType<typeof StaffReservationDialog>>()
 
 const searchQuery = ref('')
 const filterStatus = ref<'all' | Reservation['status']>('all')
@@ -147,6 +157,15 @@ async function updateStatus(id: number, status: Reservation['status']): Promise<
         toast.error(err instanceof Error ? err.message : 'Lỗi')
     }
 }
+
+function onReservationSaved(reservation: Reservation, created: boolean): void {
+    reservationsStore.applySaved(reservation)
+    if (created) {
+        filterStatus.value = 'all'
+        searchQuery.value = ''
+    }
+    toast.success(created ? 'Đã tạo lịch đặt bàn.' : 'Đã cập nhật lịch đặt bàn.')
+}
 useStaffLiveRefresh(() => reservationsStore.fetchAll(undefined, true), () => !reservationsStore.loading)
 </script>
 
@@ -159,6 +178,9 @@ useStaffLiveRefresh(() => reservationsStore.fetchAll(undefined, true), () => !re
     flex-wrap: wrap;
     align-items: center;
 }
+
+.toolbar .btn-create { flex: 0 0 auto; min-height: 42px; padding-inline: 14px; background: var(--color-brand-action); color: var(--color-text-inverse); }
+.card-actions .btn-edit { border: 1px solid var(--color-border); background: var(--color-surface); color: var(--color-text); }
 
 .search-input {
     flex: 1;

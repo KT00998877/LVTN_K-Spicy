@@ -19,7 +19,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property string      $reserved_date  // YYYY-MM-DD
  * @property string      $reserved_time  // HH:mm
  * @property string|null $note
- * @property string      $status         // PENDING, CONFIRMED, ARRIVED, CANCELLED, COMPLETED, NO_SHOW
+ * @property string      $status         //
+ * @property-read \App\Models\Table|null $table PENDING, CONFIRMED, ARRIVED, CANCELLED, COMPLETED, NO_SHOW
  */
 class Reservation extends Model
 {
@@ -60,4 +61,6 @@ class Reservation extends Model
     {
         return $this->belongsTo(User::class, 'handled_by');
     }
+
+    
 }

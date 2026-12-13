@@ -33,4 +33,5 @@ export function useRealtimeRefresh(
         window.removeEventListener('online', wake)
         document.removeEventListener('visibilitychange', wake)
     })
+    return wake
 }

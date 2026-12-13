@@ -2,7 +2,7 @@
  * managerStatisticsStore — Pinia store cho dashboard thống kê & inventory alerts.
  *
  *  - Giữ 1 filter chung (period + from/to + limit) cho TOÀN BỘ widget.
- *  - Khi filter đổi → refetchAll() để tất cả widget reload theo filter mới.
+ *  - Tải số liệu chính trước và tải các báo cáo chi tiết khi cần.
  *  - Từng widget có state loading riêng (để skeleton không "đứng" cả page).
  *  - Dùng beginRead/markDataWrite realtime utilities để tránh race condition.
  */
@@ -241,27 +241,12 @@ export const useManagerStatisticsStore = defineStore('managerStatistics', {
             }
         },
 
-        /** Refetch toàn bộ widget theo filter hiện tại. */
-        async fetchAll(quiet = false): Promise<void> {
-            // Inventory alerts không phụ thuộc period → fetch song song 1 lần.
+        /** Tải nhóm số liệu ưu tiên theo bộ lọc hiện tại. */
+        async fetchPrimary(): Promise<void> {
             await Promise.all([
-                this.fetchOverview(quiet),
-                this.fetchRevenueChart(quiet),
-                this.fetchOrderStatus(quiet),
-                this.fetchTopProducts(quiet),
-                this.fetchLowProducts(quiet),
-                this.fetchFoodCost(quiet),
-                this.fetchProfitLedger(quiet),
-                this.fetchPromotions(quiet),
-                this.fetchCategories(quiet),
-                this.fetchPayments(quiet),
-                this.fetchOrderTypeRevenue(quiet),
-                this.fetchCustomers(quiet),
-                this.fetchReservations(quiet),
-                this.fetchPeakHours(quiet),
-                this.fetchInventoryStats(quiet),
-                this.fetchTopIngredients(quiet),
-                this.fetchInventoryAlerts(quiet),
+                this.fetchOverview(),
+                this.fetchRevenueChart(),
+                this.fetchOrderStatus(),
             ])
         },
 

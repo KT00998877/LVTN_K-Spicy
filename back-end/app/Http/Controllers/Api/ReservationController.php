@@ -118,7 +118,7 @@ class ReservationController extends Controller
                 'location' => $reservation->table->location,
             ] : null,
             'can_edit' => $reservation->status === 'PENDING',
-            'can_cancel' => in_array($reservation->status, ['PENDING', 'CONFIRMED'], true),
+            'can_cancel' => ReservationService::canCancelForCustomer($reservation),
         ];
     }
 }

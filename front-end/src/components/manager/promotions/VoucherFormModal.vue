@@ -25,7 +25,7 @@
                             <small>Chỉ chữ HOA, số, dấu gạch dưới hoặc ngang.</small>
                         </label>
                         <label>
-                            Tên hiển thị
+                            Chi tiết mã giảm giá
                             <input v-model="form.name" required maxlength="120" :disabled="saving" placeholder="VD: Giảm 10% đơn tối đa 50k" />
                         </label>
                     </div>

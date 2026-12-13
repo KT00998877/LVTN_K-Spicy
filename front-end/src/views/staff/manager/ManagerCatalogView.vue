@@ -21,8 +21,8 @@
       </button>
     </header>
     <div class="summary">
-      <span>{{ rows.length }} {{ categoriesMode ? "danh mục" : "món ăn" }}</span
-      ><span>{{ rows.filter((r) => r.is_active).length }} đang hiển thị</span
+      <span>{{ categoriesMode ? rows.length : catalogTotal }} {{ categoriesMode ? "danh mục" : "món ăn" }}</span
+      ><span>{{ categoriesMode ? rows.filter((r) => r.is_active).length : catalogActive }} đang hiển thị</span
       ><RouterLink
         :to="
           categoriesMode ? '/staff/manager/menu' : '/staff/manager/categories'
@@ -63,8 +63,8 @@
     </p>
     <p v-if="loading" class="manager-notice" role="status">Đang tải dữ liệu…</p>
     <template v-else-if="!error"
-      ><p class="result-count">{{ filtered.length }} kết quả</p>
-      <p v-if="!filtered.length" class="manager-notice">
+      ><p class="result-count">{{ resultCount }} kết quả</p>
+      <p v-if="!resultCount" class="manager-notice">
         Chưa có kết quả. Hãy thêm mới hoặc thay đổi bộ lọc.
       </p>
       <div v-else class="catalog-table">
@@ -153,14 +153,14 @@
           </tbody>
         </table>
       </div>
-      <div v-if="filtered.length > pageSize" class="pagination">
+      <div v-if="resultCount > pageSize" class="pagination">
         <button class="manager-button" :disabled="page === 1" @click="page--">
           Trước</button
         ><span
-          >Trang {{ page }} / {{ Math.ceil(filtered.length / pageSize) }}</span
+          >Trang {{ page }} / {{ Math.ceil(resultCount / pageSize) }}</span
         ><button
           class="manager-button"
-          :disabled="page * pageSize >= filtered.length"
+          :disabled="page * pageSize >= resultCount"
           @click="page++"
         >
           Sau
@@ -444,6 +444,9 @@ const route = useRoute(),
   categoriesMode = computed(() => route.path.endsWith("/categories"));
 const rows = ref<Row[]>([]),
   categories = ref<Row[]>([]),
+  catalogTotal = ref(0),
+  catalogActive = ref(0),
+  menuResultCount = ref(0),
   loading = ref(false),
   error = ref(""),
   actionError = ref(""),
@@ -513,33 +516,61 @@ const filtered = computed(() =>
             : !r.is_available)),
   ),
 );
+const resultCount = computed(() => categoriesMode.value ? filtered.value.length : menuResultCount.value);
 const paged = computed(() =>
-  filtered.value.slice((page.value - 1) * pageSize, page.value * pageSize),
+  categoriesMode.value
+    ? filtered.value.slice((page.value - 1) * pageSize, page.value * pageSize)
+    : rows.value,
 );
 const money = (n: number) => n.toLocaleString("vi-VN") + " đ";
 let requestId = 0;
-async function load(quiet = false) {
+async function load(refreshCategories = true) {
   const id = ++requestId;
-  if (!quiet) loading.value = true;
-  if (!quiet) error.value = "";
-  const fresh = beginRead(liveReads, "list", quiet);
+  loading.value = true;
+  error.value = "";
+  const fresh = beginRead(liveReads, "list", false);
   try {
-    const [c, m] = await Promise.all([
-      apiClient.get<{ data: Row[] }>("/staff/dashboard/categories"),
-      categoriesMode.value
+    const categoryList = categoriesMode.value;
+    const [menu, categoryResponse] = await Promise.all([
+      categoryList
         ? Promise.resolve(null)
-        : apiClient.get<{ data: Row[] }>("/staff/dashboard/menu-items"),
+        : apiClient.get<{
+            data: Row[];
+            meta: { total: number; catalog_total: number; catalog_active: number };
+          }>("/staff/dashboard/menu-items", {
+            params: {
+              page: page.value,
+              per_page: pageSize,
+              search: search.value.trim(),
+              category_id: categoryFilter.value || undefined,
+              status: status.value,
+            },
+          }),
+      refreshCategories || categoryList || !categories.value.length
+        ? apiClient.get<{ data: Row[] }>("/staff/dashboard/categories")
+        : Promise.resolve(null),
     ]);
     if (!fresh() || id !== requestId) return;
-    error.value = "";
-    categories.value = c.data.data;
-    rows.value = m ? m.data.data : c.data.data;
+    if (categoryResponse) categories.value = categoryResponse.data.data;
+    if (menu) {
+      const { data, meta } = menu.data;
+      const lastPage = Math.max(1, Math.ceil(meta.total / pageSize));
+      if (page.value > lastPage) {
+        page.value = lastPage;
+        return;
+      }
+      rows.value = data;
+      menuResultCount.value = meta.total;
+      catalogTotal.value = meta.catalog_total;
+      catalogActive.value = meta.catalog_active;
+    } else {
+      rows.value = categories.value;
+    }
   } catch (refreshError) {
-    if (quiet) throw refreshError;
     if (id === requestId)
       error.value = "Không tải được dữ liệu. Vui lòng bấm Làm mới.";
   } finally {
-    if (id === requestId) if (!quiet) loading.value = false;
+    if (id === requestId) loading.value = false;
   }
 }
 function clearFile() {
@@ -772,7 +803,7 @@ async function toggleCuration(
     );
   }
 }
-watch([search, status, categoryFilter], () => (page.value = 1));
+watch([search, status, categoryFilter], () => (page.value = 1), { flush: "sync" });
 watch(
   () => route.path,
   () => {
@@ -780,10 +811,27 @@ watch(
     page.value = 1;
     search.value = "";
     status.value = "all";
-    void load();
+  },
+  { flush: "sync" },
+);
+watch(
+  [() => route.path, page, search, status, categoryFilter],
+  ([path, , term], [previousPath, , previousTerm], onCleanup) => {
+    if (path !== previousPath) {
+      void load();
+    } else if (!categoriesMode.value) {
+      if (term === previousTerm) {
+        void load(false);
+        return;
+      }
+      requestId++;
+      loading.value = true;
+      const timer = window.setTimeout(() => void load(false), 250);
+      onCleanup(() => window.clearTimeout(timer));
+    }
   },
 );
-onMounted(load);
+onMounted(() => void load());
 onUnmounted(() => {
   requestId++;
   clearFile();

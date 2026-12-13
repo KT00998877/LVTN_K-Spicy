@@ -93,9 +93,10 @@ const { roleInfo } = storeToRefs(staffStore)
 
 const collapsed = ref(false)
 const isManager = computed(() => staffStore.currentRole === 'MANAGER')
-type ManagerBadgeKey = 'online_orders' | 'purchase_orders' | 'stock_imports' | 'stocktakes' | 'stock_requests' | 'out_of_stock' | 'expiring_stock' | 'expired_stock' | 'live_chat'
+type ManagerBadgeKey = 'online_orders' | 'pending_reservations' | 'purchase_orders' | 'stock_imports' | 'stocktakes' | 'stock_requests' | 'out_of_stock' | 'expiring_stock' | 'expired_stock' | 'live_chat'
 const badgeKeyByPath: Record<string, ManagerBadgeKey> = {
     '/staff/manager/online-orders': 'online_orders',
+    '/staff/manager/reservations': 'pending_reservations',
     '/staff/manager/purchase-orders': 'purchase_orders',
     '/staff/manager/inventory': 'out_of_stock',
     '/staff/manager/inventory/lots': 'expiring_stock',
@@ -153,7 +154,7 @@ const managerGroups = [
         { path: '/staff/manager/food-reviews', label: 'Đánh giá món' },
     ] },
     { id: 'reports', label: 'Báo cáo thống kê', items: [
-        { path: '/staff/manager/statistics', label: 'Phân tích kinh doanh' },
+        { path: '/staff/manager/statistics', label: 'Thống kê kinh doanh' },
         { path: '/staff/manager/promotion-statistics', label: 'Thống kê khuyến mãi' },
     ] },
 ]

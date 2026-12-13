@@ -1,10 +1,10 @@
 <template>
-    <dialog ref="dialogEl" class="version-modal" @cancel="cancel" @click="backdrop">
+    <dialog ref="dialogEl" class="version-modal" aria-labelledby="version-modal-title" @cancel.prevent="cancel" @click="backdrop">
         <form class="modal-form" @submit.prevent="submit">
             <header class="modal-head">
                 <div>
                     <span class="eyebrow">SỬA VERSION #{{ version?.version_number }}</span>
-                    <h3>Chỉnh sửa nội dung do AI sinh</h3>
+                    <h3 id="version-modal-title">Chỉnh sửa nội dung do AI sinh</h3>
                     <small class="hint">
                         Sửa xong, asset sẽ chuyển về <strong>IN_REVIEW</strong> để duyệt lại
                         (nếu trước đó đang APPROVED/SCHEDULED/PUBLISHED).
@@ -85,6 +85,7 @@ import type { MarketingVersion } from '@/api/marketing'
 
 interface Props {
     version: MarketingVersion | null
+    saving: boolean
     /** Loại nội dung của asset để cảnh báo độ dài bài blog. */
     contentType?: string | null
 }
@@ -95,7 +96,6 @@ const emit = defineEmits<{
 }>()
 
 const dialogEl = ref<HTMLDialogElement | null>(null)
-const saving = ref(false)
 const formError = ref('')
 
 function blankForm() {
@@ -149,20 +149,20 @@ function close(): void {
     emit('cancel')
 }
 function cancel(): void {
-    close()
+    if (!props.saving) close()
 }
 function backdrop(e: MouseEvent): void {
-    if (e.target === dialogEl.value) close()
+    if (e.target === dialogEl.value) cancel()
 }
 
 function submit(): void {
+    if (props.saving) return
     formError.value = ''
     // Cho phép lưu cả khi 1 vài trường trống — manager muốn xoá caption cũng được.
     if (!form.headline.trim() && !form.caption.trim() && !form.body.trim()) {
         formError.value = 'Nhập ít nhất 1 trong 3 trường: Headline, Caption hoặc Body.'
         return
     }
-    saving.value = true
     emit('save', {
         headline: form.headline.trim(),
         caption: form.caption.trim(),
@@ -176,11 +176,18 @@ defineExpose({ open, close })
 
 <style scoped>
 .version-modal {
+    position: fixed;
+    inset: 0;
+    margin: auto;
+    box-sizing: border-box;
     border: none;
     border-radius: 16px;
     padding: 0;
     background: transparent;
     width: min(640px, calc(100vw - 32px));
+    height: fit-content;
+    max-height: calc(100dvh - 32px);
+    overflow: hidden;
     color: #1a1a1a;
 }
 .version-modal::backdrop {
@@ -192,7 +199,7 @@ defineExpose({ open, close })
     border-radius: 16px;
     display: flex;
     flex-direction: column;
-    max-height: calc(100vh - 32px);
+    max-height: calc(100dvh - 32px);
     overflow: hidden;
 }
 .modal-head {
@@ -242,6 +249,7 @@ defineExpose({ open, close })
     padding: 18px 22px;
     overflow-y: auto;
     flex: 1;
+    min-height: 0;
     display: flex;
     flex-direction: column;
     gap: 14px;

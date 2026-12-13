@@ -171,6 +171,15 @@ class ToolRegistry:
         ))
 
         self.register(ToolSpec(
+            name="combo_list",
+            description="Get currently available discounted meal combos.",
+            parameters={"type": "object", "properties": {}, "required": []},
+            requires_auth=False,
+            laravel_endpoint="/api/campaigns/combos",
+            laravel_method="GET"
+        ))
+
+        self.register(ToolSpec(
             name="flash_sale_list",
             description="Get menu dishes with an active flash sale, current discounted prices and end times.",
             parameters={"type": "object", "properties": {}, "required": []},

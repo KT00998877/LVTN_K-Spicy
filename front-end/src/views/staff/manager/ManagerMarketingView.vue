@@ -7,20 +7,13 @@
             </div>
             <div class="head-cta">
                 <button
-                    v-if="store.viewMode === 'active' && activeSection !== 'blog'"
-                    class="btn primary"
-                    :disabled="store.mutating"
-                    @click="openCreate"
-                >
-                    + Viết bài mới
-                </button>
-                <button
-                    v-if="activeSection === 'blog'"
+                    v-if="activeSection === 'blog' || store.viewMode === 'active'"
+                    type="button"
                     class="btn primary"
                     :disabled="blogStore.mutating"
                     @click="openCreateBlog"
                 >
-                    + Tạo bài viết
+                    Viết bài thủ công
                 </button>
             </div>
         </header>
@@ -174,8 +167,8 @@
                 <div class="form-intro">
                     <span class="eyebrow">BƯỚC 1 / 3</span>
                     <h3>Hôm nay bạn muốn kể chuyện gì?</h3>
-                    <p>Món hoặc combo đã chọn là nội dung chính. Chủ đề bài viết tạo bối cảnh để giới thiệu món.</p>
-                    <p>Bài viết do AI viết dài tối thiểu 500 từ, tối đa 900 từ để thành một bài đọc hoàn chỉnh.</p>
+                    <!-- <p>Món hoặc combo đã chọn là nội dung chính. Chủ đề bài viết tạo bối cảnh để giới thiệu món.</p> -->
+                    <!-- <p>Bài viết do AI viết dài tối thiểu 500 từ, tối đa 900 từ để thành một bài đọc hoàn chỉnh.</p> -->
                 </div>
 
                 <div class="grid">
@@ -188,16 +181,45 @@
                     <div class="field span-2">
                         <label for="marketing-selection"><span>Nội dung quảng bá</span></label>
                         <div class="content-picker">
-                            <select id="marketing-selection" v-model="selectionKey" :disabled="!store.context || selectedContent.length >= 20">
-                                <option value="">Chọn món hoặc combo</option>
-                                <optgroup v-for="group in contentGroups" :key="group.type" :label="group.label">
-                                    <option v-for="item in group.items" :key="item.id" :value="group.type + ':' + item.id"
-                                        :disabled="selectedContent.some(selected => selected.type === group.type && selected.id === item.id)">
-                                        {{ item.name }}{{ item.price != null ? ' · ' + formatVnd(item.price) + ' đ' : '' }}
-                                    </option>
-                                    <option v-if="!group.items.length" disabled>Không có lựa chọn</option>
-                                </optgroup>
-                            </select>
+                            <div class="content-combobox">
+                                <input
+                                    id="marketing-selection"
+                                    ref="contentInput"
+                                    type="text"
+                                    role="combobox"
+                                    aria-autocomplete="list"
+                                    :aria-expanded="contentOpen && !contentDisabled"
+                                    :aria-controls="contentOpen && !contentDisabled ? 'marketing-selection-options' : undefined"
+                                    :aria-activedescendant="contentOpen && !contentDisabled && highlightedContent ? 'marketing-option-' + highlightedContent : undefined"
+                                    :value="contentOpen ? contentQuery : selectedContentOption?.name ?? ''"
+                                    :disabled="contentDisabled"
+                                    autocomplete="off"
+                                    placeholder="Tìm hoặc chọn món, combo"
+                                    @focus="openContentPicker"
+                                    @click="openContentPicker"
+                                    @blur="contentOpen = false"
+                                    @input="searchContent"
+                                    @compositionend="searchContent"
+                                    @keydown="onContentKeydown"
+                                />
+                                <button type="button" class="content-toggle" tabindex="-1" :disabled="contentDisabled"
+                                    :aria-label="contentOpen ? 'Đóng danh sách món và combo' : 'Mở danh sách món và combo'"
+                                    @pointerdown.prevent @click="toggleContentPicker">⌄</button>
+                                <div v-if="contentOpen && !contentDisabled" class="content-options">
+                                    <div id="marketing-selection-options" role="listbox" aria-label="Món và combo">
+                                        <div v-for="group in matchingContentGroups" :key="group.type" role="group" :aria-label="group.label">
+                                            <div class="content-group-label" aria-hidden="true">{{ group.label }}</div>
+                                            <div v-for="item in group.items" :id="'marketing-option-' + item.key" :key="item.key"
+                                                role="option" :aria-selected="selectionKey === item.key" :aria-disabled="item.added"
+                                                :class="['content-option', { highlighted: highlightedContent === item.key }]"
+                                                @pointerdown.prevent @click="chooseContent(item.key)">
+                                                {{ item.name }}{{ item.price != null ? ' · ' + formatVnd(item.price) + ' đ' : '' }}{{ item.added ? ' (đã thêm)' : '' }}
+                                            </div>
+                                        </div>
+                                    </div>
+                                    <p v-if="!matchingContentGroups.length" role="status">Không tìm thấy món hoặc combo.</p>
+                                </div>
+                            </div>
                             <button type="button" class="btn" :disabled="!selectionKey || selectedContent.length >= 20" @click="addContent">Thêm</button>
                         </div>
                         <ul v-if="selectedContent.length" class="content-chips" aria-label="Nội dung đã chọn">
@@ -417,6 +439,7 @@
         <BlogFormModal
             ref="blogFormRef"
             :blog="editingBlog"
+            :saving="blogStore.mutating"
             @save="onSaveBlog"
             @cancel="editingBlog = null"
         />
@@ -425,6 +448,7 @@
             ref="editModalRef"
             :version="editingVersion"
             :content-type="store.current?.content_type"
+            :saving="store.mutating"
             @save="onSaveVersion"
             @cancel="editingVersion = null"
         />
@@ -432,7 +456,7 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, reactive, ref, computed } from 'vue'
+import { nextTick, onMounted, reactive, ref, computed } from 'vue'
 import { useAppDialog } from '@/composables/useAppDialog'
 import { useToast } from '@/composables/useStaffUtils'
 import { useMarketingStudioStore } from '@/stores/marketingStudio'
@@ -465,6 +489,84 @@ const contentGroups = computed<Array<{
     { type: 'menu', label: 'Món ăn', items: store.context?.menu_items ?? [] },
     { type: 'combo', label: 'Combo', items: store.context?.combos?.map(item => ({ id: item.id, name: item.title, price: item.combo_price })) ?? [] },
 ])
+const contentInput = ref<HTMLInputElement>()
+const contentOpen = ref(false)
+const contentQuery = ref('')
+const highlightedContent = ref('')
+const contentDisabled = computed(() => !store.context || selectedContent.value.length >= 20)
+const contentOptions = computed(() => contentGroups.value.map(group => ({
+    ...group,
+    items: group.items.map(item => ({
+        ...item,
+        key: group.type + ':' + item.id,
+        added: selectedContent.value.some(selected => selected.type === group.type && selected.id === item.id),
+    })),
+})))
+const selectedContentOption = computed(() => contentOptions.value.flatMap(group => group.items)
+    .find(item => item.key === selectionKey.value))
+
+function normalizeContent(value: string): string {
+    return value.toLowerCase().normalize('NFD').replace(/\p{Mark}/gu, '').replace(/đ/g, 'd').trim()
+}
+
+const matchingContentGroups = computed(() => {
+    const query = normalizeContent(contentQuery.value)
+    return contentOptions.value.map(group => ({
+        ...group,
+        items: group.items.filter(item => normalizeContent(group.label + ' ' + item.name).includes(query)),
+    })).filter(group => group.items.length > 0)
+})
+const availableContent = computed(() => matchingContentGroups.value.flatMap(group => group.items).filter(item => !item.added))
+
+function openContentPicker(): void {
+    if (contentOpen.value || contentDisabled.value) return
+    contentQuery.value = ''
+    highlightedContent.value = ''
+    contentOpen.value = true
+}
+
+function toggleContentPicker(): void {
+    if (contentOpen.value) contentOpen.value = false
+    else {
+        openContentPicker()
+        contentInput.value?.focus()
+    }
+}
+
+function searchContent(event: Event): void {
+    if ((event as InputEvent).isComposing) return
+    openContentPicker()
+    contentQuery.value = (event.target as HTMLInputElement).value
+    highlightedContent.value = availableContent.value[0]?.key ?? ''
+}
+
+function chooseContent(key: string): void {
+    if (!availableContent.value.some(item => item.key === key)) return
+    selectionKey.value = key
+    contentOpen.value = false
+}
+
+function onContentKeydown(event: KeyboardEvent): void {
+    if (event.isComposing) return
+    if (event.key === 'Escape' && contentOpen.value) {
+        event.preventDefault()
+        contentOpen.value = false
+    } else if (event.key === 'Enter') {
+        event.preventDefault()
+        if (contentOpen.value) chooseContent(highlightedContent.value)
+        else openContentPicker()
+    } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+        event.preventDefault()
+        openContentPicker()
+        const options = availableContent.value
+        if (!options.length) return
+        const index = options.findIndex(item => item.key === highlightedContent.value)
+        const next = event.key === 'ArrowDown' ? (index + 1) % options.length
+            : (index < 0 ? options.length - 1 : (index - 1 + options.length) % options.length)
+        highlightedContent.value = options[next]?.key ?? ''
+        void nextTick(() => document.getElementById('marketing-option-' + highlightedContent.value)?.scrollIntoView({ block: 'nearest' }))
+    }
+}
 const publishingVersionId = ref<number | null>(null)
 const websiteDraftIds = new Map<number, number>()
 const coverMenuItemId = ref<number | null>(null)
@@ -554,7 +656,7 @@ async function onSaveBlog(payload: BlogPayload & { id?: number }) {
         } else {
             await blogStore.create(payload)
         }
-        editingBlog.value = null
+        blogFormRef.value?.close()
     } catch (e: any) {
         toast.error(e?.response?.data?.message || 'Lưu bài viết thất bại.')
     }
@@ -680,10 +782,6 @@ async function onCreate() {
     }
 }
 
-function openCreate() {
-    tab.value = 'create'
-}
-
 async function openReview(row: MarketingAsset) {
     tab.value = 'review'
     reviewId.value = row.id
@@ -771,7 +869,7 @@ async function onSaveVersion(payload: {
     if (!store.current || !editingVersion.value) return
     try {
         await store.updateAssetVersion(store.current.id, editingVersion.value.id, payload)
-        editingVersion.value = null
+        editModalRef.value?.close()
     } catch (e: any) {
         toast.error(e?.response?.data?.message || 'Không thể lưu phiên bản.')
     }
@@ -1110,7 +1208,18 @@ function formatVnd(n: number) { return n.toLocaleString('vi-VN') }
 .field.span-2 { grid-column: span 2; }
 .field span { font-weight: 600; color: rgba(0, 0, 0, 0.7); }
 .content-picker { display: flex; gap: 8px; }
-.content-picker select { flex: 1; min-width: 0; }
+.content-combobox { position: relative; flex: 1; min-width: 0; }
+.field .content-combobox input { box-sizing: border-box; width: 100%; height: 100%; min-height: 44px; padding-inline-end: 40px; text-overflow: ellipsis; }
+.content-toggle { position: absolute; inset: 0 0 0 auto; width: 40px; border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; }
+.content-toggle:disabled { cursor: default; }
+.content-options { position: absolute; z-index: 2; inset: calc(100% + 4px) 0 auto; max-height: min(16rem, 45dvh); overflow-y: auto; padding: 4px; background: var(--color-surface); border: 1px solid var(--color-border); border-radius: 8px; box-shadow: 0 8px 20px rgb(40 18 12 / 16%); }
+.content-group-label { padding: 6px 10px 3px; color: var(--color-text-muted); font-size: 12px; font-weight: 650; }
+.content-option, .content-options p { padding: 9px 10px; overflow-wrap: anywhere; }
+.content-options p { margin: 0; }
+.content-option { cursor: pointer; border-radius: 5px; }
+.content-option[aria-disabled='true'] { cursor: default; color: var(--color-text-muted); }
+.content-option[aria-selected='true'] { font-weight: 650; }
+.content-option:not([aria-disabled='true']):hover, .content-option.highlighted { background: var(--color-background); }
 .content-chips { display: flex; flex-wrap: wrap; gap: 6px; list-style: none; padding: 0; margin: 0; }
 .content-chips li { display: flex; align-items: center; gap: 6px; padding: 3px 4px 3px 10px; border-radius: 6px; background: #f6e9e9; color: #652527; }
 .content-chips button { min-width: 26px; min-height: 26px; padding: 0; border: 0; border-radius: 4px; background: transparent; color: inherit; font: inherit; font-size: 18px; cursor: pointer; }

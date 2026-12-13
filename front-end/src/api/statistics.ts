@@ -280,6 +280,7 @@ export interface ProfitLedgerData {
 export interface PromotionProgramStat {
     type: 'promotion' | 'voucher'
     id: number
+    code?: string
     name: string
     usage_count: number
     discount: number
@@ -289,6 +290,7 @@ export interface PromotionProgramStat {
 export interface PromotionStatsData {
     period: StatisticsPeriodRange
     total_programs: number
+    campaigns: { id: number; name: string; voucher_code: string | null; is_live: boolean }[]
     usage_count: number
     promotion_usage_count: number
     voucher_usage_count: number

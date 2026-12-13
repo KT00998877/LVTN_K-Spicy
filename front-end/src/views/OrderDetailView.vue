@@ -17,6 +17,7 @@ import { nextTick, ref, computed, watch, onUnmounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { storeToRefs } from 'pinia'
 import { useOrderStore } from '@/stores/orders'
+import { useCustomerNotificationsStore } from '@/stores/customerNotifications'
 import type { OrderItemStatus, OrderStatus } from '@/types/orders'
 import { createPayPal, createVNPay } from '@/api/payments'
 import { useAuthStore } from '@/stores/auth'
@@ -529,7 +530,11 @@ function onDeliveryRated(result: DeliveryRating) {
     current.value.delivery_rated_at = result.rated_at
     current.value.delivery_photos = result.photos
 }
-useRealtimeRefresh(() => orderStore.fetchDetail(orderId.value, true), () => !!orderId.value && !orderStore.loadingDetail && !orderStore.loadingPayment && !orderStore.loadingConfirm && !orderStore.loadingCancel)
+const refreshOrder = useRealtimeRefresh(() => orderStore.fetchDetail(orderId.value, true), () => !!orderId.value && !orderStore.loadingDetail && !orderStore.loadingPayment && !orderStore.loadingConfirm && !orderStore.loadingCancel)
+const customerNotifications = useCustomerNotificationsStore()
+watch(() => customerNotifications.orderUpdate, event => {
+    if (event && String(event.order_id) === orderId.value) refreshOrder()
+})
 </script>
 
 <template>

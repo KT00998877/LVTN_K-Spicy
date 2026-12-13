@@ -46,6 +46,13 @@ export const useReservationsStore = defineStore('staffReservations', {
     },
 
     actions: {
+        applySaved(reservation: Reservation): void {
+            this.reservations = [
+                ...this.reservations.filter(item => item.id !== reservation.id),
+                reservation,
+            ]
+        },
+
         async fetchAll(date?: string, quiet = false): Promise<void> {
             if (!quiet) this.loading = true
             if (!quiet) this.error = null

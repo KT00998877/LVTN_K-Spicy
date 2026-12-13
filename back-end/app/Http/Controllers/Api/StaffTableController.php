@@ -3,7 +3,10 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\StoreReservationRequest;
+use App\Http\Requests\UpdateReservationRequest;
 use App\Models\User;
+use App\Services\ReservationService;
 use App\Services\StaffTableService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -148,6 +151,44 @@ class StaffTableController extends Controller
             'success' => true,
             'data'    => $rows,
         ]);
+    }
+
+    public function availableReservationTimes(Request $request, ReservationService $reservations): JsonResponse
+    {
+        $data = $request->validate([
+            'reserved_date' => ['required', 'date_format:Y-m-d'],
+            'guest_count' => ['required', 'integer', 'min:1', 'max:'.config('reservations.max_guests')],
+            'reservation_id' => ['nullable', 'integer', 'exists:reservations,id'],
+        ]);
+
+        return response()->json(['data' => $reservations->availableTimes(
+            $data['reserved_date'], $data['guest_count'], exceptId: $data['reservation_id'] ?? null,
+        )]);
+    }
+
+    public function availableReservationTables(UpdateReservationRequest $request, ReservationService $reservations): JsonResponse
+    {
+        $query = $request->validate(['reservation_id' => ['nullable', 'integer', 'exists:reservations,id']]);
+        $tables = $reservations->availableTables($request->validated(), $query['reservation_id'] ?? null);
+
+        return response()->json(['data' => $tables->map(fn ($table) => $this->service->formatTable($table))]);
+    }
+
+    public function createReservation(StoreReservationRequest $request, ReservationService $reservations): JsonResponse
+    {
+        $reservation = $reservations->create($request->validated(), $request->user()->id);
+
+        return response()->json([
+            'success' => true,
+            'data' => $this->service->formatReservation($reservation),
+        ], $reservation->wasRecentlyCreated ? 201 : 200);
+    }
+
+    public function updateReservation(UpdateReservationRequest $request, int $id, ReservationService $reservations): JsonResponse
+    {
+        $reservation = $reservations->updateForStaff($id, $request->validated());
+
+        return response()->json(['success' => true, 'data' => $this->service->formatReservation($reservation)]);
     }
 
     /**

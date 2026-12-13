@@ -6,6 +6,7 @@ use App\Models\Reservation;
 use App\Models\Table;
 use App\Models\User;
 use Carbon\CarbonImmutable;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -13,19 +14,21 @@ class ReservationService
 {
     public const HOLDING_STATUSES = ['PENDING', 'CONFIRMED', 'ARRIVED'];
 
+    private const CONFIRMED_CANCEL_NOTICE_MINUTES = 30;
+
     public static function busyTableIds(string $date, string $time, ?int $exceptId = null): array
     {
         $start = CarbonImmutable::createFromFormat('!Y-m-d H:i', $date.' '.$time, config('reservations.timezone'));
         $end = $start->addMinutes(config('reservations.hold_minutes'));
         $query = Reservation::whereDate('reserved_date', $date)
-            ->where('reserved_time', '<', $end->format('H:i:s'))
-            ->where('reserved_time', '>', $start->subMinutes(config('reservations.hold_minutes'))->format('H:i:s'))
+            ->whereTime('reserved_time', '<=', $end->format('H:i:s'))
+            ->whereTime('reserved_time', '>=', $start->subMinutes(config('reservations.hold_minutes'))->format('H:i:s'))
             ->whereIn('status', self::HOLDING_STATUSES);
         if ($exceptId !== null) $query->whereKeyNot($exceptId);
         return $query->pluck('table_id')->all();
     }
 
-    public function availableTimes(string $date, int $guests, ?string $location = null): array
+    public function availableTimes(string $date, int $guests, ?string $location = null, ?int $exceptId = null): array
     {
         $tables = Table::where('is_active', true)->where('capacity', '>=', $guests)
             ->when($location, fn ($query) => $query->where('location', $location))->get();
@@ -36,7 +39,7 @@ class ReservationService
         for ($at = $open; $at->addMinutes(config('reservations.hold_minutes'))->lessThanOrEqualTo($close); $at = $at->addMinutes(30)) {
             $time = $at->format('H:i');
             if (ReservationSchedule::errors($date, $time)) continue;
-            $busy = self::busyTableIds($date, $time);
+            $busy = self::busyTableIds($date, $time, $exceptId);
             $available = $tables->contains(fn (Table $table) => !in_array($table->id, $busy, true)
                 && ($date !== $today || ($table->status === 'AVAILABLE' && !$table->currentSession()->exists())));
             if ($available) $times[] = $time;
@@ -44,14 +47,14 @@ class ReservationService
         return $times;
     }
 
-    public function create(array $data): Reservation
+    public function create(array $data, ?int $staffId = null): Reservation
     {
-        return DB::transaction(function () use ($data) {
+        return DB::transaction(function () use ($data, $staffId) {
             // Lock in a stable order: serializes allocation and retries across all tables.
-            // No duration exists in this schema: a collision is the same date/minute.
             $tables = Table::orderBy('id')->lockForUpdate()->get();
             $payload = array_replace(array_fill_keys(['table_id', 'location', 'note'], null), $data);
             unset($payload['request_key']);
+            if ($staffId !== null) $payload['staff_id'] = $staffId;
             ksort($payload);
             $hash = hash('sha256', json_encode($payload, JSON_UNESCAPED_UNICODE));
             $existing = Reservation::where('request_key', $data['request_key'])->first();
@@ -64,17 +67,7 @@ class ReservationService
             // Time may have advanced while waiting for allocation locks.
             $errors = ReservationSchedule::errors($data['reserved_date'], $data['reserved_time']);
             if ($errors) throw ValidationException::withMessages($errors);
-            $busy = self::busyTableIds($data['reserved_date'], $data['reserved_time']);
-            $today = CarbonImmutable::now(config('reservations.timezone'))->toDateString();
-            $candidates = $tables->filter(function (Table $table) use ($data, $busy, $today) {
-                if (!empty($data['table_id']) && $table->id !== (int) $data['table_id']) return false;
-                if (!empty($data['location']) && $table->location !== $data['location']) return false;
-                if (!$table->is_active || $table->capacity < $data['guest_count'] || in_array($table->id, $busy)) return false;
-                // Live table status cannot predict future days. For today be conservative.
-                if ($data['reserved_date'] === $today && ($table->status !== 'AVAILABLE' || $table->currentSession()->exists())) return false;
-                return true;
-            })->sortBy('capacity');
-            $table = $candidates->first();
+            $table = $this->matchingTables($tables, $data)->first();
             if (!$table) {
                 throw ValidationException::withMessages([
                     !empty($data['table_id']) ? 'table_id' : 'guest_count' => ['Không còn bàn phù hợp với số khách, khu vực và thời gian đã chọn. Vui lòng chọn thời gian khác hoặc liên hệ nhà hàng.'],
@@ -85,7 +78,8 @@ class ReservationService
                 'customer_id' => $data['customer_id'] ?? null,
                 'guest_count' => $data['guest_count'], 'reserved_date' => $data['reserved_date'],
                 'reserved_time' => $data['reserved_time'].':00', 'table_id' => $table->id,
-                'note' => $data['note'] ?? null, 'status' => 'PENDING',
+                'note' => $data['note'] ?? null, 'status' => $staffId === null ? 'PENDING' : 'CONFIRMED',
+                'handled_by' => $staffId,
             ]);
             $reservation->request_key = $data['request_key'];
             $reservation->request_hash = $hash;
@@ -96,16 +90,29 @@ class ReservationService
 
     public function updateForCustomer(User $customer, int $reservationId, array $data): Reservation
     {
+        return $this->updateBooking($reservationId, $data, $customer);
+    }
+
+    public function updateForStaff(int $reservationId, array $data): Reservation
+    {
+        return $this->updateBooking($reservationId, $data);
+    }
+
+    private function updateBooking(int $reservationId, array $data, ?User $customer = null): Reservation
+    {
         return DB::transaction(function () use ($customer, $reservationId, $data): Reservation {
             $tables = Table::orderBy('id')->lockForUpdate()->get();
             $reservation = Reservation::query()
-                ->where('customer_id', $customer->id)
+                ->when($customer, fn ($query) => $query->where('customer_id', $customer->id))
                 ->lockForUpdate()
                 ->findOrFail($reservationId);
 
-            if ($reservation->status !== 'PENDING') {
+            $allowed = $customer ? ['PENDING'] : ['PENDING', 'CONFIRMED'];
+            if (!in_array($reservation->status, $allowed, true)) {
                 throw ValidationException::withMessages([
-                    'reservation' => ['Chỉ có thể đổi lịch khi yêu cầu đang chờ xác nhận.'],
+                    'reservation' => [$customer
+                        ? 'Ch? c? th? ??i l?ch khi y?u c?u ?ang ch? x?c nh?n.'
+                        : 'Ch? c? th? s?a l?ch ch? x?c nh?n ho?c ?? x?c nh?n.'],
                 ]);
             }
 
@@ -114,17 +121,7 @@ class ReservationService
                 throw ValidationException::withMessages($errors);
             }
 
-            $busy = self::busyTableIds($data['reserved_date'], $data['reserved_time'], $reservation->id);
-            $today = CarbonImmutable::now(config('reservations.timezone'))->toDateString();
-            $table = $tables->filter(function (Table $table) use ($data, $busy, $today): bool {
-                if (!empty($data['table_id']) && $table->id !== (int) $data['table_id']) return false;
-                if (!empty($data['location']) && $table->location !== $data['location']) return false;
-                if (!$table->is_active || $table->capacity < $data['guest_count'] || in_array($table->id, $busy, true)) return false;
-                if ($data['reserved_date'] === $today && ($table->status !== 'AVAILABLE' || $table->currentSession()->exists())) return false;
-
-                return true;
-            })->sortBy('capacity')->first();
-
+            $table = $this->matchingTables($tables, $data, $reservation->id)->first();
             if (!$table) {
                 throw ValidationException::withMessages([
                     !empty($data['table_id']) ? 'table_id' : 'guest_count' => ['Không còn bàn phù hợp với số khách, khu vực và thời gian đã chọn.'],
@@ -143,6 +140,38 @@ class ReservationService
         }, 3);
     }
 
+    public function availableTables(array $data, ?int $exceptId): Collection
+    {
+        return $this->matchingTables(Table::orderBy('id')->get(), $data, $exceptId)->values();
+    }
+
+    private function matchingTables(Collection $tables, array $data, ?int $exceptId = null): Collection
+    {
+        $busy = self::busyTableIds($data['reserved_date'], $data['reserved_time'], $exceptId);
+        $today = CarbonImmutable::now(config('reservations.timezone'))->toDateString();
+
+        return $tables->filter(function (Table $table) use ($data, $busy, $today): bool {
+            if (!empty($data['table_id']) && $table->id !== (int) $data['table_id']) return false;
+            if (!empty($data['location']) && $table->location !== $data['location']) return false;
+            if (!$table->is_active || $table->capacity < $data['guest_count'] || in_array($table->id, $busy)) return false;
+
+            return $data['reserved_date'] !== $today
+                || ($table->status === 'AVAILABLE' && !$table->currentSession()->exists());
+        })->sortBy('capacity');
+    }
+
+    public static function canCancelForCustomer(Reservation $reservation): bool
+    {
+        if ($reservation->status !== 'CONFIRMED') {
+            return $reservation->status === 'PENDING';
+        }
+
+        $timezone = config('reservations.timezone');
+        $startsAt = CarbonImmutable::parse($reservation->reserved_date->toDateString().' '.$reservation->reserved_time, $timezone);
+
+        return CarbonImmutable::now($timezone)->lessThanOrEqualTo($startsAt->subMinutes(self::CONFIRMED_CANCEL_NOTICE_MINUTES));
+    }
+
     public function cancelForCustomer(User $customer, int $reservationId): Reservation
     {
         return DB::transaction(function () use ($customer, $reservationId): Reservation {
@@ -154,9 +183,11 @@ class ReservationService
             if ($reservation->status === 'CANCELLED') {
                 return $reservation->load('table');
             }
-            if (!in_array($reservation->status, ['PENDING', 'CONFIRMED'], true)) {
+            if (!self::canCancelForCustomer($reservation)) {
                 throw ValidationException::withMessages([
-                    'reservation' => ['Lịch đặt bàn này không còn có thể hủy trực tuyến.'],
+                    'reservation' => [$reservation->status === 'CONFIRMED'
+                        ? 'Bạn cần hủy lịch đã xác nhận trước giờ hẹn ít nhất '.self::CONFIRMED_CANCEL_NOTICE_MINUTES.' phút.'
+                        : 'Lịch đặt bàn này không còn có thể hủy trực tuyến.'],
                 ]);
             }
 

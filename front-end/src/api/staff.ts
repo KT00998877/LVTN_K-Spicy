@@ -419,7 +419,37 @@ export interface Reservation {
     created_at: string | null
 }
 
+export type ReservationScheduleInput = Pick<Reservation, 'guest_count' | 'reserved_date' | 'reserved_time'>
+export type ReservationEditInput = ReservationScheduleInput & Pick<Reservation, 'table_id' | 'note'>
+export type ReservationCreateInput = ReservationEditInput & Pick<Reservation, 'customer_name' | 'customer_phone'> & { request_key: string }
+
 export const staffReservations = {
+    async availableTimes(date: string, guests: number, reservationId: number | undefined, signal: AbortSignal): Promise<string[]> {
+        const res = await apiClient.get<{ data: string[] }>('/staff/reservations/available-times', {
+            params: { reserved_date: date, guest_count: guests, reservation_id: reservationId },
+            signal,
+        })
+        return res.data.data
+    },
+
+    async availableTables(schedule: ReservationScheduleInput, reservationId: number | undefined, signal: AbortSignal): Promise<RestaurantTable[]> {
+        const res = await apiClient.get<{ data: RestaurantTable[] }>('/staff/reservations/available-tables', {
+            params: { ...schedule, reservation_id: reservationId },
+            signal,
+        })
+        return res.data.data
+    },
+
+    async create(payload: ReservationCreateInput): Promise<Reservation> {
+        const res = await apiClient.post<{ data: Reservation }>('/staff/reservations', payload)
+        return res.data.data
+    },
+
+    async update(id: number, payload: ReservationEditInput): Promise<Reservation> {
+        const res = await apiClient.patch<{ data: Reservation }>(`/staff/reservations/${id}`, payload)
+        return res.data.data
+    },
+
     /** GET /api/staff/reservations?date=YYYY-MM-DD */
     async list(date?: string): Promise<Reservation[]> {
         const res = await apiClient.get<{ success: boolean; data: Reservation[] }>(

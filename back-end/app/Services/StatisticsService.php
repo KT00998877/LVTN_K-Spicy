@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\Campaign;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -672,7 +673,7 @@ class StatisticsService
             'CASH'           => 'Tiền mặt',
             'BANK_TRANSFER'  => 'Chuyển khoản',
             'QR'             => 'Quét QR',
-            'ONLINE_GATEWAY' => 'Cổng online (VNPay)',
+            'ONLINE_GATEWAY' => 'Cổng online',
             'OTHER'          => 'Khác',
             default          => $code,
         };
@@ -1103,6 +1104,21 @@ class StatisticsService
     public function promotionStats(Period $current): array
     {
         $range = $current->utcRange();
+        $campaignsThrough = min($range[1], now('UTC')->toDateTimeString());
+        $campaigns = $range[0] > $campaignsThrough ? [] : Campaign::query()
+            ->with('voucher:id,code')
+            ->where('is_active', true)
+            ->where(fn ($q) => $q->whereNull('starts_at')->orWhere('starts_at', '<=', $campaignsThrough))
+            ->where(fn ($q) => $q->whereNull('ends_at')->orWhere('ends_at', '>=', $range[0]))
+            ->orderByDesc('starts_at')
+            ->orderByDesc('id')
+            ->get(['id', 'name', 'voucher_id', 'is_active', 'starts_at', 'ends_at'])
+            ->map(fn (Campaign $campaign) => [
+                'id' => $campaign->id,
+                'name' => $campaign->name,
+                'voucher_code' => $campaign->voucher?->code,
+                'is_live' => $campaign->isLive(),
+            ])->all();
 
         // Chương trình khuyến mãi đang chạy trong kỳ.
         $totalPrograms = (int) DB::table('promotions')
@@ -1165,7 +1181,7 @@ class StatisticsService
             ->groupBy('v.id', 'v.code', 'v.name')
             ->get()
             ->each(fn ($row) => $programs->push([
-                'type' => 'voucher', 'id' => (int) $row->id, 'name' => $row->name ?: ('Voucher '.$row->code),
+                'type' => 'voucher', 'id' => (int) $row->id, 'code' => $row->code, 'name' => $row->name ?: ('Voucher '.$row->code),
                 'usage_count' => (int) $row->usage_count,
                 'discount' => round((float) $row->discount, 2),
                 'revenue_after_discount' => round((float) $row->revenue_after, 2),
@@ -1177,6 +1193,7 @@ class StatisticsService
                 'to'   => $current->to->toDateString(),
             ],
             'total_programs'          => $totalPrograms,
+            'campaigns'               => $campaigns,
             'usage_count'             => $usageCount,
             'promotion_usage_count'   => $promotionUsage,
             'voucher_usage_count'     => $voucherUsage,

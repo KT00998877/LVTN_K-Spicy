@@ -32,6 +32,8 @@ _CART_PREFIX = re.compile(
     r"(?:(?:(?:minh|toi|em)\s+(?:muon\s+)?)?them(?:\s+(?:cho\s+)?minh)?|cho\s+(?:minh|toi|em|anh|chi)|"
     r"(?:minh|toi|em)\s+(?:muon\s+)?(?:goi|dat|mua))\s+"
 )
+_CART_DESTINATION_PREFIX = re.compile(r"^vao\s+gio(?:\s+hang)?\b\s*")
+_CART_DESTINATION_SUFFIX = re.compile(r"(?:^|\s)(?:vao\s+)?gio(?:\s+hang)?$")
 _DISH_UNITS = r"to|phan|suat|mon|cai|lon|ly|chai"
 _FOOD_ORDER_PREFIX = re.compile(
     r"^(?:(?:minh|toi|em)\s+(?:muon\s+)?)?(?:goi|dat|mua)"
@@ -68,14 +70,25 @@ def split_chat_clauses(message: str) -> list[str]:
     ) if part.strip()]
 
 
-def cart_command_body(clause: str) -> str | None:
+@dataclass(frozen=True)
+class CartCommand:
+    item_text: str
+    explicit_cart_destination: bool = False
+
+
+def parse_cart_command(clause: str) -> CartCommand | None:
+    """Recognize a cart action and its explicit destination in a normalized clause."""
     clause = re.sub(_POLITENESS, "", clause.rstrip("?!., "))
     prefix = _CART_PREFIX.match(clause)
     if prefix:
         body = clause[prefix.end():]
-        is_reservation = re.match(r"^(?:\d+\s+)?(?:ban|cho)\b", body)
-        if not is_reservation and (re.match(r"[0-9]+\s", body) or re.search(r"\bgio(?: hang)?$", body)):
-            return re.sub(r"(?:^|\s)(?:vao\s+)?gio(?: hang)?$", "", body).strip()
+        if not re.match(r"^(?:\d+\s+)?(?:ban|cho)\b", body):
+            if destination := _CART_DESTINATION_PREFIX.match(body):
+                return CartCommand(body[destination.end():], explicit_cart_destination=True)
+            if destination := _CART_DESTINATION_SUFFIX.search(body):
+                return CartCommand(body[:destination.start()].strip(), explicit_cart_destination=True)
+            if re.match(r"[0-9]+\s", body):
+                return CartCommand(body)
     if order := _FOOD_ORDER_PREFIX.match(clause):
         body = clause[order.end():]
         asks_question = re.search(
@@ -84,19 +97,21 @@ def cart_command_body(clause: str) -> str | None:
             body,
         )
         if _FOOD_ORDER_ITEM.match(body) and not asks_question:
-            return re.sub(r"\s+(?:vao\s+)?gio(?: hang)?$", "", body)
+            if destination := _CART_DESTINATION_SUFFIX.search(body):
+                return CartCommand(body[:destination.start()], explicit_cart_destination=True)
+            return CartCommand(body)
     # No verb, but a dish name plus an explicit amount ("mi cay lon 3 do 1 cai")
     # is still an order. Requiring a unit avoids treating a bare dish name as one.
     bare = _FOOD_ORDER_ITEM.match(_fix_noodle_typo(clause))
     if bare and re.search(r"\b\d+\s*(?:" + _DISH_UNITS + r")\b", clause):
-        return clause
+        return CartCommand(clause)
     # A specific noodle type alone ("mi cay bo") starts an order too: the bot
     # then asks for size, quantity and spice level. Questions stay out of it.
     if (
         re.match(r"^(?:my|mi)(?:\s+cay)?\s+(?:" + _NOODLE_TYPE.pattern + r")\s*$", _fix_noodle_typo(clause))
         and not re.search(r"\b(?:bao nhieu(?: tien)?|gia|con(?: hang)? khong|co khong|o dau)\b", clause)
     ):
-        return clause
+        return CartCommand(clause)
     return None
 
 
@@ -225,10 +240,10 @@ def single_cart_draft(message: str) -> CartDraft | None:
     clauses = split_chat_clauses(message)
     if len(clauses) != 1:
         return None
-    body = cart_command_body(clauses[0])
-    if body is None or re.search(r"\b(?:va|voi|cung)\s+\d|[,;+]", body):
+    command = parse_cart_command(clauses[0])
+    if command is None or re.search(r"\b(?:va|voi|cung)\s+\d|[,;+]", command.item_text):
         return None
-    return _cart_draft(body)
+    return _cart_draft(command.item_text)
 
 
 def parse_cart_lines(body: str) -> list[CartLine]:
@@ -415,8 +430,8 @@ def resume_cart_size(message: str, history: list[dict]) -> str:
         return message
 
     clauses = split_chat_clauses(previous["content"])
-    orders = [(index, parse_cart_lines(body)) for index, clause in enumerate(clauses)
-              if (body := cart_command_body(clause)) is not None]
+    orders = [(index, parse_cart_lines(command.item_text)) for index, clause in enumerate(clauses)
+              if (command := parse_cart_command(clause)) is not None]
     if len(orders) != 1:
         return message
     index, lines = orders[0]

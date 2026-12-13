@@ -33,8 +33,8 @@
                 <section class="promo-kpis" aria-label="Tổng quan khuyến mãi">
                     <div class="promo-kpi">
                         <span>Chương trình khuyến mãi</span>
-                        <strong>{{ formatInt(promo.total_programs) }}</strong>
-                        <small>Đang chạy trong kỳ</small>
+                        <strong>{{ formatInt(promo.campaigns.length) }}</strong>
+                        <small>Có chạy trong kỳ</small>
                     </div>
                     <div class="promo-kpi">
                         <span>Tổng lượt sử dụng</span>
@@ -53,13 +53,28 @@
                     </div>
                 </section>
 
+                <section class="promo-detail" aria-labelledby="promo-campaigns-title">
+                    <h2 id="promo-campaigns-title">Chương trình ưu đãi trong kỳ</h2>
+                    <ul v-if="promo.campaigns.length" class="promo-campaigns">
+                        <li v-for="campaign in promo.campaigns" :key="campaign.id">
+                            <div>
+                                <strong>{{ campaign.name }}</strong>
+                                <code v-if="campaign.voucher_code">{{ campaign.voucher_code }}</code>
+                            </div>
+                            <span>{{ campaign.is_live ? 'Đang chạy' : 'Đã kết thúc' }}</span>
+                        </li>
+                    </ul>
+                    <p v-else class="promo-chart__empty">Không có chương trình chạy trong kỳ này.</p>
+                </section>
+
                 <div class="promo-charts">
                     <figure class="promo-chart">
                         <figcaption>Ưu đãi được sử dụng nhiều nhất</figcaption>
                         <ol v-if="rankedPrograms.length" class="promo-ranking">
                             <li v-for="program in rankedPrograms" :key="program.type + '-' + program.id">
                                 <div class="promo-ranking__label">
-                                    <span>{{ program.name }}</span>
+                                    <code v-if="program.code" class="promo-voucher-code">{{ program.code }}</code>
+                                    <span v-else>{{ program.name }}</span>
                                     <strong>{{ formatInt(program.usage_count) }} lượt</strong>
                                 </div>
                                 <div class="promo-ranking__track" aria-hidden="true">
@@ -99,7 +114,8 @@
                         <table class="promo-table">
                             <thead>
                                 <tr>
-                                    <th scope="col">Tên ưu đãi</th>
+                                    <th scope="col">Mã / Tên ưu đãi</th>
+                                    <th scope="col">Chi tiết</th>
                                     <th scope="col">Loại</th>
                                     <th scope="col" class="ar">Lượt dùng</th>
                                     <th scope="col" class="ar">Tiền giảm</th>
@@ -108,7 +124,11 @@
                             </thead>
                             <tbody>
                                 <tr v-for="p in promo.programs" :key="p.type + '-' + p.id">
-                                    <td><strong>{{ p.name }}</strong></td>
+                                    <td>
+                                        <code v-if="p.code" class="promo-voucher-code">{{ p.code }}</code>
+                                        <strong v-else>{{ p.name }}</strong>
+                                    </td>
+                                    <td>{{ p.code ? p.name : '—' }}</td>
                                     <td>{{ p.type === 'voucher' ? 'Voucher' : 'Khuyến mãi' }}</td>
                                     <td class="ar">{{ formatInt(p.usage_count) }}</td>
                                     <td class="ar">{{ formatVND(p.discount) }}</td>
@@ -121,7 +141,11 @@
                 </section>
 
                 <div class="promo-extra">
-                    <div><span>Chương trình khuyến mãi dùng nhiều nhất</span><strong>{{ promo.top_promotion?.name ?? 'Chưa có chương trình được dùng' }}</strong></div>
+                    <div>
+                        <span>Ưu đãi dùng nhiều nhất</span>
+                        <code v-if="rankedPrograms[0]?.code" class="promo-voucher-code">{{ rankedPrograms[0].code }}</code>
+                        <strong v-else>{{ rankedPrograms[0]?.name ?? 'Chưa có lượt sử dụng trong kỳ' }}</strong>
+                    </div>
                     <div><span>Giá trị đơn hàng trung bình</span><strong>{{ formatVND(promo.avg_order_value) }}</strong></div>
                 </div>
             </div>
@@ -163,9 +187,7 @@ function refresh(): void {
     void statsStore.fetchPromotions(false)
 }
 
-onMounted(() => {
-    if (!statsStore.promotions) refresh()
-})
+onMounted(refresh)
 </script>
 
 <style scoped>
@@ -235,6 +257,11 @@ onMounted(() => {
 .promo-legend__dot.is-discounted { background: var(--promo-accent); }
 
 .promo-detail { display: grid; gap: 16px; }
+.promo-voucher-code { padding: 2px 6px; border-radius: 4px; background: var(--mgr-gray-50, #faf7f6); color: var(--promo-accent); font-size: .875rem; font-weight: 750; overflow-wrap: anywhere; }
+.promo-campaigns { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.promo-campaigns li { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 8px 16px; padding: 10px 12px; border: 1px solid var(--promo-border); border-radius: 8px; overflow-wrap: anywhere; }
+.promo-campaigns li > div { display: flex; flex-wrap: wrap; gap: 4px 12px; min-width: 0; }
+.promo-campaigns span, .promo-campaigns code { color: var(--promo-muted); font-size: 13px; }
 .promo-table-wrap { min-inline-size: 0; overflow-x: auto; border: 1px solid var(--promo-border); border-radius: 10px; }
 .promo-table { width: 100%; min-width: 620px; border-collapse: collapse; font-size: 14px; }
 .promo-table th, .promo-table td { padding: 12px 14px; border-bottom: 1px solid var(--promo-border); text-align: left; }

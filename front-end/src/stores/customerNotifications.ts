@@ -46,6 +46,7 @@ export const useCustomerNotificationsStore = defineStore('customerNotifications'
     const error = ref('')
     const latest = ref<PromoNotification | null>(null)
     const announcements = ref<PromoNotification[]>([])
+    const orderUpdate = ref<{ order_id: number } | null>(null)
 
     let echo: Echo<'reverb'> | null = null
     let retry: ReturnType<typeof setInterval> | undefined
@@ -149,6 +150,7 @@ export const useCustomerNotificationsStore = defineStore('customerNotifications'
         initialized = false
         latest.value = null
         announcements.value = []
+        orderUpdate.value = null
         unreadCount.value = 0
         error.value = ''
         void audio?.close()
@@ -227,6 +229,10 @@ export const useCustomerNotificationsStore = defineStore('customerNotifications'
                 announcements.value.push(item)
                 playSound()
             })
+            .listen('.customer.order.updated', (event: { order_id: number }) => {
+                if (currentGeneration !== generation) return
+                orderUpdate.value = event
+            })
             .listen('.customer.notification.read', ({ id }: { id: string }) => {
                 if (currentGeneration !== generation) return
                 revision++
@@ -240,7 +246,7 @@ export const useCustomerNotificationsStore = defineStore('customerNotifications'
     }
 
     return {
-        items, unreadCount, connected, loading, error, latest, announcements,
+        items, unreadCount, connected, loading, error, latest, announcements, orderUpdate,
         start, stop, fetchPage, markRead, markAllRead, playSound, dismissAnnouncement,
     }
 })

@@ -88,12 +88,13 @@ function saleTiming(sale: FlashSaleItem['flash_sale']) {
  */
 onMounted(async () => {
     countdownTimer = setInterval(() => { currentTime.value = Date.now() }, 1000)
-    void loadFlashSales()
     clearInvalidSizeQuery()
     await menuStore.initFromQuery(queryFilters.value)
-    // Fetch cart để biết badge count
-    if (authStore.isAuthenticated) await cartStore.fetchCart()
-    if (authStore.isAuthenticated) await favoritesStore.load()
+    void loadFlashSales()
+    if (authStore.isAuthenticated) {
+        if (!cartStore.loadingCart) void cartStore.fetchCart()
+        void favoritesStore.load()
+    }
 })
 onUnmounted(() => { if (countdownTimer) clearInterval(countdownTimer) })
 
@@ -237,7 +238,7 @@ useRealtimeRefresh(() => Promise.all([menuStore.loadItems(true), menuStore.loadC
                     <section class="menu-section" aria-label="Danh sách món">
                         <section v-if="flashSaleItems.some(item => Date.parse(item.flash_sale.ends_at) > currentTime)" class="flash-sale-list" aria-label="Các món Flash Sale đang diễn ra">
                           <article v-for="item in flashSaleItems.filter(item => Date.parse(item.flash_sale.ends_at) > currentTime)" :key="item.slug" class="flash-sale-feature">
-                            <img class="flash-sale-feature__image" :src="imageUrl(item.image_url)" :alt="item.name" @error="(e) => (e.target as HTMLImageElement).src = '/logo/logo.png'" />
+                            <img class="flash-sale-feature__image" :src="imageUrl(item.image_url)" :alt="item.name" loading="lazy" decoding="async" @error="(e) => (e.target as HTMLImageElement).src = '/logo/logo.png'" />
                             <div class="flash-sale-feature__content">
                                 <span class="flash-sale-feature__eyebrow">FLASH SALE ĐANG DIỄN RA</span>
                                 <h2>{{ item.name }}</h2>

@@ -46,11 +46,11 @@ watch(() => messages.value.length, () => {
 // Suggested questions
 const suggestedQuestions = [
     'Menu có món gì ngon?',
-    'Mì cay giá bao nhiêu?',
+    'Mì cay rẻ nhất giá bao nhiêu?',
     'Đặt bàn như thế nào?',
     'Có khuyến mãi gì không?',
-    'Có món nào không cay?',
-    'Quán mở cửa lúc mấy giờ?',
+    'Món nào đang flash sale.',
+    'Có combo món ăn khuyến mãi không?',
 ]
 
 function displayAssistantText(text: string): string {

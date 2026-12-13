@@ -1,5 +1,5 @@
 <template>
-    <div class="stats-dashboard">
+    <div ref="dashboard" class="stats-dashboard">
         <!-- ============================================================
              HEADER
              ============================================================ -->
@@ -95,14 +95,14 @@
             </article>
         </section>
 
-        <section class="stats-section" aria-labelledby="profit-ledger-title">
+        <section class="stats-section" aria-labelledby="profit-ledger-title" data-reports="profitLedger">
             <div class="stats-section__head">
                 <h2 id="profit-ledger-title" class="stats-section__title">Doanh thu · Vốn · Lợi nhuận</h2>
                 <span class="stats-section__meta">Theo ngày hoàn tất đơn</span>
             </div>
             <p class="stats-profit__description">Doanh thu sau công shipper − giá vốn nguyên liệu = lợi nhuận gộp. Chưa trừ chi phí vận hành.</p>
             <div class="stats-section__body stats-section__body--profit">
-                <WidgetState :loading="statsStore.loading.profitLedger" :error="statsStore.errors.profitLedger ?? null" :empty="!statsStore.profitLedger?.rows.length" empty-message="Chưa có đơn hoàn tất trong kỳ." @retry="statsStore.retry('profitLedger')">
+                <WidgetState :loading="reportLoading('profitLedger')" :error="statsStore.errors.profitLedger ?? null" :empty="!statsStore.profitLedger?.rows.length" empty-message="Chưa có đơn hoàn tất trong kỳ." @retry="statsStore.retry('profitLedger')">
                     <div v-if="statsStore.profitLedger?.rows.length" class="stats-profit">
                         <div class="stats-profit__summary" aria-label="Tổng kỳ">
                             <div><span>Doanh thu</span><strong>{{ formatVND(statsStore.profitLedger.total.revenue) }}</strong></div>
@@ -128,13 +128,13 @@
             </div>
         </section>
 
-        <section class="stats-section" aria-labelledby="loyalty-title">
+        <section class="stats-section" aria-labelledby="loyalty-title" data-reports="customers">
             <div class="stats-section__head">
                 <h2 id="loyalty-title" class="stats-section__title">Hạng thành viên tích lũy</h2>
                 <span class="stats-section__meta">Theo hạng hiện tại và tổng chi tiêu tích lũy</span>
             </div>
             <div class="stats-section__body">
-                <WidgetState :loading="statsStore.loading.customers" :error="statsStore.errors.customers ?? null" :empty="!statsStore.customers || statsStore.customers.loyalty_tiers.every(t => t.customer_count === 0)" empty-message="Chưa có dữ liệu hạng thành viên." @retry="statsStore.retry('customers')">
+                <WidgetState :loading="reportLoading('customers')" :error="statsStore.errors.customers ?? null" :empty="!statsStore.customers || statsStore.customers.loyalty_tiers.every(t => t.customer_count === 0)" empty-message="Chưa có dữ liệu hạng thành viên." @retry="statsStore.retry('customers')">
                     <StatsBarChart v-if="statsStore.customers?.loyalty_tiers.length" :labels="statsStore.customers.loyalty_tiers.map(t => t.name)" :data="statsStore.customers.loyalty_tiers.map(t => t.customer_count)" label="Số khách theo hạng" :ariaLabel="'Biểu đồ số khách hàng theo hạng thành viên'" :height="Math.max(180, statsStore.customers.loyalty_tiers.length * 40)" />
                 </WidgetState>
                 <table v-if="statsStore.customers?.top_loyalty_customers.length" class="stats-rank-table" aria-label="Khách có tổng chi tiêu tích lũy cao nhất">
@@ -144,14 +144,14 @@
             </div>
         </section>
 
-        <section class="stats-grid">
+        <section class="stats-grid" data-reports="customers reservations">
             <article class="stats-section" aria-labelledby="customer-title">
                 <div class="stats-section__head">
                     <h2 id="customer-title" class="stats-section__title">Khách chi tiêu nhiều trong kỳ</h2>
                     <span class="stats-section__meta">Top khách theo chi tiêu trong kỳ</span>
                 </div>
                 <div class="stats-section__body">
-                    <WidgetState :loading="statsStore.loading.customers" :error="statsStore.errors.customers ?? null" :empty="!statsStore.customers || statsStore.customers.top_customers.length === 0" empty-message="Chưa có khách hàng mua hàng trong kỳ." @retry="statsStore.retry('customers')">
+                    <WidgetState :loading="reportLoading('customers')" :error="statsStore.errors.customers ?? null" :empty="!statsStore.customers || statsStore.customers.top_customers.length === 0" empty-message="Chưa có khách hàng mua hàng trong kỳ." @retry="statsStore.retry('customers')">
                         <table v-if="statsStore.customers?.top_customers.length" class="stats-rank-table" aria-label="Bảng khách hàng thân thiết">
                             <thead><tr><th>#</th><th>Khách hàng</th><th class="ar">Số đơn</th><th class="ar">Chi tiêu</th></tr></thead>
                             <tbody><tr v-for="(customer, index) in statsStore.customers.top_customers" :key="customer.id"><td class="stats-rank-table__num">{{ index + 1 }}</td><td><strong>{{ customer.name }}</strong></td><td class="ar">{{ formatInt(customer.order_count) }}</td><td class="ar">{{ formatVND(customer.total_spent) }}</td></tr></tbody>
@@ -162,7 +162,7 @@
             <article class="stats-section" aria-labelledby="reservation-title">
                 <div class="stats-section__head"><h2 id="reservation-title" class="stats-section__title">Tình hình đặt bàn</h2><span class="stats-section__meta">{{ formatInt(statsStore.reservations?.total_reservations ?? 0) }} lượt trong kỳ</span></div>
                 <div class="stats-section__body">
-                    <WidgetState :loading="statsStore.loading.reservations" :error="statsStore.errors.reservations ?? null" :empty="!statsStore.reservations || statsStore.reservations.total_reservations === 0" empty-message="Chưa có lượt đặt bàn trong kỳ." @retry="statsStore.retry('reservations')">
+                    <WidgetState :loading="reportLoading('reservations')" :error="statsStore.errors.reservations ?? null" :empty="!statsStore.reservations || statsStore.reservations.total_reservations === 0" empty-message="Chưa có lượt đặt bàn trong kỳ." @retry="statsStore.retry('reservations')">
                         <dl v-if="statsStore.reservations" class="stats-reservation-list"><div><dt>Chờ xác nhận</dt><dd>{{ formatInt(statsStore.reservations.pending) }}</dd></div><div><dt>Đã xác nhận</dt><dd>{{ formatInt(statsStore.reservations.confirmed) }}</dd></div><div><dt>Đã đến</dt><dd>{{ formatInt(statsStore.reservations.arrived) }}</dd></div><div><dt>Hoàn tất</dt><dd>{{ formatInt(statsStore.reservations.completed) }}</dd></div><div><dt>Hủy / không đến</dt><dd>{{ formatInt(statsStore.reservations.cancelled + statsStore.reservations.no_show) }}</dd></div></dl>
                     </WidgetState>
                 </div>
@@ -242,7 +242,7 @@
                 </ul>
             </article>
 
-            <article class="stats-section" aria-labelledby="topprod-title">
+            <article class="stats-section" aria-labelledby="topprod-title" data-reports="topProducts">
                 <div class="stats-section__head">
                     <h2 id="topprod-title" class="stats-section__title">Món bán chạy</h2>
                     <span class="stats-section__meta">
@@ -251,7 +251,7 @@
                 </div>
                 <div class="stats-section__body">
                     <WidgetState
-                        :loading="statsStore.loading.topProducts"
+                        :loading="reportLoading('topProducts')"
                         :error="statsStore.errors.topProducts ?? null"
                         :empty="!topProducts || (topProducts.items?.length ?? 0) === 0"
                         empty-message="Chưa có đơn hoàn tất trong kỳ."
@@ -292,21 +292,21 @@
                     </tbody>
                 </table>
             </article>
-            <article class="stats-section" aria-labelledby="lowprod-title">
+            <article class="stats-section" aria-labelledby="lowprod-title" data-reports="lowProducts">
                 <div class="stats-section__head"><h2 id="lowprod-title" class="stats-section__title">Món bán chậm / chưa bán</h2><span class="stats-section__meta">{{ statsStore.lowProducts?.no_sales_count ?? 0 }} món chưa phát sinh bán</span></div>
                 <div class="stats-section__body">
-                    <WidgetState :loading="statsStore.loading.lowProducts" :error="statsStore.errors.lowProducts ?? null" :empty="!statsStore.lowProducts || statsStore.lowProducts.items.length === 0" empty-message="Không có món bán chậm trong kỳ." @retry="statsStore.retry('lowProducts')">
+                    <WidgetState :loading="reportLoading('lowProducts')" :error="statsStore.errors.lowProducts ?? null" :empty="!statsStore.lowProducts || statsStore.lowProducts.items.length === 0" empty-message="Không có món bán chậm trong kỳ." @retry="statsStore.retry('lowProducts')">
                         <table v-if="statsStore.lowProducts?.items.length" class="stats-rank-table" aria-label="Bảng món bán chậm"><thead><tr><th>Món</th><th>Danh mục</th><th class="ar">SL bán</th><th class="ar">Doanh thu</th></tr></thead><tbody><tr v-for="item in statsStore.lowProducts.items.slice(0, 8)" :key="`low-${item.id}`"><td><strong>{{ item.name }}</strong></td><td>{{ item.category || '—' }}</td><td class="ar">{{ formatInt(item.sold_quantity) }}</td><td class="ar">{{ formatVND(item.revenue) }}</td></tr></tbody></table>
                     </WidgetState>
                 </div>
             </article>
         </section>
 
-        <section class="stats-section" aria-labelledby="foodcost-title">
+        <section class="stats-section" aria-labelledby="foodcost-title" data-reports="foodCost">
             <div class="stats-section__head"><h2 id="foodcost-title" class="stats-section__title">Giá vốn nguyên liệu theo món</h2><span class="stats-section__meta">Ước tính theo công thức hiện tại</span></div>
             <p class="stats-footnote">{{ statsStore.foodCost?.note }}</p>
             <div class="stats-section__body">
-                <WidgetState :loading="statsStore.loading.foodCost" :error="statsStore.errors.foodCost ?? null" :empty="!statsStore.foodCost || statsStore.foodCost.items.length === 0" empty-message="Chưa có dữ liệu giá vốn món." @retry="statsStore.retry('foodCost')">
+                <WidgetState :loading="reportLoading('foodCost')" :error="statsStore.errors.foodCost ?? null" :empty="!statsStore.foodCost || statsStore.foodCost.items.length === 0" empty-message="Chưa có dữ liệu giá vốn món." @retry="statsStore.retry('foodCost')">
                     <table v-if="statsStore.foodCost?.items.length" class="stats-rank-table" aria-label="Bảng tỷ lệ giá vốn món"><thead><tr><th>Món</th><th class="ar">Giá bán</th><th class="ar">Giá vốn</th><th class="ar">Food cost</th><th class="ar">Lãi gộp ước tính</th></tr></thead><tbody><tr v-for="item in statsStore.foodCost.items.filter(x => x.sold_quantity > 0).slice(0, 12)" :key="`fc-${item.id}`"><td><strong>{{ item.name }}</strong></td><td class="ar">{{ formatVND(item.selling_price) }}</td><td class="ar">{{ formatVND(item.ingredient_cost) }}</td><td class="ar">{{ item.food_cost_pct.toFixed(1) }}%</td><td class="ar">{{ formatVND(item.gross_profit) }}</td></tr></tbody></table>
                 </WidgetState>
             </div>
@@ -315,7 +315,7 @@
         <!-- ============================================================
              5. CATEGORY PERFORMANCE + 6. PAYMENT METHODS
              ============================================================ -->
-        <section class="stats-grid">
+        <section class="stats-grid" data-reports="categories payments">
             <article class="stats-section" aria-labelledby="cat-title">
                 <div class="stats-section__head">
                     <h2 id="cat-title" class="stats-section__title">Hiệu quả theo danh mục</h2>
@@ -323,7 +323,7 @@
                 </div>
                 <div class="stats-section__body">
                     <WidgetState
-                        :loading="statsStore.loading.categories"
+                        :loading="reportLoading('categories')"
                         :error="statsStore.errors.categories ?? null"
                         :empty="!categories || (categories.categories?.length ?? 0) === 0"
                         empty-message="Chưa có doanh thu theo danh mục trong kỳ."
@@ -347,7 +347,7 @@
                 </div>
                 <div class="stats-section__body">
                     <WidgetState
-                        :loading="statsStore.loading.payments"
+                        :loading="reportLoading('payments')"
                         :error="statsStore.errors.payments ?? null"
                         :empty="!payments || (payments.methods?.length ?? 0) === 0"
                         empty-message="Chưa có thanh toán thành công trong kỳ."
@@ -374,11 +374,11 @@
             </article>
         </section>
 
-        <section class="stats-section" aria-labelledby="revenue-channel-title">
+        <section class="stats-section" aria-labelledby="revenue-channel-title" data-reports="payments orderTypeRevenue">
             <div class="stats-section__head"><h2 id="revenue-channel-title" class="stats-section__title">Doanh thu theo kênh</h2><span class="stats-section__meta">Phân bổ theo hình thức phục vụ</span></div>
             <div class="stats-section__body">
-                <WidgetState :loading="statsStore.loading.payments" :error="statsStore.errors.payments ?? null" :empty="!payments || payments.total_revenue === 0" empty-message="Chưa có giao dịch thành công trong kỳ." @retry="statsStore.retry('payments')">
-                    <WidgetState :loading="statsStore.loading.orderTypeRevenue" :error="statsStore.errors.orderTypeRevenue ?? null" :empty="statsStore.orderTypeRevenue.every(x => x.amount === 0)" empty-message="Chưa có doanh thu theo hình thức phục vụ." @retry="statsStore.retry('orderTypeRevenue')">
+                <WidgetState :loading="reportLoading('payments')" :error="statsStore.errors.payments ?? null" :empty="!payments || payments.total_revenue === 0" empty-message="Chưa có giao dịch thành công trong kỳ." @retry="statsStore.retry('payments')">
+                    <WidgetState :loading="reportLoading('orderTypeRevenue')" :error="statsStore.errors.orderTypeRevenue ?? null" :empty="statsStore.orderTypeRevenue.every(x => x.amount === 0)" empty-message="Chưa có doanh thu theo hình thức phục vụ." @retry="statsStore.retry('orderTypeRevenue')">
                         <StatsBarChart :labels="orderTypeLabels" :data="orderTypeValues" label="Doanh thu theo kênh" :ariaLabel="'Biểu đồ thanh ngang doanh thu theo kênh phục vụ'" :formatValue="formatVND" :height="180" />
                     </WidgetState>
                 </WidgetState>
@@ -388,14 +388,14 @@
         <!-- ============================================================
              7. PEAK HOURS
              ============================================================ -->
-        <section class="stats-section" aria-labelledby="peak-title">
+        <section class="stats-section" aria-labelledby="peak-title" data-reports="peakHours">
             <div class="stats-section__head">
                 <h2 id="peak-title" class="stats-section__title">Giờ cao điểm</h2>
                 <span class="stats-section__meta">{{ formatInt(totalOrders) }} đơn không bị hủy trong kỳ</span>
             </div>
             <div class="stats-section__body stats-section__body--wide">
                 <WidgetState
-                    :loading="statsStore.loading.peakHours"
+                    :loading="reportLoading('peakHours')"
                     :error="statsStore.errors.peakHours ?? null"
                     :empty="!peakHours || (peakHours.by_hour?.length ?? 0) === 0"
                     empty-message="Chưa có đơn nào trong kỳ."
@@ -417,7 +417,7 @@
         <!-- ============================================================
              8. INVENTORY ALERTS + 9. TOP CONSUMED INGREDIENTS
              ============================================================ -->
-        <section class="stats-grid">
+        <section class="stats-grid" data-reports="inventoryStats inventoryAlerts topIngredients">
             <article class="stats-section" aria-labelledby="inv-title">
                 <div class="stats-section__head">
                     <h2 id="inv-title" class="stats-section__title">Cảnh báo kho</h2>
@@ -441,7 +441,7 @@
                 </div>
                 <div class="stats-section__body">
                     <WidgetState
-                        :loading="statsStore.loading.inventoryAlerts"
+                        :loading="reportLoading('inventoryAlerts')"
                         :error="statsStore.errors.inventoryAlerts ?? null"
                         :empty="statsStore.inventoryAlerts.length === 0 && !statsStore.loading.inventoryAlerts"
                         empty-message="Mọi nguyên liệu đang ổn. Không có cảnh báo nào."
@@ -488,7 +488,7 @@
                 </div>
                 <div class="stats-section__body">
                     <WidgetState
-                        :loading="statsStore.loading.topIngredients"
+                        :loading="reportLoading('topIngredients')"
                         :error="statsStore.errors.topIngredients ?? null"
                         :empty="!topIngredients || (topIngredients.items?.length ?? 0) === 0"
                         empty-message="Chưa có sổ bếp đã chốt trong kỳ."
@@ -533,7 +533,7 @@
  *  - Mỗi widget có loading / error / empty / retry.
  *  - Filter thay đổi → refetch toàn bộ widget song song.
  */
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
 import { useRoute } from 'vue-router'
 
 import { useManagerStatisticsStore } from '@/stores/managerStatistics'
@@ -649,17 +649,37 @@ function onPeriod(p: StatisticsPeriod): void { statsStore.setPeriod(p) }
 function onFrom(v: string): void { statsStore.fromDate = v }
 function onTo(v: string): void { statsStore.toDate = v }
 
-const isFirstLoad = ref(true)
-async function onApply(): Promise<void> {
-    await statsStore.fetchAll(false)
-    isFirstLoad.value = false
+const dashboard = ref<HTMLElement>()
+const requestedReports = reactive(new Set<string>())
+let observer: IntersectionObserver | undefined
+let primaryLoad = Promise.resolve()
+
+function reportLoading(key: keyof typeof statsStore.loading): boolean {
+    return !requestedReports.has(key) || statsStore.loading[key] ||
+        statsStore.loading.overview || statsStore.loading.revenueChart || statsStore.loading.orderStatus
 }
-async function onRefresh(): Promise<void> {
-    await statsStore.fetchAll(false)
+
+async function loadReports(keys: string[]): Promise<void> {
+    const pending = primaryLoad
+    await pending
+    if (pending !== primaryLoad || !dashboard.value) return
+    await Promise.all(keys.map(key => statsStore.retry(key)))
+}
+
+function onApply(): void {
+    primaryLoad = statsStore.fetchPrimary()
+    void loadReports([...requestedReports])
+}
+
+const onRefresh = onApply
+
+function revealReports(section: HTMLElement): void {
+    const keys = (section.dataset.reports ?? '').split(' ').filter(key => key && !requestedReports.has(key))
+    keys.forEach(key => requestedReports.add(key))
+    void loadReports(keys)
 }
 
 onMounted(() => {
-    if (!isFirstLoad.value) return
     const query = route.query
     const period = typeof query.period === 'string' ? query.period : ''
     const validPeriods: StatisticsPeriod[] = ['today', 'yesterday', 'last_7_days', 'last_30_days', 'this_week', 'previous_week', 'this_month', 'previous_month', 'this_quarter', 'this_year', 'custom']
@@ -668,7 +688,23 @@ onMounted(() => {
         if (period === 'custom' && typeof query.from === 'string' && typeof query.to === 'string') statsStore.setCustomRange(query.from, query.to)
     }
     onApply()
+
+    const sections = dashboard.value?.querySelectorAll<HTMLElement>('[data-reports]')
+    if (typeof IntersectionObserver === 'undefined') {
+        sections?.forEach(revealReports)
+        return
+    }
+    observer = new IntersectionObserver(entries => {
+        for (const entry of entries) {
+            if (!entry.isIntersecting) continue
+            observer?.unobserve(entry.target)
+            revealReports(entry.target as HTMLElement)
+        }
+    }, { rootMargin: '240px 0px' })
+    sections?.forEach(section => observer?.observe(section))
 })
+
+onUnmounted(() => observer?.disconnect())
 
 </script>
 

@@ -1,10 +1,9 @@
 <template>
-    <dialog ref="dialogEl" class="blog-modal" @cancel="cancel" @click="backdrop">
+    <dialog ref="dialogEl" class="blog-modal" aria-labelledby="blog-modal-title" @cancel.prevent="cancel" @click="backdrop">
         <form class="modal-form" @submit.prevent="submit">
             <header class="modal-head">
                 <div>
-                    <span class="eyebrow">{{ editingId ? 'CẬP NHẬT' : 'TẠO MỚI' }}</span>
-                    <h3>{{ editingId ? 'Sửa bài viết' : 'Thêm bài viết' }}</h3>
+                    <h3 id="blog-modal-title">{{ editingId ? 'Chỉnh sửa bài viết' : 'Viết bài thủ công' }}</h3>
                 </div>
                 <button type="button" class="icon-btn" :disabled="saving" aria-label="Đóng" @click="close">×</button>
             </header>
@@ -17,26 +16,52 @@
                     <input v-model="form.title" required maxlength="250" :disabled="saving" />
                 </label>
 
+                <label>
+                    Tóm tắt
+                    <textarea
+                        v-model="form.excerpt"
+                        maxlength="500"
+                        rows="2"
+                        :disabled="saving"
+                        placeholder="Hiển thị ở danh sách tin (tuỳ chọn)"
+                    />
+                </label>
+
+                <label class="content-label">
+                    Nội dung *
+                    <div class="editor-wrapper">
+                        <!--
+                          :key="editingId ?? 'new'" buộc TinyMCE remount khi đổi bài
+                          (Editor Vue cache lại instance, addOnManager cache lại plugin
+                          licensekeymanager từ session cũ). Khi đổi blog hoặc đóng/mở
+                          modal, Editor sẽ tạo lại từ đầu → đọc lại license_key mới nhất.
+                        -->
+                        <Editor
+                            :key="editingId ?? 'new'"
+                            v-model="form.content"
+                            :init="editorInit"
+                            :disabled="saving"
+                        />
+                    </div>
+                </label>
+
                 <div class="grid-2">
                     <label>
-                        Slug (tuỳ chọn)
-                        <input
-                            v-model="form.slug"
-                            maxlength="220"
-                            placeholder="Tự sinh nếu bỏ trống"
-                            :disabled="saving"
-                        />
-                        <small>Chữ thường, số, gạch ngang — dùng cho URL /bai-viet/&lt;slug&gt;.</small>
+                        Danh mục
+                        <select v-model="form.category" :disabled="saving">
+                            <option value="NEWS">Tin mới</option>
+                            <option value="NEW_DISH">Món mới</option>
+                            <option value="EVENT">Sự kiện</option>
+                            <option value="CULINARY">Cẩm nang ẩm thực</option>
+                        </select>
                     </label>
                     <label>
-                        Tóm tắt (excerpt)
-                        <textarea
-                            v-model="form.excerpt"
-                            maxlength="500"
-                            rows="2"
-                            :disabled="saving"
-                            placeholder="Hiển thị ở danh sách tin (tuỳ chọn)"
-                        />
+                        Trạng thái
+                        <select v-model="form.status" :disabled="saving">
+                            <option value="DRAFT">Bản nháp (chưa hiện public)</option>
+                            <option value="PUBLISHED">Xuất bản</option>
+                            <option value="ARCHIVED">Lưu trữ</option>
+                        </select>
                     </label>
                 </div>
 
@@ -73,46 +98,16 @@
                     </div>
                 </div>
 
-                <div class="grid-2">
-                    <label>
-                        Danh mục
-                        <select v-model="form.category" :disabled="saving">
-                            <option value="NEWS">Tin mới</option>
-                            <option value="NEW_DISH">Món mới</option>
-                            <option value="EVENT">Sự kiện</option>
-                            <option value="CULINARY">Cẩm nang ẩm thực</option>
-                        </select>
-                    </label>
-                </div>
-
-                <label class="content-label">
-                    Nội dung *
-                    <div class="editor-wrapper">
-                        <!--
-                          :key="editingId ?? 'new'" buộc TinyMCE remount khi đổi bài
-                          (Editor Vue cache lại instance, addOnManager cache lại plugin
-                          licensekeymanager từ session cũ). Khi đổi blog hoặc đóng/mở
-                          modal, Editor sẽ tạo lại từ đầu → đọc lại license_key mới nhất.
-                        -->
-                        <Editor
-                            :key="editingId ?? 'new'"
-                            v-model="form.content"
-                            :init="editorInit"
-                            :disabled="saving"
-                        />
-                    </div>
+                <label>
+                    Slug (tuỳ chọn)
+                    <input
+                        v-model="form.slug"
+                        maxlength="220"
+                        placeholder="Tự sinh nếu bỏ trống"
+                        :disabled="saving"
+                    />
+                    <small>Chữ thường, số, gạch ngang — dùng cho URL /bai-viet/&lt;slug&gt;.</small>
                 </label>
-
-                <div class="grid-2">
-                    <label>
-                        Trạng thái
-                        <select v-model="form.status" :disabled="saving">
-                            <option value="DRAFT">Bản nháp (chưa hiện public)</option>
-                            <option value="PUBLISHED">Xuất bản</option>
-                            <option value="ARCHIVED">Lưu trữ</option>
-                        </select>
-                    </label>
-                </div>
             </div>
 
             <footer class="modal-foot">
@@ -126,7 +121,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, nextTick, reactive, ref } from 'vue'
 import Editor from '@tinymce/tinymce-vue'
 // Import trực tiếp TinyMCE 8.x local → self-host (tránh popup "Get TinyMCE API Key"
 // của Tiny Cloud, và không phụ thuộc CDN ngoài).
@@ -147,6 +142,7 @@ import type { BlogPayload, ManagerBlog, BlogCategory, BlogStatus } from '@/api/m
 
 interface Props {
     blog: ManagerBlog | null
+    saving: boolean
 }
 const props = defineProps<Props>()
 const emit = defineEmits<{
@@ -155,7 +151,6 @@ const emit = defineEmits<{
 }>()
 
 const dialogEl = ref<HTMLDialogElement | null>(null)
-const saving = ref(false)
 const formError = ref('')
 const editingId = computed(() => props.blog?.id ?? null)
 
@@ -239,12 +234,6 @@ function loadFrom(b: ManagerBlog | null): void {
     form.status = b.status
 }
 
-watch(
-    () => props.blog,
-    (b) => loadFrom(b),
-    { immediate: true },
-)
-
 async function onCoverSelected(e: Event) {
     const input = e.target as HTMLInputElement
     const file = input.files?.[0]
@@ -266,8 +255,9 @@ async function onCoverSelected(e: Event) {
     }
 }
 
-function open(): void {
-    formError.value = ''
+async function open(): Promise<void> {
+    await nextTick()
+    loadFrom(props.blog)
     dialogEl.value?.showModal()
 }
 function close(): void {
@@ -275,19 +265,19 @@ function close(): void {
     emit('cancel')
 }
 function cancel(): void {
-    close()
+    if (!props.saving) close()
 }
 function backdrop(e: MouseEvent): void {
-    if (e.target === dialogEl.value) close()
+    if (e.target === dialogEl.value) cancel()
 }
 
 function submit(): void {
+    if (props.saving) return
     formError.value = ''
     if (!form.title.trim() || !form.content.trim()) {
         formError.value = 'Tiêu đề và Nội dung là bắt buộc.'
         return
     }
-    saving.value = true
     const payload: BlogPayload = {
         title: form.title.trim(),
         slug: (form.slug ?? '').trim() || null,
@@ -306,13 +296,19 @@ defineExpose({ open, close })
 
 <style scoped>
 .blog-modal {
+    position: fixed;
+    inset: 0;
+    margin: auto;
+    box-sizing: border-box;
     border: none;
     border-radius: 16px;
     padding: 0;
     background: transparent;
     width: min(820px, calc(100vw - 32px));
+    height: fit-content;
     color: #1a1a1a;
-    max-height: calc(100vh - 32px);
+    max-height: calc(100dvh - 32px);
+    overflow: hidden;
 }
 .blog-modal::backdrop {
     background: rgba(26, 14, 6, 0.55);
@@ -323,27 +319,19 @@ defineExpose({ open, close })
     border-radius: 16px;
     display: flex;
     flex-direction: column;
-    max-height: calc(100vh - 32px);
+    max-height: calc(100dvh - 32px);
     overflow: hidden;
 }
 .modal-head {
     display: flex;
-    align-items: flex-end;
+    align-items: flex-start;
     justify-content: space-between;
-    padding: 18px 22px 12px;
+    padding: 20px clamp(16px, 3vw, 32px);
     border-bottom: 1px solid rgba(26, 14, 6, 0.06);
-}
-.eyebrow {
-    display: inline-block;
-    font-size: 11px;
-    font-weight: 700;
-    letter-spacing: 1.4px;
-    color: var(--color-chili-red, #d71920);
-    margin-bottom: 4px;
 }
 .modal-head h3 {
     margin: 0;
-    font-size: 18px;
+    font-size: clamp(20px, 2vw, 26px);
     font-weight: 800;
 }
 .icon-btn {
@@ -361,12 +349,13 @@ defineExpose({ open, close })
     background: rgba(26, 14, 6, 0.06);
 }
 .modal-body {
-    padding: 18px 22px;
+    padding: 20px clamp(16px, 3vw, 32px);
     overflow-y: auto;
     flex: 1;
+    min-height: 0;
     display: flex;
     flex-direction: column;
-    gap: 14px;
+    gap: 16px;
 }
 .grid-2 {
     display: grid;
@@ -528,7 +517,7 @@ defineExpose({ open, close })
     display: flex;
     gap: 8px;
     justify-content: flex-end;
-    padding: 12px 22px;
+    padding: 12px clamp(16px, 3vw, 32px);
     border-top: 1px solid rgba(26, 14, 6, 0.06);
     background: rgba(26, 14, 6, 0.02);
 }

@@ -8,7 +8,7 @@ from core.gemini_provider import FunctionCallResult
 from core.intent_classifier import IntentType
 from core.laravel_client import ToolRegistry, ToolResult
 from schemas import ChatRequest
-from services.chat_request import named_menu_query
+from services.chat_request import named_menu_query, normalize_chat_text, parse_cart_command
 from services.chat_service import BusinessToolService, cart_write_issue, detect_intent, detect_intents
 
 
@@ -128,6 +128,29 @@ async def test_shorthand_order_and_promotion_use_live_menu(monkeypatch, size):
         ]
 
 
+@pytest.mark.parametrize("combos,expected", [
+    ([{"title": "Combo Tokbokki", "combo_price_formatted": "140.000 đ", "saving_formatted": "10.000 đ"}],
+     "- Combo Tokbokki: 140.000 đ (tiết kiệm 10.000 đ)"),
+    ([], "Hiện quán chưa có combo món ăn khuyến mãi."),
+])
+async def test_combo_suggestion_reads_live_promotions_without_gemini(monkeypatch, combos, expected):
+    gemini = Mock(is_configured=True)
+    executor = AsyncMock()
+    executor.execute.return_value = ToolResult(tool="combo_list", success=True, data={"data": combos})
+    service = BusinessToolService(gemini=gemini, tool_registry=ToolRegistry(), tool_executor=executor)
+    monkeypatch.setattr(chat_api, "business_tool_service", service)
+
+    result = await chat_api._process_chat(ChatRequest(
+        session_id="test", message="Có combo món ăn khuyến mãi không?", use_tools=True,
+    ))
+
+    assert result["intent"] == "get_promotion"
+    assert result["model"] == "live-api"
+    assert expected in result["reply"]
+    executor.execute.assert_awaited_once_with(tool_name="combo_list", arguments={})
+    gemini.generate_with_functions.assert_not_called()
+
+
 async def test_multiple_reads_keep_each_result_when_gemini_is_unavailable():
     async def execute(tool_name, arguments, **kwargs):
         if tool_name == "promotion_list":
@@ -239,6 +262,53 @@ def test_cart_write_requires_item_and_quantity():
     assert cart_write_issue("Không thêm 1 mì cay bò vào giỏ") == "not_requested"
     assert cart_write_issue("Thêm 1 mì cay bò nhỏ vào giỏ, nhưng đừng thực hiện") == "not_requested"
     assert cart_write_issue("Thêm 1 mì cay bò nhỏ vào giỏ thôi") is None
+    assert cart_write_issue("Thêm vào giỏ hàng 1 mì cay bò nhỏ và 2 ly 7-Up nhé") is None
+
+
+@pytest.mark.parametrize("message", [
+    "Thêm vào giỏ hàng 1 phần mì cay bò nhé",
+    "them vao gio hang 1 phan mi cay  bo nhe",
+    "Thêm 1 phần mì cay bò vào giỏ hàng nhé",
+])
+async def test_cart_destination_position_preserves_the_order(monkeypatch, message):
+    command = parse_cart_command(normalize_chat_text(message))
+    assert command.explicit_cart_destination
+    assert command.item_text == "1 phan mi cay bo"
+
+    async def execute(tool_name, arguments, **kwargs):
+        if tool_name == "menu_lookup":
+            items = [
+                {"id": 11, "name": "Mì cay bò nhỏ", "is_available": True},
+                {"id": 12, "name": "Mì cay bò lớn", "is_available": True},
+            ]
+            assert arguments["search"] in {"mi cay bo", "mi cay bo lon"}
+            if arguments["search"] == "mi cay bo lon":
+                items = items[1:]
+            return ToolResult(tool=tool_name, success=True, data={"data": items})
+        assert tool_name == "cart_add_item"
+        assert arguments == {"menu_item_id": 12, "quantity": 1}
+        return ToolResult(tool=tool_name, success=False, error_code="CONFIRMATION_REQUIRED")
+
+    gemini = Mock(is_configured=True)
+    executor = Mock(execute=AsyncMock(side_effect=execute))
+    monkeypatch.setattr(chat_api, "business_tool_service", BusinessToolService(
+        gemini=gemini, tool_registry=ToolRegistry(), tool_executor=executor,
+    ))
+    result = await chat_api._process_chat(ChatRequest(
+        session_id="test", message=message, use_tools=True, user_token="test",
+    ))
+    assert "1 tô mì cay bò" in result["reply"]
+    assert "tô nhỏ hay tô lớn" in result["reply"]
+    assert not result["confirmation_required"]
+    executor.execute.assert_awaited_once()
+
+    result = await chat_api._process_chat(ChatRequest(
+        session_id="test", message="Tô lớn nhé", use_tools=True, user_token="test",
+        messages=[{"role": "user", "content": message}, {"role": "assistant", "content": result["reply"]}],
+    ))
+    assert result["confirmation_required"]
+    assert result["tool_calls"][0]["args"] == {"menu_item_id": 12, "quantity": 1}
+    gemini.generate_with_functions.assert_not_called()
 
 
 async def test_incomplete_cart_request_clarifies_before_gemini_or_laravel():
@@ -255,6 +325,7 @@ async def test_incomplete_cart_request_clarifies_before_gemini_or_laravel():
     service = BusinessToolService(gemini=Gemini(), tool_registry=ToolRegistry(), tool_executor=Executor())
     for message, expected in (
         ("Thêm mì cay bò nhỏ vào giỏ", "Bạn muốn thêm bao nhiêu phần?"),
+        ("Thêm vào giỏ hàng mì cay bò nhé", "Bạn muốn thêm bao nhiêu phần?"),
         ("Thêm 1 món này vào giỏ", "Bạn muốn thêm món nào?"),
     ):
         result = await service.process_with_tools(message, user_token="test")
@@ -422,10 +493,11 @@ async def test_no_write_tool_offered_for_incomplete_compound_request():
     assert result["confirmation_required"] is False
 
 
-async def test_negated_cart_request_is_acknowledged_without_model_or_tools(monkeypatch):
+@pytest.mark.parametrize("message", ["Không thêm vào giỏ", "Đừng thêm vào giỏ hàng 1 phần mì cay bò"])
+async def test_negated_cart_request_is_acknowledged_without_model_or_tools(monkeypatch, message):
     tools = AsyncMock()
     monkeypatch.setattr(chat_api.business_tool_service, "process_with_tools", tools)
-    result = await chat_api._process_chat(ChatRequest(session_id="test", message="Không thêm vào giỏ", use_tools=True))
+    result = await chat_api._process_chat(ChatRequest(session_id="test", message=message, use_tools=True))
     assert "không thêm" in result["reply"]
     tools.assert_not_awaited()
 
@@ -522,6 +594,7 @@ async def test_selected_read_requests_use_gemini_and_live_tools(message, calls):
     ]
     first_call, final_call = gemini.generate_with_functions.call_args_list
     assert "cart_add_item" not in {tool["name"] for tool in first_call.kwargs["tools"]}
+    assert "combo_list" not in {tool["name"] for tool in first_call.kwargs["tools"]}
     assert message in final_call.kwargs["history"][-1]["content"]
     if ingredients_query:
         response_part = final_call.kwargs["tool_history"][-1]["parts"][0]
@@ -529,6 +602,48 @@ async def test_selected_read_requests_use_gemini_and_live_tools(message, calls):
     if calls[0]["name"] == "reservation_availability":
         assert result["quick_action"]["type"] == "reservation_form"
         assert result["quick_action"]["prefill"] == calls[0]["args"]
+
+
+@pytest.mark.parametrize("message, previous_questions", [
+    ("Giá combo?", []),
+    ("Combo hết hạn lúc mấy giờ?", []),
+    ("Mấy giờ hết ưu đãi?", ["Có combo món ăn khuyến mãi không?"]),
+    ("Mấy giờ hết hạn?", ["Có combo món ăn khuyến mãi không?", "Bao nhiêu tiền?"]),
+])
+async def test_combo_questions_use_gemini_with_current_combo_data(monkeypatch, message, previous_questions):
+    gemini = Mock(is_configured=True)
+    gemini.generate_with_functions.side_effect = [
+        FunctionCallResult(model="mock", function_calls=[{"name": "combo_list", "args": {}}]),
+        FunctionCallResult(model="mock", text="Thông tin combo đã được tra cứu."),
+    ]
+    data = {"data": [{
+        "title": "Combo Tokbokki", "combo_price_formatted": "140.000 đ",
+        "ends_at": "2099-12-20T20:50:00+00:00",
+    }]}
+    executor = AsyncMock()
+    executor.execute.return_value = ToolResult(tool="combo_list", success=True, data=data)
+    service = BusinessToolService(gemini=gemini, tool_registry=ToolRegistry(), tool_executor=executor)
+    monkeypatch.setattr(chat_api, "business_tool_service", service)
+    history = [turn for question in previous_questions for turn in (
+        {"role": "user", "content": question}, {"role": "assistant", "content": "Combo Tokbokki có ưu đãi."},
+    )]
+
+    result = await chat_api._process_chat(ChatRequest(
+        session_id="test", message=message, use_tools=True, messages=history,
+    ))
+
+    assert result["reply"] == "Thông tin combo đã được tra cứu."
+    first_call, final_call = gemini.generate_with_functions.call_args_list
+    tools = {tool["name"] for tool in first_call.kwargs["tools"]}
+    assert "combo_list" in tools
+    assert "cart_add_item" not in tools
+    assert first_call.kwargs["history"] == history
+    executor.execute.assert_awaited_once_with(tool_name="combo_list", arguments={}, user_id=None, user_token=None)
+    result_part = final_call.kwargs["tool_history"][-1]["parts"][0]
+    assert result_part["function_response"]["response"] == {"data": [{
+        "title": "Combo Tokbokki", "combo_price_formatted": "140.000 đ",
+        "ends_at_vietnam": "03:50 ngày 21/12/2099",
+    }]}
 
 
 async def test_valid_write_remains_pending_until_confirmation():

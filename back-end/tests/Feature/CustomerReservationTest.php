@@ -123,11 +123,16 @@ class CustomerReservationTest extends TestCase
             ->assertJsonValidationErrors('reservation');
     }
 
-    public function test_customer_can_cancel_own_pending_or_confirmed_reservation(): void
+    public function test_customer_can_cancel_own_confirmed_reservation_exactly_thirty_minutes_before(): void
     {
         $customer = $this->customer('cancel@example.com');
         $reservation = $this->reservation($customer, 'CONFIRMED');
         $token = $customer->createToken('web')->plainTextToken;
+        $this->travelTo(CarbonImmutable::parse($reservation->reserved_date->toDateString().' 17:30:00', config('reservations.timezone')));
+
+        $this->withToken($token)->getJson('/api/reservations/me')
+            ->assertOk()
+            ->assertJsonPath('data.0.can_cancel', true);
 
         $this->withToken($token)
             ->postJson("/api/reservations/me/{$reservation->id}/cancel")
@@ -142,7 +147,27 @@ class CustomerReservationTest extends TestCase
             ->assertNotFound();
     }
 
-    public function test_thirty_minute_hold_blocks_overlapping_times_and_releases_at_boundary(): void
+    public function test_customer_cannot_cancel_confirmed_reservation_with_less_than_thirty_minutes_left(): void
+    {
+        $customer = $this->customer('late-cancel@example.com');
+        $confirmed = $this->reservation($customer, 'CONFIRMED');
+        $pending = $this->reservation($customer);
+        $this->travelTo(CarbonImmutable::parse($confirmed->reserved_date->toDateString().' 17:30:01', config('reservations.timezone')));
+        $this->withToken($customer->createToken('web')->plainTextToken);
+
+        $list = collect($this->getJson('/api/reservations/me')->assertOk()->json('data'))->keyBy('id');
+        $this->assertFalse($list[$confirmed->id]['can_cancel']);
+        $this->assertTrue($list[$pending->id]['can_cancel']);
+
+        $this->postJson("/api/reservations/me/{$confirmed->id}/cancel")
+            ->assertUnprocessable()->assertJsonValidationErrors('reservation');
+        $this->assertSame('CONFIRMED', $confirmed->fresh()->status);
+
+        $this->postJson("/api/reservations/me/{$pending->id}/cancel")
+            ->assertOk()->assertJsonPath('data.status', 'CANCELLED');
+    }
+
+    public function test_booking_blocks_both_adjacent_half_hour_slots_for_the_same_table(): void
     {
         $date = CarbonImmutable::now(config('reservations.timezone'))->addDays(2)->toDateString();
         $service = app(ReservationService::class);
@@ -151,7 +176,11 @@ class CustomerReservationTest extends TestCase
 
         $this->assertNotContains('18:00', $service->availableTimes($date, 2, 'Tầng 1'));
         $this->assertContains(1, ReservationService::busyTableIds($date, '18:15'));
-        $this->assertContains('18:30', $service->availableTimes($date, 2, 'Tầng 1'));
+        $times = $service->availableTimes($date, 2, 'Tầng 1');
+        $this->assertNotContains('17:30', $times);
+        $this->assertNotContains('18:30', $times);
+        $this->assertContains('17:00', $times);
+        $this->assertContains('19:00', $times);
 
         $overlap = array_replace($this->payload(), ['reserved_time' => '18:15']);
         try {
@@ -161,8 +190,12 @@ class CustomerReservationTest extends TestCase
             $this->assertArrayHasKey('guest_count', $exception->errors());
         }
 
-        $boundary = array_replace($this->payload(), ['reserved_time' => '18:30']);
-        $this->assertSame('18:30:00', $service->create($boundary)->reserved_time);
+        foreach (['17:30', '18:30'] as $time) {
+            $this->postJson('/api/reservations', array_replace($this->payload(), ['reserved_time' => $time]))
+                ->assertUnprocessable()->assertJsonValidationErrors('guest_count');
+        }
+        $later = array_replace($this->payload(), ['reserved_time' => '19:00']);
+        $this->assertSame('19:00:00', $service->create($later)->reserved_time);
         $this->assertContains('21:30', $service->availableTimes($date, 2, 'Tầng 1'));
         $this->assertNotContains('22:00', $service->availableTimes($date, 2, 'Tầng 1'));
     }

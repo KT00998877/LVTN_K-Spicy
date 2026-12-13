@@ -14,12 +14,49 @@
                     </section>
                     <section class="form-section" aria-labelledby="campaign-code-title">
                         <h4 id="campaign-code-title">Mã giảm giá áp dụng</h4>
-                        <label for="campaign-voucher-search">Tìm theo tên hoặc mã</label>
-                        <div class="voucher-search"><input id="campaign-voucher-search" v-model="voucherSearch" maxlength="100" :disabled="saving || loadingOptions" placeholder="Ví dụ SPICY20K" @keydown.enter.prevent="loadOptions" /><button class="btn ghost" type="button" :disabled="saving || loadingOptions" @click="loadOptions">{{ loadingOptions ? 'Đang tìm…' : 'Tìm mã' }}</button></div>
-                        <label>Chọn mã khách có thể lưu<select v-model="form.voucher_id" :required="!editingId" :disabled="saving || loadingOptions"><option :value="undefined" :disabled="!editingId">Chọn mã giảm giá</option><option v-for="option in voucherOptions" :key="option.id" :value="option.id">{{ option.code }} · {{ option.name }}</option></select></label>
-                        <p v-if="loadingOptions" role="status" class="field-hint">Đang tải danh sách mã…</p>
-                        <p v-else-if="optionsError" role="alert" class="error-text">{{ optionsError }}</p>
-                        <p v-else-if="!voucherOptions.length" class="field-hint">Chưa tìm thấy mã phù hợp. Tạo mã ở mục Mã giảm giá rồi quay lại đây.</p>
+                        <label for="campaign-voucher-search">Tìm hoặc chọn mã giảm giá</label>
+                        <div class="voucher-picker">
+                            <input
+                                id="campaign-voucher-search"
+                                ref="voucherInput"
+                                type="text"
+                                role="combobox"
+                                aria-autocomplete="list"
+                                :aria-required="!editingId"
+                                :aria-expanded="voucherOpen"
+                                :aria-controls="voucherOpen ? 'campaign-voucher-options' : undefined"
+                                :aria-activedescendant="voucherOpen && highlightedId !== null ? `campaign-voucher-option-${highlightedId}` : undefined"
+                                :value="voucherOpen ? voucherSearch : selected ? `${selected.code} · ${selected.name}` : ''"
+                                :disabled="saving"
+                                autocomplete="off"
+                                maxlength="100"
+                                placeholder="Nhập tên hoặc mã, ví dụ SPICY20K"
+                                @focus="openVoucherPicker"
+                                @click="openVoucherPicker"
+                                @blur="closeVoucherPicker"
+                                @input="searchVouchers"
+                                @compositionend="searchVouchers"
+                                @keydown="onVoucherKeydown"
+                            />
+                            <button type="button" tabindex="-1" class="voucher-toggle" :disabled="saving" :aria-label="voucherOpen ? 'Đóng danh sách mã' : 'Mở danh sách mã'" @pointerdown.prevent @click="toggleVoucherPicker">⌄</button>
+                            <div v-if="voucherOpen" class="voucher-popup">
+                                <ul id="campaign-voucher-options" role="listbox" aria-label="Mã giảm giá">
+                                    <li
+                                        v-for="option in options"
+                                        :id="`campaign-voucher-option-${option.id}`"
+                                        :key="option.id"
+                                        role="option"
+                                        :aria-selected="form.voucher_id === option.id"
+                                        :class="{ highlighted: highlightedId === option.id }"
+                                        @pointerdown.prevent
+                                        @click="chooseVoucher(option)"
+                                    >{{ option.code }} · {{ option.name }}</li>
+                                </ul>
+                                <p v-if="loadingOptions" role="status" class="field-hint">Đang tìm mã giảm giá…</p>
+                                <p v-else-if="optionsError" role="alert" class="error-text">{{ optionsError }}</p>
+                                <p v-else-if="!options.length" role="status" class="field-hint">Chưa tìm thấy mã phù hợp.</p>
+                            </div>
+                        </div>
                     </section>
                     <section class="form-section" aria-labelledby="campaign-schedule-title">
                         <h4 id="campaign-schedule-title">Ngày và giờ đăng chương trình</h4>
@@ -79,7 +116,7 @@
 </template>
 <script setup lang="ts">
 import { offerScheduleHours } from '@/utils/offerSchedule'
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onUnmounted, reactive, ref, watch } from 'vue'
 import { getManagerVoucher, listManagerVouchers, type ManagerVoucher } from '@/api/managerVoucher'
 import type { CampaignPayload, ManagerCampaignDetail } from '@/types/campaign'
 import { uploadCampaignImage } from '@/api/campaign'
@@ -168,19 +205,21 @@ async function loadVoucherDetails(id?: number): Promise<void> {
         if (request === detailRequest) detailsLoading.value = false
     }
 }
+type VoucherOption = Pick<ManagerVoucher, 'id' | 'code' | 'name'>
+const voucherInput = ref<HTMLInputElement>()
+const voucherOpen = ref(false)
 const voucherSearch = ref('')
-const options = ref<Array<{ id: number; code: string; name: string }>>([])
-const selected = ref<{ id: number; code: string; name: string } | null>(null)
+const options = ref<VoucherOption[]>([])
+const selected = ref<VoucherOption | null>(null)
+const highlightedId = ref<number | null>(null)
 const loadingOptions = ref(false)
 const optionsError = ref('')
 let optionRequest = 0
-const voucherOptions = computed(() => selected.value && !options.value.some(option => option.id === selected.value?.id)
-    ? [selected.value, ...options.value] : options.value)
+let searchTimer: ReturnType<typeof setTimeout> | undefined
 watch(() => form.voucher_id, loadVoucherDetails, { flush: 'sync' })
 
 async function loadOptions(): Promise<void> {
     const request = ++optionRequest
-    selected.value = voucherOptions.value.find(option => option.id === form.voucher_id) ?? null
     loadingOptions.value = true
     optionsError.value = ''
     try {
@@ -189,11 +228,89 @@ async function loadOptions(): Promise<void> {
             options.value = result.data.filter(option => option.has_global_quota && (!option.ends_at || new Date(option.ends_at) >= new Date()))
         }
     } catch {
-        if (request === optionRequest) optionsError.value = 'Không tải được mã giảm giá. Thử tìm lại.'
+        if (request === optionRequest) optionsError.value = 'Không tải được mã giảm giá. Nhấn Enter để thử lại.'
     } finally {
         if (request === optionRequest) loadingOptions.value = false
     }
 }
+
+function openVoucherPicker(): void {
+    if (voucherOpen.value || props.saving) return
+    voucherOpen.value = true
+    if (!voucherSearch.value && !optionsError.value && (options.value.length || loadingOptions.value)) return
+    voucherSearch.value = ''
+    options.value = []
+    void loadOptions()
+}
+
+function closeVoucherPicker(): void {
+    voucherOpen.value = false
+    highlightedId.value = null
+    if (searchTimer === undefined) return
+    clearTimeout(searchTimer)
+    searchTimer = undefined
+    loadingOptions.value = false
+}
+
+function toggleVoucherPicker(): void {
+    if (voucherOpen.value) closeVoucherPicker()
+    else {
+        openVoucherPicker()
+        voucherInput.value?.focus()
+    }
+}
+
+function searchVouchers(event: Event): void {
+    if ((event as InputEvent).isComposing) return
+    const query = (event.target as HTMLInputElement).value
+    openVoucherPicker()
+    clearTimeout(searchTimer)
+    optionRequest++
+    voucherSearch.value = query
+    options.value = []
+    optionsError.value = ''
+    highlightedId.value = null
+    loadingOptions.value = true
+    searchTimer = setTimeout(() => {
+        searchTimer = undefined
+        void loadOptions()
+    }, 250)
+}
+
+function chooseVoucher(option: VoucherOption): void {
+    selected.value = option
+    form.voucher_id = option.id
+    closeVoucherPicker()
+}
+
+function onVoucherKeydown(event: KeyboardEvent): void {
+    if (event.isComposing) return
+    if (event.key === 'Escape' && voucherOpen.value) {
+        event.preventDefault()
+        event.stopPropagation()
+        closeVoucherPicker()
+    } else if (event.key === 'Enter') {
+        event.preventDefault()
+        if (!voucherOpen.value) {
+            openVoucherPicker()
+            return
+        }
+        const option = options.value.find(item => item.id === highlightedId.value)
+        if (option) chooseVoucher(option)
+        else if (optionsError.value) void loadOptions()
+    } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+        event.preventDefault()
+        openVoucherPicker()
+        const count = options.value.length
+        if (!count) return
+        const index = options.value.findIndex(option => option.id === highlightedId.value)
+        const next = event.key === 'ArrowDown' ? (index + 1) % count : (index < 0 ? count - 1 : (index - 1 + count) % count)
+        highlightedId.value = options.value[next]?.id ?? null
+        void nextTick(() => document.getElementById(`campaign-voucher-option-${highlightedId.value}`)?.scrollIntoView({ block: 'nearest' }))
+    }
+}
+
+onUnmounted(() => clearTimeout(searchTimer))
 
 function reset(): void {
     Object.assign(form, blankForm())
@@ -210,6 +327,7 @@ function dateInput(iso: string | null): string {
 
 function open(c: ManagerCampaignDetail | null = null): void {
     reset()
+    closeVoucherPicker()
     voucherSearch.value = ''
     options.value = []
     selected.value = c?.voucher_id && c.voucher_code ? { id: c.voucher_id, code: c.voucher_code, name: 'Mã đã chọn' } : null
@@ -227,6 +345,7 @@ function open(c: ManagerCampaignDetail | null = null): void {
 }
 function close(): void {
     if (props.saving || uploading.value) return
+    closeVoucherPicker()
     optionRequest++
     detailRequest++
     dialogEl.value?.close()
@@ -273,9 +392,16 @@ label { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size
 .required, .optional { color: var(--color-text-muted); font-size: 12px; font-weight: 400; }
 input:not([type='checkbox']), select, textarea { box-sizing: border-box; width: 100%; min-width: 0; min-height: 44px; padding: 10px 12px; border: 1px solid var(--color-border-strong, var(--color-border)); border-radius: 10px; background: var(--color-surface); color: var(--color-text); font: inherit; font-size: 15px; font-weight: 400; }
 textarea { resize: vertical; line-height: 1.6; }
-.voucher-search { display: flex; gap: 10px; }
-.voucher-search input { flex: 1; min-width: 0; }
-.voucher-search button { flex-shrink: 0; }
+.voucher-picker { position: relative; }
+.voucher-picker input { padding-inline-end: 44px; text-overflow: ellipsis; }
+.voucher-toggle { position: absolute; inset: 0 0 auto auto; width: 44px; min-height: 44px; height: 100%; border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; }
+.voucher-popup { position: absolute; z-index: 2; inset: calc(100% + 4px) 0 auto; max-height: 14rem; overflow-y: auto; background: var(--color-surface); border: 1px solid var(--color-border-strong, var(--color-border)); border-radius: 10px; box-shadow: 0 8px 20px rgb(40 18 12 / 16%); }
+.voucher-popup ul { list-style: none; margin: 0; padding: 4px; }
+.voucher-popup ul:empty { padding: 0; }
+.voucher-popup li, .voucher-popup p { padding: 10px 12px; overflow-wrap: anywhere; }
+.voucher-popup li { border-radius: 6px; cursor: pointer; }
+.voucher-popup li[aria-selected='true'] { font-weight: 650; }
+.voucher-popup li:hover, .voucher-popup .highlighted { background: var(--color-background); }
 .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .field-hint { margin: 0; font-size: 13px; line-height: 1.65; color: var(--color-text-muted); }
 .default-cover { display: flex; align-items: center; gap: 14px; color: var(--color-text-muted); font-size: 13px; }

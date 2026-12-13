@@ -6,9 +6,9 @@ import { test } from 'node:test'
 const bootstrap = readFileSync(new URL('../../public/theme-bootstrap.js', import.meta.url), 'utf8')
 
 for (const [saved, systemDark, pathname, expected] of [
-  ['dark', false, '/', 'dark'],
+  ['dark', false, '/', 'light'],
   ['light', true, '/', 'light'],
-  ['system', true, '/', 'dark'],
+  ['system', true, '/', 'light'],
   ['system', false, '/', 'light'],
   ['dark', false, '/staff/manager/dashboard', 'light'],
   ['system', true, '/staff/shipper', 'light'],

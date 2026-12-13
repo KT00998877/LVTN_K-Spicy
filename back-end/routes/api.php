@@ -289,6 +289,10 @@ Route::prefix('staff')->group(function () {
 
         // ----- Reservations (cashier/manager) -----
         Route::get('/reservations',                        [StaffTableController::class, 'listReservations'])->middleware('staff:CASHIER,MANAGER');
+        Route::get('/reservations/available-times',        [StaffTableController::class, 'availableReservationTimes'])->middleware('staff:CASHIER,MANAGER');
+        Route::get('/reservations/available-tables',       [StaffTableController::class, 'availableReservationTables'])->middleware('staff:CASHIER,MANAGER');
+        Route::post('/reservations',                       [StaffTableController::class, 'createReservation'])->middleware('staff:CASHIER,MANAGER');
+        Route::patch('/reservations/{id}',                 [StaffTableController::class, 'updateReservation'])->whereNumber('id')->middleware('staff:CASHIER,MANAGER');
         Route::patch('/reservations/{id}/status',          [StaffTableController::class, 'updateReservationStatus'])->whereNumber('id')->middleware('staff:CASHIER,MANAGER');
 
         // ----- Orders + Items -----

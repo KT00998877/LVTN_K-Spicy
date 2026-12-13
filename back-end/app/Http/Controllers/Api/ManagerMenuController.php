@@ -44,9 +44,49 @@ class ManagerMenuController extends Controller
             'category' => $item->category?->name]);
     }
 
-    public function index()
+    public function index(Request $request)
     {
-        return response()->json(['data' => MenuItem::with('category')->orderBy('category_id')->orderBy('name')->get()->map(fn ($item) => $this->item($item))]);
+        $query = MenuItem::with('category')->orderBy('category_id')->orderBy('name');
+        if (!$request->has('per_page')) {
+            return response()->json(['data' => $query->get()->map(fn ($item) => $this->item($item))]);
+        }
+
+        $filters = $request->validate([
+            'page' => ['sometimes', 'integer', 'min:1'],
+            'per_page' => ['required', 'integer', 'between:1,100'],
+            'search' => ['nullable', 'string'],
+            'category_id' => ['nullable', 'integer'],
+            'status' => ['sometimes', Rule::in(['all', 'active', 'hidden', 'unavailable'])],
+        ]);
+        $search = mb_strtolower(trim($filters['search'] ?? ''));
+        $counts = MenuItem::query()
+            ->selectRaw('COUNT(*) AS total, COUNT(CASE WHEN is_active = TRUE THEN 1 END) AS active')
+            ->toBase()->first();
+
+        if (!empty($filters['category_id'])) {
+            $query->where('category_id', $filters['category_id']);
+        }
+        match ($filters['status'] ?? 'all') {
+            'active' => $query->where('is_active', true),
+            'hidden' => $query->where('is_active', false),
+            'unavailable' => $query->where('is_available', false),
+            default => null,
+        };
+        if ($search !== '') {
+            if (in_array($query->getConnection()->getDriverName(), ['mysql', 'mariadb'], true)) {
+                $query->whereRaw('LOCATE(CAST(? AS BINARY), CAST(LOWER(name) AS BINARY)) > 0', [$search]);
+            } else {
+                $matches = (clone $query)->toBase()->get(['id', 'name'])
+                    ->filter(fn ($item) => str_contains(mb_strtolower($item->name), $search));
+                $query->whereIntegerInRaw('id', $matches->pluck('id')->all());
+            }
+        }
+
+        $page = $query->orderBy('id')->paginate((int) $filters['per_page'], ['*'], 'page', $filters['page'] ?? 1);
+        return response()->json([
+            'data' => $page->getCollection()->map(fn ($item) => $this->item($item)),
+            'meta' => ['total' => $page->total(), 'catalog_total' => (int) $counts->total, 'catalog_active' => (int) $counts->active],
+        ]);
     }
 
     public function save(Request $request, ?int $id = null)

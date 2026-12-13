@@ -16,6 +16,7 @@ class ManagerSidebarCountsController extends Controller
             'online_orders' => DB::table('orders')
                 ->whereIn('order_type', ['ONLINE', 'TAKEAWAY'])
                 ->whereIn('status', ['PENDING', 'READY_NOTIFY_SHIPPER'])->count(),
+            'pending_reservations' => DB::table('reservations')->where('status', 'PENDING')->count(),
             'purchase_orders' => DB::table('purchase_orders')->whereIn('status', PurchaseOrder::RECEIVABLE_STATUSES)->count(),
             'stock_imports' => DB::table('stock_imports')->where('status', 'DRAFT')->whereNull('purchase_order_id')->count(),
             'stocktakes' => DB::table('stocktakes')->where('status', 'OPEN')->count(),

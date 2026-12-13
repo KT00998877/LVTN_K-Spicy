@@ -38,11 +38,11 @@ from services.chat_request import (
     CART_SIZE_REMINDER,
     CART_SPICE_PROMPT,
     CartLine,
-    cart_command_body,
     menu_name_key,
     named_menu_query,
     normalize_chat_text,
     normalize_diacritics,
+    parse_cart_command,
     parse_cart_lines,
     promotion_query_tool,
     single_cart_draft,
@@ -153,7 +153,7 @@ def is_negated_cart_request(message: str) -> bool:
         return True
     return bool(re.search(r"\b(?:dung (?:thuc hien|lam|xu ly)|huy (?:yeu cau|thao tac|gio)|khong can nua|thoi bo qua)\b", normalized) and (
         re.search(r"\bgio(?: hang)?\b", normalized)
-        or any(cart_command_body(clause) is not None for clause in split_chat_clauses(normalized))
+        or any(parse_cart_command(clause) is not None for clause in split_chat_clauses(normalized))
     ))
 
 
@@ -192,6 +192,27 @@ def _ingredient_summary(ingredients: Any) -> str:
 
 
 _CHEAPEST_NOODLES = re.compile(r"(?:mon )?mi cay re nhat(?: la)?(?: gia)?(?: bao nhieu)?(?: vay| a)?[?!. ]*")
+_COMBO_WORD = re.compile(r"\bcombo\b")
+_OFFER_EXPIRY_QUESTION = r"(?:(?:may gio|khi nao|bao gio) het(?: han| uu dai| khuyen mai)?|het han (?:luc )?may gio)"
+_COMBO_FOLLOWUP = re.compile(
+    rf"(?:{_OFFER_EXPIRY_QUESTION}|(?:gia )?bao nhieu(?: tien)?|gia sao|"
+    r"(?:gom|co) (?:nhung )?mon gi|con (?:khong|uu dai khong)|con den (?:may gio|khi nao))[?!. ]*"
+)
+
+
+def is_combo_query(message: str, history: list[dict]) -> bool:
+    normalized = normalize_chat_text(message)
+    if _COMBO_WORD.search(normalized):
+        return True
+    if not _COMBO_FOLLOWUP.fullmatch(normalized):
+        return False
+    for turn in reversed(history):
+        if turn["role"] != "user":
+            continue
+        previous = normalize_chat_text(turn["content"])
+        if not _COMBO_FOLLOWUP.fullmatch(previous):
+            return bool(_COMBO_WORD.search(previous))
+    return False
 
 
 def detect_intent(message: str) -> str:
@@ -209,7 +230,7 @@ def detect_intent(message: str) -> str:
     cart_mention = "giỏ" in msg_lower or re.search(r"\b(?:gio hang|vao gio|xem gio)\b", normalized)
 
     # Specific actions take precedence over dish names and generic price words.
-    if cart_command_body(normalized) is not None:
+    if parse_cart_command(normalized) is not None:
         return "add_to_cart"
     if cart_mention:
         return "add_to_cart" if re.search(r"\b(?:them|cho)\b", normalized) else "get_cart"
@@ -268,6 +289,10 @@ def detect_intent(message: str) -> str:
         return "track_order"
 
     # Info queries
+    if re.fullmatch(rf"{_OFFER_EXPIRY_QUESTION}[?!. ]*", normalized) or (
+        _COMBO_WORD.search(normalized) and "gio" in tokens
+    ):
+        return "get_promotion"
     info_keywords = ["ở đâu", "địa chỉ", "số điện thoại", "hotline", "mở cửa", "giờ", "sdt"]
     if any(matches_whole_word(message, keyword, tokens) for keyword in info_keywords):
         return "get_info"
@@ -311,6 +336,12 @@ def cart_write_issue(message: str) -> Optional[str]:
             return "missing_quantity"
         if draft.needs_item:
             return "missing_item"
+        return None
+    commands = [command for clause in split_chat_clauses(message)
+                if (command := parse_cart_command(clause)) is not None]
+    if any(command.explicit_cart_destination for command in commands) and all(
+        parse_cart_lines(command.item_text) for command in commands
+    ):
         return None
     if not re.search(r"\b(?:them|cho)\b.*\bgio(?:\s+hang)?\b", normalized):
         return "not_requested"
@@ -689,13 +720,14 @@ class BusinessToolService:
         self._tool_registry = tool_registry or get_tool_registry()
         self._tool_executor = tool_executor or get_tool_executor()
 
-    def _build_tool_prompt(self, query: str, *, booking: bool = False) -> tuple[str, list[dict]]:
+    def _build_tool_prompt(self, query: str, *, booking: bool = False, combo: bool = False) -> tuple[str, list[dict]]:
         """
         Build prompt with available tools for Gemini function calling.
         
         Args:
             query: User query
             booking: Whether the conversation indicates a reservation request
+            combo: Whether the conversation indicates a combo question
             
         Returns:
             Tuple of (system_prompt, tool_declarations)
@@ -718,6 +750,8 @@ class BusinessToolService:
             relevant = set().union(*tool_sets.values())
         if booking:
             relevant.update(tool_sets['make_reservation'])
+        if combo:
+            relevant.add('combo_list')
         if 'add_to_cart' in intents and cart_write_issue(query) is None:
             relevant.add('cart_add_item')
         tool_declarations = [tool for tool in self._tool_registry.get_all_tools()
@@ -818,6 +852,14 @@ class BusinessToolService:
         )
 
         if intent == "get_promotion" and re.fullmatch(
+            r"co combo(?: mon an)? khuyen mai khong[?!. ]*", lookup,
+        ):
+            result = await self._tool_executor.execute(tool_name="combo_list", arguments={})
+            if not result.success:
+                return {"intent": "error", "reply": "Chưa tra được combo khuyến mãi. Bạn thử lại nhé.", "model": "live-api"}
+            return {"intent": intent, "reply": self._format_tool_result("combo_list", result.data), "model": "live-api"}
+
+        if intent == "get_promotion" and re.fullmatch(
             r"(?:(?:quan|hom nay)\s+)?(?:(?:co|dang)\s+)?(?:mon (?:nao|gi)\s+(?:dang\s+)?)?"
             r"flash[- ]sale(?:\s+(?:mon (?:nao|gi)|hom nay))?[?!. ]*",
             lookup,
@@ -853,7 +895,8 @@ class BusinessToolService:
             }
 
         # Build prompt with tools
-        system_prompt, tool_declarations = self._build_tool_prompt(message, booking=booking)
+        combo = is_combo_query(message, messages or [])
+        system_prompt, tool_declarations = self._build_tool_prompt(message, booking=booking, combo=combo)
         system_prompt += "\nKhách hiện tại " + ("đã đăng nhập." if user_token else "chưa đăng nhập.")
         if booking:
             today = datetime.now(ZoneInfo("Asia/Ho_Chi_Minh")).date()
@@ -974,6 +1017,9 @@ Với các thông tin chung (địa chỉ, giờ mở cửa), bạn có thể tr
             for tool_call, exec_result in zip(tool_calls, executions):
                 tool_name = tool_call.get("name", "")
                 tool_args = tool_call.get("args", {})
+                response_data = exec_result.data
+                if tool_name == "combo_list" and exec_result.success:
+                    response_data = self._combo_data_for_gemini(response_data)
                 if booking and tool_name == "reservation_availability" and exec_result.success:
                     reservation_prefill = {key: tool_args[key] for key in ("date", "guest_count", "location")
                                            if key in tool_args}
@@ -988,7 +1034,7 @@ Với các thông tin chung (địa chỉ, giờ mở cửa), bạn có thể tr
 
                 function_responses.append({
                     "name": tool_name,
-                    "response": exec_result.data if exec_result.success else {
+                    "response": response_data if exec_result.success else {
                         "error": exec_result.error or "Tool execution failed"
                     },
                 })
@@ -1096,14 +1142,14 @@ Với các thông tin chung (địa chỉ, giờ mở cửa), bạn có thể tr
         for clause in split_chat_clauses(message):
             if clause in {"shop oi", "quan oi", "chao shop", "cam on", "cam on shop"}:
                 continue
-            order = cart_command_body(clause)
+            order = parse_cart_command(clause)
             promo = promotion_query_tool(clause)
             name = named_menu_query(clause)
             if order is not None:
                 if not allow_cart:
                     return None
                 cart_requested = True
-                lines = parse_cart_lines(order)
+                lines = parse_cart_lines(order.item_text)
                 needs_order_details |= not lines
                 cart_lines.extend(lines)
             elif promo:
@@ -1442,6 +1488,20 @@ Với các thông tin chung (địa chỉ, giờ mở cửa), bạn có thể tr
         }
 
     @staticmethod
+    def _combo_data_for_gemini(result: dict) -> dict:
+        vietnam_timezone = ZoneInfo("Asia/Ho_Chi_Minh")
+        combos = []
+        for item in result["data"]:
+            combo = item.copy()
+            ends_at = combo.pop("ends_at", None)
+            combo["ends_at_vietnam"] = (
+                datetime.fromisoformat(ends_at).astimezone(vietnam_timezone).strftime("%H:%M ngày %d/%m/%Y")
+                if ends_at else None
+            )
+            combos.append(combo)
+        return {**result, "data": combos}
+
+    @staticmethod
     def _unwrap_data(result: Any) -> Any:
         """
         Unwrap the Laravel envelope so formatters see the payload itself.
@@ -1461,6 +1521,16 @@ Với các thông tin chung (địa chỉ, giờ mở cửa), bạn có thể tr
             return ""
 
         payload = self._unwrap_data(result)
+
+        if tool_name == "combo_list":
+            if not payload:
+                return "Hiện quán chưa có combo món ăn khuyến mãi."
+            lines = ["Một số combo đang khuyến mãi:"]
+            for combo in payload[:5]:
+                price = combo["combo_price_formatted"]
+                saving = combo["saving_formatted"]
+                lines.append(f"- {combo['title']}: {price} (tiết kiệm {saving})")
+            return "\n".join(lines)
 
         if tool_name == "flash_sale_list":
             items = payload if isinstance(payload, list) else []

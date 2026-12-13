@@ -239,7 +239,7 @@ const rows = computed(() => {
 
 const displayDate = computed(() => date.value.split('-').reverse().join('/'))
 const slotLabels = {
-    booked: 'Đã đặt', unknown: 'Chưa rõ giờ trống',
+    booked: 'Đã đặt', blocked: 'Sát giờ đã đặt', unknown: 'Chưa rõ giờ trống',
     past: 'Đã qua', free: 'Chưa có lịch đặt',
 }
 const selectedSlots = computed(() => {
@@ -257,6 +257,8 @@ const selectedSlots = computed(() => {
         let state: keyof typeof slotLabels = 'free'
         if (starting.length) state = 'booked'
         else if (date.value < today.value || (isToday.value && end <= currentMinute)) state = 'past'
+        else if (bookings.some(booking => holdsTable(booking) &&
+            Math.abs(minutes(booking.reserved_time) - start) <= (options.value?.hold_minutes ?? 0))) state = 'blocked'
         else if (row.unknown) state = 'unknown'
         return { start, state, bookings: starting }
     })
@@ -348,6 +350,7 @@ small { display: block; margin-top: 4px; color: #465466; font-weight: 400; }
 }
 .slot-grid small { margin-top: 2px; }
 .slot-grid .slot-booked { background: #fde7e7; border-color: #d56060; color: #8b2020; }
+.slot-grid .slot-blocked { background: #fff4dd; border-color: #d4a65a; color: #744900; }
 .slot-booked small, .slot-grid .slot-booked a { color: #8b2020; }
 .slot-grid a { display: block; margin-top: 4px; font-size: .8125rem; }
 .slot-grid .slot-past, .slot-grid .slot-unknown { background: #edf1f6; }
