@@ -1,6 +1,16 @@
 # Hệ thống quản lý nhà hàng Mì Cay
 
-Dự án gồm website cho khách hàng và nhân viên, ứng dụng Flutter cho khách hàng và người giao hàng, Laravel API dùng chung, cùng dịch vụ chatbot AI tùy chọn.
+Dự án luận văn về quản lý nhà hàng, gồm website cho khách hàng và nhân viên, ứng dụng Flutter cho khách hàng và người giao hàng, Laravel API dùng chung và dịch vụ chatbot AI tùy chọn.
+
+## Tính năng nổi bật
+
+- **Khách hàng:** xem thực đơn, đặt bàn, đặt món, thanh toán qua VNPay và theo dõi giao hàng.
+- **Vận hành nhà hàng:** tiếp nhận đơn tại quầy, chuyển món xuống bếp, quản lý tồn kho, phân công giao hàng và xem báo cáo doanh thu.
+- **Chatbot:** dùng Gemini và dữ liệu nhà hàng để tư vấn thực đơn, trả lời câu hỏi thường gặp và hỗ trợ đặt món.
+
+![Kiến trúc hệ thống gồm Vue và Flutter kết nối Laravel, MySQL và dịch vụ chatbot FastAPI](docs/architecture.png)
+
+[Luồng đặt món trực tuyến](docs/order-flow.png) · [Luồng xử lý chatbot](so-do-luong-chatbot.png)
 
 ## Cấu trúc dự án
 
@@ -10,7 +20,7 @@ Dự án gồm website cho khách hàng và nhân viên, ứng dụng Flutter ch
 | [`front-end/`](front-end/) | Vue 3, TypeScript, Vite; giao diện khách hàng và nhân viên |
 | [`mobile/`](mobile/) | Ứng dụng Flutter |
 | [`AI-service/`](AI-service/) | FastAPI và chatbot Gemini |
-| [`docs/`](docs/) | Tài liệu kiến trúc, vận hành và kiểm thử |
+| [`docs/`](docs/) | Sơ đồ kiến trúc, luồng đặt món và hướng dẫn chạy chatbot |
 
 ## Yêu cầu để chạy web cục bộ
 
@@ -45,7 +55,7 @@ php artisan serve --host=127.0.0.1 --port=8000
 
 ```powershell
 cd front-end
-npm install
+npm ci
 npm run dev
 ```
 
@@ -65,7 +75,7 @@ Xem [hướng dẫn mobile](mobile/README.md) để biết thêm về thiết b�
 
 ## Chatbot AI (tùy chọn)
 
-Chatbot cần Python 3.11+, Gemini API key và cấu hình khóa nội bộ giống nhau trong `back-end/.env` và `AI-service/.env`. Sao chép `AI-service/.env.example` thành `.env`, cài các gói trong `AI-service/requirements.txt`, rồi làm theo [hướng dẫn chạy chatbot trên Windows](docs/CHATBOT_LOCAL_RUN.md). Từ thư mục gốc, lệnh `python scripts/dev_chatbot.py` khởi động Laravel API (8000), chat gateway (8002), AI service (8001) và Vite (5173) sau khi các dependency đã được cài.
+Chatbot cần Python 3.11+, Gemini API key và một khóa nội bộ dùng chung giữa Laravel và AI service. [Hướng dẫn chạy chatbot trên Windows](docs/CHATBOT_LOCAL_RUN.md) có các bước cài dependency, cấu hình `.env` và khởi động bốn dịch vụ bằng `python scripts/dev_chatbot.py`.
 
 Khi dùng PHP development server, gửi yêu cầu chatbot qua Vite hoặc gateway 8002 để AI service có thể gọi ngược về API ở cổng 8000.
 

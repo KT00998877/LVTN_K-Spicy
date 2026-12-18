@@ -109,8 +109,13 @@ dev.log
 # ---------------------------------------------------------------------------
 # 7. DOCS / ARTIFACTS  (keep .md, .svg, .png source of truth)
 # ---------------------------------------------------------------------------
-/docs/
-docs/luan-van/*.zip
+/docs/*
+!/docs/CHATBOT_LOCAL_RUN.md
+!/docs/architecture.png
+!/docs/order-flow.png
+/B22059886-TruongVanAnhKiet.pptx
+/HKI-LVTN.pptx
+/HKI-LVTN-Co-Ghi-Chu.pptx
 *.zip
 *.tar
 *.tar.gz

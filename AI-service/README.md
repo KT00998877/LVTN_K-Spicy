@@ -59,7 +59,7 @@ Edit `.env` with your settings:
 ```env
 GEMINI_API_KEY=your-api-key-here
 GEMINI_CHAT_MODEL=gemini-3.8-flash
-AI_SERVICE_INTERNAL_KEY=generate-a-secure-random-key
+AI_SERVICE_INTERNAL_KEY=<same-key-as-backend>
 ```
 
 Generate a secure internal key:
